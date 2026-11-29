@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { CardsBadge, GPayBadge, RazorpayBadge, UpiLogo } from '../../components/PaymentLogos';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -111,35 +112,49 @@ export const DemoPaymentModal: React.FC<DemoPaymentModalProps> = ({
             Use the controls below to test payment success or payment failure handling.
           </div>
 
-          {/* Demo Payment Method Selector */}
+          {/* Payment Method Instrument Selector with Official Logos */}
           <div className="space-y-2">
-            <p className="text-xs font-semibold text-slate-700">Select Payment Instrument (Demo)</p>
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-slate-800">Select Payment Instrument</p>
+              <RazorpayBadge className="h-3.5 w-auto opacity-75" />
+            </div>
             <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: 'UPI', label: 'UPI / QR', icon: Smartphone },
-                  { id: 'Card', label: 'Card', icon: CreditCard },
-                  { id: 'NetBanking', label: 'NetBanking', icon: ShieldCheck },
-                ] as const
-              ).map((rail) => {
-                const Icon = rail.icon;
-                const active = selectedRail === rail.id;
-                return (
-                  <button
-                    key={rail.id}
-                    type="button"
-                    onClick={() => setSelectedRail(rail.id)}
-                    className={`py-2.5 px-2 rounded-xl border text-xs font-semibold flex flex-col items-center gap-1 cursor-pointer transition-colors ${
-                      active
-                        ? 'border-[#087F5B] bg-emerald-50 text-[#087F5B]'
-                        : 'border-slate-200 text-slate-700 hover:border-slate-300'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                    <span>{rail.label}</span>
-                  </button>
-                );
-              })}
+              <button
+                type="button"
+                onClick={() => setSelectedRail('UPI')}
+                className={`py-2.5 px-2 rounded-xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  selectedRail === 'UPI'
+                    ? 'border-[#087F5B] bg-emerald-50 text-[#087F5B]'
+                    : 'border-slate-200 text-slate-700 hover:border-slate-300'
+                }`}
+              >
+                <UpiLogo className="h-4 w-auto" />
+                <span className="text-[11px]">UPI / QR</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedRail('Card')}
+                className={`py-2.5 px-2 rounded-xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  selectedRail === 'Card'
+                    ? 'border-[#087F5B] bg-emerald-50 text-[#087F5B]'
+                    : 'border-slate-200 text-slate-700 hover:border-slate-300'
+                }`}
+              >
+                <CardsBadge className="h-4 w-auto" />
+                <span className="text-[11px]">Card</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedRail('NetBanking')}
+                className={`py-2.5 px-2 rounded-xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  selectedRail === 'NetBanking'
+                    ? 'border-[#087F5B] bg-emerald-50 text-[#087F5B]'
+                    : 'border-slate-200 text-slate-700 hover:border-slate-300'
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4 text-slate-700" />
+                <span className="text-[11px]">NetBanking</span>
+              </button>
             </div>
           </div>
 

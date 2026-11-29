@@ -178,7 +178,7 @@ export const RestaurantLayout: React.FC<RestaurantLayoutProps> = ({
         })}
       </nav>
 
-      <div className="p-3 border-t border-white/10">
+      <div className="p-3 border-t border-white/10 safe-pb">
         <div className="px-3.5 pb-2 text-xs text-slate-400 truncate">
           {restaurant.ownerName} · {restaurant.id}
         </div>
@@ -333,7 +333,7 @@ export const RestaurantLayout: React.FC<RestaurantLayoutProps> = ({
           </div>
         )}
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto min-w-0">{children}</main>
       </div>
     </div>
   );

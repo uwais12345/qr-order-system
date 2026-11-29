@@ -11,6 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { CURATED_FOOD_IMAGE_OPTIONS, FOOD_IMAGES } from '../../domain/seedData';
 import {
   formatCurrency,
@@ -23,6 +24,7 @@ import type { CustomizationGroup, MenuItem, Restaurant } from '../../domain/type
 import { useServeQR } from '../../store/ServeQRStore';
 import { FoodImage } from '../../components/FoodImage';
 import { VegIndicator } from '../../components/StatusText';
+import { useConfirm } from '../../components/common/ConfirmDialog';
 
 interface MenuManagementViewProps {
   restaurant: Restaurant;
@@ -39,6 +41,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
     deleteMenuItem,
     toggleMenuItemAvailability,
   } = useServeQR();
+  const { confirm } = useConfirm();
 
   const items = scopeMenuItemsByRestaurant(state.menuItems, restaurant.id);
   const categories = state.categoriesByRestaurant[restaurant.id] ?? [
@@ -591,10 +594,15 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-          {filteredItems.map((item) => (
-            <article
+          <AnimatePresence mode="popLayout">
+          {filteredItems.map((item, idx) => (
+            <motion.article
               key={item.id}
-              className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col justify-between"
+              layout
+              initial={{ opacity: 0, y: 16, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: 0.22, delay: Math.min(idx * 0.04, 0.24), ease: [0.16, 1, 0.3, 1] as [number, number, number, number] } }}
+              exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.15 } }}
+              className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col justify-between card-interactive"
             >
               <div>
                 <div className="aspect-[4/3] w-full overflow-hidden bg-slate-100">
@@ -653,7 +661,20 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteMenuItem(item.id)}
+                    onClick={async () => {
+                      const confirmed = await confirm({
+                        title: 'Delete Menu Item?',
+                        description: `Are you sure you want to permanently delete "${item.name}"? This action cannot be undone.`,
+                        details: `${item.category} · ${formatCurrency(item.price, cur)}`,
+                        variant: 'destructive',
+                        confirmLabel: 'Delete Item',
+                        cancelLabel: 'Keep Item',
+                      });
+                      if (confirmed) {
+                        deleteMenuItem(item.id);
+                        showFeedback(`Menu item "${item.name}" deleted.`);
+                      }
+                    }}
                     aria-label={`Delete ${item.name}`}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-md cursor-pointer"
                   >
@@ -662,8 +683,9 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                   </button>
                 </div>
               </div>
-            </article>
+            </motion.article>
           ))}
+          </AnimatePresence>
         </div>
       )}
 

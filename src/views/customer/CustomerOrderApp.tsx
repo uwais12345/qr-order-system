@@ -46,8 +46,12 @@ import { FoodImage } from '../../components/FoodImage';
 import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
 import { ServeQRLogo } from '../../components/ServeQRLogo';
 import { StatusLabel, VegIndicator } from '../../components/StatusText';
+import { useConfirm } from '../../components/common/ConfirmDialog';
 import { DemoPaymentModal } from './DemoPaymentModal';
+import { AnimatePresence, motion } from 'motion/react';
+import { customerPageTransitionVariants } from '../../components/common/motionTokens';
 import { FoodCustomizationSheet } from './FoodCustomizationSheet';
+import { CardsBadge, GPayBadge, RazorpayBadge, UpiLogo } from '../../components/PaymentLogos';
 
 interface CustomerOrderAppProps {
   restaurantSlug: string;
@@ -76,6 +80,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
 }) => {
   const { state, backendMode, guestSessionId, getGuestCart, setGuestCart, placeCustomerOrder } =
     useServeQR();
+  const { confirm } = useConfirm();
 
   const [liveBackendOrders, setLiveBackendOrders] = useState<Order[] | null>(null);
   const [liveBackendMenu, setLiveBackendMenu] = useState<{
@@ -400,7 +405,20 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     setEditingCartItem(null);
   };
 
-  const handleUpdateQty = (cartItemId: string, delta: number) => {
+  const handleUpdateQty = async (cartItemId: string, delta: number) => {
+    const currentItem = cart.find((ci) => ci.cartItemId === cartItemId);
+    // If reducing to 0, ask for confirmation
+    if (currentItem && currentItem.quantity === 1 && delta < 0) {
+      const confirmed = await confirm({
+        title: 'Remove from Cart?',
+        description: `Are you sure you want to remove "${currentItem.name}" from your order?`,
+        variant: 'destructive',
+        confirmLabel: 'Remove Item',
+        cancelLabel: 'Keep Item',
+      });
+      if (!confirmed) return;
+    }
+
     const next = cart
       .map((ci) =>
         ci.cartItemId === cartItemId ? { ...ci, quantity: ci.quantity + delta } : ci
@@ -409,7 +427,16 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     updateCart(next);
   };
 
-  const handleRemoveCartItem = (cartItemId: string) => {
+  const handleRemoveCartItem = async (cartItemId: string) => {
+    const itemToRemove = cart.find((ci) => ci.cartItemId === cartItemId);
+    const confirmed = await confirm({
+      title: 'Remove from Cart?',
+      description: `Are you sure you want to remove "${itemToRemove?.name || 'this item'}" from your order?`,
+      variant: 'destructive',
+      confirmLabel: 'Remove Item',
+      cancelLabel: 'Keep Item',
+    });
+    if (!confirmed) return;
     updateCart(cart.filter((ci) => ci.cartItemId !== cartItemId));
   };
 
@@ -639,12 +666,12 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
 
           {/* Balanced Table Verification & Primary View Menu CTA */}
           <div className="p-4 space-y-3">
-            <div className="py-2.5 px-3.5 rounded-xl bg-emerald-50/75 border border-emerald-200/80 flex items-center justify-between gap-2">
+            <div className="py-2 px-3 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-between gap-2">
               <div className="text-left min-w-0">
-                <p className="text-[11px] font-semibold text-slate-600">Verified Dining Table</p>
-                <p className="text-xs text-slate-500 truncate">{table.section}</p>
+                <p className="text-[11px] font-medium text-slate-500">Dining Table</p>
+                <p className="text-xs text-slate-700 font-medium truncate">{table.section}</p>
               </div>
-              <p className="font-mono text-lg sm:text-xl font-bold text-[#087F5B] whitespace-nowrap shrink-0">
+              <p className="text-sm font-semibold text-slate-900 bg-white px-2.5 py-1 rounded-md border border-slate-200/80 shadow-xs whitespace-nowrap shrink-0">
                 Table {table.tableNumber}
               </p>
             </div>
@@ -699,7 +726,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <span className="font-mono text-[11px] sm:text-xs font-bold text-[#087F5B] bg-emerald-50 border border-emerald-200/80 px-2 py-1 rounded-md whitespace-nowrap">
+            <span className="text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200/90 px-2.5 py-1 rounded-md whitespace-nowrap">
               Table {table.tableNumber}
             </span>
             <button
@@ -716,6 +743,15 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
 
       {/* Main Content */}
       <main className="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-4 py-3.5 sm:py-4 space-y-3.5">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeTab === 'search' || activeTab === 'categories' ? 'menu-group' : activeTab}
+            variants={customerPageTransitionVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="w-full space-y-3.5"
+          >
         {/* MENU / SEARCH / CATEGORIES VIEW */}
         {(activeTab === 'menu' || activeTab === 'search' || activeTab === 'categories') && (
           <>
@@ -770,16 +806,16 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                 </section>
               ) : (
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full">
+                  <div className="scroll-x-snap pb-1 max-w-full" role="tablist" aria-label="Menu categories">
                     {['All', ...categories].map((cat) => (
                       <button
                         key={cat}
                         type="button"
                         onClick={() => setSelectedCategory(cat)}
-                        className={`min-h-[38px] px-3.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        className={`min-h-[36px] px-3.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                           selectedCategory === cat
-                            ? 'bg-[#172B4D] text-white shadow-xs'
-                            : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-300'
+                            ? 'bg-slate-900 text-white shadow-xs'
+                            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
                         }`}
                       >
                         {cat}
@@ -787,7 +823,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                     ))}
                   </div>
 
-                  <div className="inline-flex p-1 bg-slate-200/70 rounded-lg self-start shrink-0">
+                  <div className="inline-flex p-0.5 bg-slate-100 border border-slate-200 rounded-lg self-start shrink-0">
                     {[
                       { id: 'all', label: 'All' },
                       { id: 'veg', label: 'Veg' },
@@ -797,10 +833,10 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                         key={opt.id}
                         type="button"
                         onClick={() => setDietFilter(opt.id as 'all' | 'veg' | 'nonveg')}
-                        className={`min-h-[32px] px-3 py-1 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                        className={`min-h-[30px] px-3 py-1 text-xs font-medium rounded-md cursor-pointer transition-colors ${
                           dietFilter === opt.id
-                            ? 'bg-white text-[#172B4D] shadow-xs'
-                            : 'text-slate-600'
+                            ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                            : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
                         {opt.label}
@@ -842,7 +878,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                       return (
                         <article
                           key={item.id}
-                          className={`bg-white border border-slate-200 rounded-xl p-3 flex gap-3 justify-between items-start ${
+                          className={`bg-white border border-slate-200 rounded-xl p-3 flex gap-3 justify-between items-start card-interactive ${
                             !item.available ? 'opacity-65' : ''
                           }`}
                         >
@@ -884,10 +920,10 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                                   type="button"
                                   onClick={() => openCustomizationSheet(item, null)}
                                   aria-label={`Customize ${item.name}`}
-                                  className="min-h-[36px] px-3 text-[11px] font-semibold text-[#172B4D] bg-slate-100 hover:bg-slate-200/80 active:bg-slate-200 rounded-lg inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors touch-manipulation"
+                                  className="min-h-[32px] px-2.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-md inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
                                 >
-                                  <SlidersHorizontal className="w-3 h-3 text-[#087F5B]" />
-                                  Options
+                                  <SlidersHorizontal className="w-3 h-3 text-slate-500" />
+                                  Customise
                                 </button>
                               </div>
                             )}
@@ -988,22 +1024,35 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
               </div>
 
               {cart.length === 0 ? (
-                <div className="py-12 text-center space-y-3">
-                  <ShoppingBag className="w-9 h-9 text-slate-300 mx-auto" />
-                  <p className="text-sm font-semibold text-[#172B4D]">Your cart is empty</p>
-                  <p className="text-xs text-slate-500">
-                    Browse the digital menu to add freshly prepared dishes.
-                  </p>
-                  <button
+                <div className="flex flex-col items-center justify-center py-12 px-4 text-center space-y-5">
+                  <div className="relative">
+                    <div className="w-20 h-20 rounded-[22px] bg-gradient-to-br from-slate-100 to-slate-200/80 flex items-center justify-center shadow-inner">
+                      <ShoppingBag className="w-9 h-9 text-slate-400" />
+                    </div>
+                    <div className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-[#087F5B] flex items-center justify-center shadow-md">
+                      <Plus className="w-3 h-3 text-white" />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5 max-w-[220px]">
+                    <p className="font-display text-[17px] font-bold text-[#172B4D] leading-snug">Your cart is empty</p>
+                    <p className="text-[13px] text-slate-500 leading-relaxed">
+                      Browse the menu to add freshly prepared dishes to your order.
+                    </p>
+                  </div>
+                  <motion.button
                     type="button"
                     onClick={() => setActiveTab('menu')}
-                    className="px-4 py-2.5 text-xs font-semibold text-white bg-[#087F5B] rounded-xl cursor-pointer"
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.97 }}
+                    transition={{ duration: 0.14 }}
+                    className="inline-flex items-center gap-2 px-6 py-3 bg-[#087F5B] hover:bg-[#06674A] text-white text-[14px] font-semibold rounded-full shadow-md cursor-pointer transition-colors"
                   >
+                    <UtensilsCrossed className="w-4 h-4" />
                     Browse Menu
-                  </button>
+                  </motion.button>
                 </div>
               ) : (
-                <div className="divide-y divide-slate-100">
+                <div className="space-y-3">
                   {cart.map((ci) => {
                     const unit = calculateCartItemUnitPrice(
                       ci.basePrice,
@@ -1012,83 +1061,106 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                     const fullMenuItem = menuItems.find((m) => m.id === ci.menuItemId);
 
                     return (
-                      <div key={ci.cartItemId} className="py-3.5 flex items-start gap-3">
-                        {/* Food Image Thumbnail in Cart */}
-                        <div className="w-16 h-16 rounded-xl overflow-hidden bg-slate-100 border border-slate-100 shrink-0">
-                          <FoodImage src={ci.imageUrl} alt={ci.name} className="w-full h-full" />
-                        </div>
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <VegIndicator isVeg={ci.isVeg} />
-                                <p className="font-semibold text-sm text-[#172B4D] truncate">
-                                  {ci.name}
-                                </p>
-                              </div>
-                              {ci.selectedCustomizations.length > 0 && (
-                                <p className="text-xs text-slate-500 mt-0.5">
-                                  {ci.selectedCustomizations.map((c) => c.choiceLabel).join(' · ')}
-                                </p>
-                              )}
-                              {ci.specialInstructions && (
-                                <p className="text-xs text-amber-800 mt-0.5">
-                                  Note: {ci.specialInstructions}
-                                </p>
-                              )}
-                            </div>
-
-                            <span className="font-mono text-sm font-bold text-[#172B4D] tabular-nums shrink-0">
-                              {formatCurrency(unit * ci.quantity, cur)}
-                            </span>
+                      <div
+                        key={ci.cartItemId}
+                        className="bg-[#EDEDED]/70 sm:bg-[#EDEDED]/90 rounded-[22px] p-3.5 sm:p-4 border border-slate-200/60 shadow-xs space-y-3 card-interactive"
+                      >
+                        {/* Top: Thumbnail, Title, Price each, Trash Icon */}
+                        <div className="flex items-start gap-3">
+                          {/* iOS Rounded Food Image Thumbnail */}
+                          <div className="w-[68px] h-[68px] sm:w-[74px] sm:h-[74px] rounded-[18px] overflow-hidden bg-white shadow-xs border border-slate-200/50 shrink-0">
+                            <FoodImage src={ci.imageUrl} alt={ci.name} className="w-full h-full object-cover" />
                           </div>
 
-                          <div className="mt-2.5 flex items-center justify-between gap-2 flex-wrap">
-                            <div className="flex items-center gap-3 text-xs">
-                              {fullMenuItem && (
-                                <button
-                                  type="button"
-                                  onClick={() => openCustomizationSheet(fullMenuItem, ci)}
-                                  className="min-h-[36px] inline-flex items-center font-semibold text-[#087F5B] hover:text-[#06674A] cursor-pointer whitespace-nowrap"
-                                >
-                                  {hasConfiguredCustomizations(fullMenuItem)
-                                    ? 'Edit options'
-                                    : 'Edit note'}
-                                </button>
-                              )}
+                          <div className="min-w-0 flex-1 pt-0.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <h3 className="font-serif font-bold text-sm sm:text-base text-slate-900 leading-snug line-clamp-2">
+                                  {ci.name}
+                                </h3>
+                                <p className="font-mono text-xs text-slate-500 mt-1 tabular-nums">
+                                  {formatCurrency(unit, cur)} each
+                                </p>
+                              </div>
+
+                              {/* Subtle Trash Icon */}
                               <button
                                 type="button"
                                 onClick={() => handleRemoveCartItem(ci.cartItemId)}
                                 aria-label={`Remove ${ci.name}`}
-                                className="min-h-[36px] inline-flex items-center gap-1 text-red-600 hover:text-red-700 cursor-pointer whitespace-nowrap"
+                                className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-white/60 transition-colors cursor-pointer shrink-0 -mr-1 -mt-1"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                Remove
+                                <Trash2 className="w-4 h-4 stroke-[1.6]" />
                               </button>
                             </div>
 
-                            <div className="inline-flex items-center border border-[#087F5B] rounded-lg overflow-hidden shrink-0 touch-manipulation">
+                            {ci.selectedCustomizations.length > 0 && (
+                              <p className="text-[11px] text-slate-600 mt-1">
+                                {ci.selectedCustomizations.map((c) => c.choiceLabel).join(' · ')}
+                              </p>
+                            )}
+                            {ci.specialInstructions && (
+                              <p className="text-[11px] text-amber-800 mt-0.5">
+                                Note: {ci.specialInstructions}
+                              </p>
+                            )}
+
+                            {fullMenuItem && (
                               <button
                                 type="button"
-                                onClick={() => handleUpdateQty(ci.cartItemId, -1)}
-                                aria-label={`Decrease quantity of ${ci.name}`}
-                                className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#087F5B] hover:bg-emerald-50 active:bg-emerald-100 cursor-pointer"
+                                onClick={() => openCustomizationSheet(fullMenuItem, ci)}
+                                className="text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:underline mt-1 cursor-pointer block"
                               >
-                                <Minus className="w-3.5 h-3.5" />
+                                {hasConfiguredCustomizations(fullMenuItem)
+                                  ? 'Customise'
+                                  : 'Edit note'}
                               </button>
-                              <span className="px-2.5 font-mono text-xs font-bold text-[#172B4D] tabular-nums">
-                                {ci.quantity}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateQty(ci.cartItemId, 1)}
-                                aria-label={`Increase quantity of ${ci.name}`}
-                                className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#087F5B] hover:bg-emerald-50 active:bg-emerald-100 cursor-pointer"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Bottom Row: iOS Quantity Stepper on left & ITEM TOTAL on right */}
+                        <div className="pt-2 border-t border-slate-300/40 flex items-center justify-between gap-3">
+                          {/* iOS Pill Stepper */}
+                          <div
+                            className="inline-flex items-center bg-slate-200/70 rounded-2xl p-1 gap-2 shrink-0 border border-slate-300/60"
+                            role="group"
+                            aria-label="Item quantity"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateQty(ci.cartItemId, -1)}
+                              aria-label={`Decrease quantity of ${ci.name}`}
+                              className="w-7 h-7 rounded-xl bg-white shadow-xs flex items-center justify-center text-slate-700 hover:text-[#087F5B] hover:bg-slate-50 active:scale-95 transition-all cursor-pointer"
+                            >
+                              <Minus className="w-3.5 h-3.5 stroke-[2.2]" />
+                            </button>
+
+                            <span
+                              className="w-4 text-center font-bold text-xs text-slate-900 tabular-nums"
+                              aria-live="polite"
+                            >
+                              {ci.quantity}
+                            </span>
+
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateQty(ci.cartItemId, 1)}
+                              aria-label={`Increase quantity of ${ci.name}`}
+                              className="w-7 h-7 rounded-xl bg-white shadow-xs flex items-center justify-center text-slate-700 hover:text-[#087F5B] hover:bg-slate-50 active:scale-95 transition-all cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5 stroke-[2.2]" />
+                            </button>
+                          </div>
+
+                          {/* Item Total label and amount */}
+                          <div className="text-right">
+                            <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">
+                              ITEM TOTAL
+                            </span>
+                            <span className="font-mono text-sm sm:text-base font-bold text-slate-900 tabular-nums">
+                              {formatCurrency(unit * ci.quantity, cur)}
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -1098,15 +1170,15 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
               )}
             </section>
 
-            {/* Checkout Form: Pricing + Mandatory Customer Details + Payment Method */}
+            {/* Checkout Form: Pricing + Mandatory Customer Details + Payment Method (iOS Inset Grouped Style) */}
             {cart.length > 0 && (
               <form
                 onSubmit={handleCheckoutSubmit}
                 noValidate
-                className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 self-start"
+                className="lg:col-span-5 bg-white border border-slate-200/90 rounded-[24px] p-4 sm:p-5 space-y-4 self-start shadow-xs"
               >
                 <div>
-                  <h2 className="font-display text-base font-bold text-[#172B4D]">
+                  <h2 className="text-base font-bold text-slate-900">
                     Bill Summary &amp; Checkout
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
@@ -1114,38 +1186,38 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                   </p>
                 </div>
 
-                {/* Pricing Breakdown */}
-                <div className="space-y-1.5 text-sm border-t border-b border-slate-100 py-3">
-                  <div className="flex justify-between text-slate-600 text-xs sm:text-sm">
+                {/* iOS Grouped Pricing Breakdown */}
+                <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5 space-y-2 text-xs">
+                  <div className="flex justify-between text-slate-600">
                     <span>Subtotal ({pricing.itemCount} items)</span>
-                    <span className="font-mono tabular-nums">
+                    <span className="font-semibold text-slate-900 tabular-nums">
                       {formatCurrency(pricing.subtotal, cur)}
                     </span>
                   </div>
-                  <div className="flex justify-between text-slate-600 text-xs sm:text-sm">
+                  <div className="flex justify-between text-slate-600">
                     <span>
                       {restaurant.settings.taxLabel} ({taxRate}%)
                     </span>
-                    <span className="font-mono tabular-nums">
+                    <span className="font-semibold text-slate-900 tabular-nums">
                       {formatCurrency(pricing.taxAmount, cur)}
                     </span>
                   </div>
-                  <div className="flex justify-between font-bold text-[#172B4D] text-base pt-2 border-t border-slate-100">
+                  <div className="flex justify-between text-slate-900 font-bold text-sm pt-2 border-t border-slate-200/70">
                     <span>Total Amount</span>
-                    <span className="font-mono text-[#087F5B] tabular-nums">
+                    <span className="text-[#087F5B] tabular-nums text-base">
                       {formatCurrency(pricing.totalAmount, cur)}
                     </span>
                   </div>
                 </div>
 
-                {/* D. MANDATORY CUSTOMER DETAILS (NO OPTIONAL LABELS) */}
-                <div className="space-y-3">
+                {/* iOS Grouped Customer Details Inputs */}
+                <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5 space-y-3">
                   <div>
                     <label
                       htmlFor="guest-name"
                       className="block text-xs font-semibold text-slate-700 mb-1"
                     >
-                      Your Name <span className="text-red-600">*</span>
+                      Your Name <span className="text-red-500">*</span>
                     </label>
                     <input
                       id="guest-name"
@@ -1164,7 +1236,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                         }
                       }}
                       placeholder="Enter your full name"
-                      className={`w-full min-h-[44px] px-3.5 text-sm border rounded-xl ${
+                      className={`w-full min-h-[42px] px-3.5 text-xs sm:text-sm bg-white border rounded-xl focus:outline-none focus:ring-1 focus:ring-[#087F5B] ${
                         checkoutErrors.customerName ? 'border-red-400 bg-red-50/30' : 'border-slate-300'
                       }`}
                     />
@@ -1180,7 +1252,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                       htmlFor="guest-phone"
                       className="block text-xs font-semibold text-slate-700 mb-1"
                     >
-                      Mobile Number <span className="text-red-600">*</span>
+                      Mobile Number <span className="text-red-500">*</span>
                     </label>
                     <div className="flex gap-2">
                       <input
@@ -1202,8 +1274,8 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                             });
                           }
                         }}
-                        placeholder="10-digit mobile (e.g. 9876543210)"
-                        className={`flex-1 min-h-[44px] px-3.5 text-sm font-mono border rounded-xl ${
+                        placeholder="10-digit mobile"
+                        className={`flex-1 min-h-[42px] px-3.5 text-xs sm:text-sm bg-white border rounded-xl focus:outline-none focus:ring-1 focus:ring-[#087F5B] ${
                           checkoutErrors.customerPhone
                             ? 'border-red-400 bg-red-50/30'
                             : 'border-slate-300'
@@ -1213,9 +1285,9 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                         <button
                           type="button"
                           onClick={handleSendOtp}
-                          className="px-3 min-h-[44px] text-xs font-semibold text-[#087F5B] border border-[#087F5B] rounded-xl cursor-pointer whitespace-nowrap"
+                          className="px-3 min-h-[42px] text-xs font-semibold text-[#087F5B] bg-white border border-slate-300 rounded-xl hover:bg-slate-50 cursor-pointer whitespace-nowrap"
                         >
-                          {otpSent ? 'Resend OTP' : 'Send OTP'}
+                          {otpSent ? 'Resend' : 'Send OTP'}
                         </button>
                       )}
                     </div>
@@ -1227,9 +1299,9 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                   </div>
 
                   {restaurant.settings.customerSettings.otpVerificationEnabled && otpSent && (
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-2">
                       <label htmlFor="guest-otp" className="block text-xs font-semibold text-slate-700">
-                        Enter 4-digit OTP (demo: 1234)
+                        Enter OTP (demo: 1234)
                       </label>
                       <div className="flex gap-2">
                         <input
@@ -1239,12 +1311,12 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                           value={otpInput}
                           onChange={(e) => setOtpInput(e.target.value)}
                           placeholder="1234"
-                          className="flex-1 min-h-[40px] px-3 text-sm font-mono border border-slate-300 rounded-lg bg-white"
+                          className="flex-1 min-h-[38px] px-3 text-sm border border-slate-300 rounded-lg bg-white"
                         />
                         <button
                           type="button"
                           onClick={handleVerifyOtp}
-                          className="px-3.5 text-xs font-semibold text-white bg-[#172B4D] rounded-lg cursor-pointer"
+                          className="px-3 text-xs font-semibold text-white bg-slate-900 rounded-lg cursor-pointer"
                         >
                           {otpVerified ? 'Verified' : 'Verify'}
                         </button>
@@ -1256,17 +1328,17 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                   )}
                 </div>
 
-                {/* PAYMENT METHOD SELECTION */}
-                <fieldset className="space-y-2 pt-1">
-                  <legend className="text-xs font-semibold text-slate-700 mb-1.5">
+                {/* PAYMENT METHOD SELECTION - Clean iOS Style Group */}
+                <fieldset className="space-y-1.5 pt-1">
+                  <legend className="text-xs font-semibold text-slate-800 mb-1.5">
                     Payment Method
                   </legend>
-                  <div className="space-y-2">
+                  <div className="bg-slate-50 border border-slate-200/90 rounded-2xl overflow-hidden divide-y divide-slate-200/70">
                     <label
-                      className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
+                      className={`flex items-start gap-3 p-3.5 cursor-pointer transition-colors ${
                         selectedPaymentMethod === 'Online Payment'
-                          ? 'border-[#087F5B] bg-emerald-50/40'
-                          : 'border-slate-200 hover:border-slate-300'
+                          ? 'bg-white'
+                          : 'hover:bg-slate-100/50'
                       }`}
                     >
                       <input
@@ -1275,30 +1347,34 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                         value="Online Payment"
                         checked={selectedPaymentMethod === 'Online Payment'}
                         onChange={() => setSelectedPaymentMethod('Online Payment')}
-                        className="mt-0.5 text-[#087F5B]"
+                        className="mt-0.5 accent-[#087F5B] w-4 h-4 cursor-pointer"
                       />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-[#172B4D] inline-flex items-center gap-1.5">
-                            <CreditCard className="w-3.5 h-3.5 text-[#087F5B]" />
+                          <span className="text-xs font-semibold text-slate-900 inline-flex items-center gap-1.5">
                             Online Payment
                           </span>
-                          <span className="text-[10px] font-semibold text-[#087F5B]">
+                          <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
                             Default
                           </span>
                         </div>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          UPI, Debit/Credit Card, or NetBanking (Prototype Demo Flow)
-                        </p>
+                        {/* Real official payment app & rail logos */}
+                        <div className="mt-1.5 flex items-center gap-2 flex-wrap">
+                          <UpiLogo className="h-3.5 w-auto" />
+                          <GPayBadge className="h-4 w-auto" />
+                          <CardsBadge className="h-3.5 w-auto" />
+                          <span className="text-slate-300">|</span>
+                          <RazorpayBadge className="h-3.5 w-auto opacity-80" />
+                        </div>
                       </div>
                     </label>
 
                     {availablePaymentMethods.includes('Pay at Restaurant') && (
                       <label
-                        className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
+                        className={`flex items-start gap-3 p-3.5 cursor-pointer transition-colors ${
                           selectedPaymentMethod === 'Pay at Restaurant'
-                            ? 'border-[#087F5B] bg-emerald-50/40'
-                            : 'border-slate-200 hover:border-slate-300'
+                            ? 'bg-white'
+                            : 'hover:bg-slate-100/50'
                         }`}
                       >
                         <input
@@ -1307,11 +1383,11 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                           value="Pay at Restaurant"
                           checked={selectedPaymentMethod === 'Pay at Restaurant'}
                           onChange={() => setSelectedPaymentMethod('Pay at Restaurant')}
-                          className="mt-0.5 text-[#087F5B]"
+                          className="mt-0.5 accent-[#087F5B] w-4 h-4 cursor-pointer"
                         />
                         <div className="flex-1 min-w-0">
-                          <span className="text-xs font-bold text-[#172B4D] inline-flex items-center gap-1.5">
-                            <Store className="w-3.5 h-3.5 text-[#172B4D]" />
+                          <span className="text-xs font-semibold text-slate-900 inline-flex items-center gap-2">
+                            <Store className="w-4 h-4 text-slate-600" />
                             Pay at Restaurant
                           </span>
                           <p className="text-[11px] text-slate-500 mt-0.5">
@@ -1343,15 +1419,22 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
         {activeTab === 'orders' && (
           <div className="space-y-4 max-w-2xl mx-auto">
             {confirmedOrder && (
-              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-start gap-3">
-                <CheckCircle2 className="w-5 h-5 text-[#087F5B] shrink-0 mt-0.5" />
+              <motion.div
+                initial={{ opacity: 0, y: -10, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] }}
+                className="bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200/80 rounded-2xl p-4 flex items-start gap-3 shadow-sm"
+              >
+                <div className="w-8 h-8 rounded-full bg-[#087F5B] flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
+                  <CheckCircle2 className="w-4 h-4 text-white" />
+                </div>
                 <div className="min-w-0">
                   <h2 className="font-display text-sm sm:text-base font-bold text-[#172B4D]">
                     {confirmedOrder.paymentStatus === 'Paid'
                       ? 'Payment Confirmed & Order Placed!'
                       : 'Order Successfully Placed!'}
                   </h2>
-                  <p className="text-xs text-slate-700 mt-1 font-mono">
+                  <p className="text-xs text-slate-600 mt-1 font-mono">
                     Order <strong>{confirmedOrder.id}</strong> · Table {confirmedOrder.tableNumber}{' '}
                     · {confirmedOrder.orderPaymentMethod ?? 'Online Payment'} (
                     {confirmedOrder.paymentStatus})
@@ -1362,40 +1445,68 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                     </p>
                   )}
                 </div>
-              </div>
+              </motion.div>
             )}
 
-            <div className="flex items-center justify-between">
+            {/* iOS-style section header */}
+            <div className="flex items-end justify-between pt-1 pb-0.5">
               <div>
-                <h1 className="font-display text-lg font-bold text-[#172B4D]">My Table Orders</h1>
-                <p className="text-xs text-slate-500">
-                  Live kitchen status updates for your orders at Table {table.tableNumber}.
+                <h1 className="font-display text-[22px] font-bold text-[#172B4D] leading-tight tracking-tight">
+                  My Orders
+                </h1>
+                <p className="text-[13px] text-slate-500 mt-0.5 leading-snug">
+                  Table {table.tableNumber} · Live kitchen updates
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveTab('menu')}
-                className="text-xs font-semibold text-[#087F5B] cursor-pointer"
+                className="text-[13px] font-semibold text-[#087F5B] cursor-pointer active:opacity-60 transition-opacity whitespace-nowrap mb-0.5"
               >
-                Order more food
+                + Order more
               </button>
             </div>
 
             {mySessionOrders.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-3">
-                <ClipboardList className="w-9 h-9 text-slate-300 mx-auto" />
-                <p className="text-sm font-semibold text-[#172B4D]">No orders placed yet</p>
-                <p className="text-xs text-slate-500">
-                  Once you place an order from Table {table.tableNumber}, you can track every step
-                  from Kitchen Acceptance to Served right here.
-                </p>
-                <button
+              /* ── Premium iOS-style empty state ── */
+              <div className="flex flex-col items-center justify-center pt-10 pb-14 px-6 text-center space-y-5">
+                {/* Layered icon stack */}
+                <div className="relative">
+                  <div className="w-20 h-20 rounded-[22px] bg-gradient-to-br from-slate-100 to-slate-200/80 flex items-center justify-center shadow-inner">
+                    <ClipboardList className="w-9 h-9 text-slate-400" />
+                  </div>
+                  <div className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-[#087F5B] flex items-center justify-center shadow-md">
+                    <Clock className="w-3 h-3 text-white" />
+                  </div>
+                </div>
+
+                {/* Text */}
+                <div className="space-y-1.5 max-w-[240px]">
+                  <p className="font-display text-[17px] font-bold text-[#172B4D] leading-snug">
+                    No orders yet
+                  </p>
+                  <p className="text-[13px] text-slate-500 leading-relaxed">
+                    Browse the menu and place your first order. We'll track every step — from kitchen to your table.
+                  </p>
+                </div>
+
+                {/* CTA button — iOS pill style */}
+                <motion.button
                   type="button"
                   onClick={() => setActiveTab('menu')}
-                  className="px-4 py-2.5 text-xs font-semibold text-white bg-[#087F5B] rounded-xl cursor-pointer"
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.97 }}
+                  transition={{ duration: 0.14 }}
+                  className="inline-flex items-center gap-2 px-6 py-3 bg-[#087F5B] hover:bg-[#06674A] text-white text-[14px] font-semibold rounded-full shadow-md cursor-pointer transition-colors"
                 >
-                  Open Digital Menu
-                </button>
+                  <UtensilsCrossed className="w-4 h-4" />
+                  Browse Menu
+                </motion.button>
+
+                {/* Subtle table hint */}
+                <p className="text-[11px] text-slate-400 font-medium tracking-wide uppercase">
+                  Table {table.tableNumber}
+                </p>
               </div>
             ) : (
               <div className="space-y-4">
@@ -1498,19 +1609,30 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
             )}
           </div>
         )}
+        </motion.div>
+        </AnimatePresence>
       </main>
 
       {/* C. STICKY BOTTOM CART SUMMARY BAR (SWIGGY-STYLE) */}
-      {showStickyCartBar && (
-        <div className="fixed bottom-[calc(56px+env(safe-area-inset-bottom,0px))] left-0 right-0 z-35 px-3 pb-2 pointer-events-none">
+      <AnimatePresence>
+        {showStickyCartBar && (
+          <motion.div
+            initial={{ y: 80, opacity: 0 }}
+            animate={{ y: 0, opacity: 1, transition: { duration: 0.28, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] } }}
+            exit={{ y: 80, opacity: 0, transition: { duration: 0.18, ease: [0.4, 0, 1, 1] as [number, number, number, number] } }}
+            className="fixed bottom-[calc(56px+env(safe-area-inset-bottom,0px))] left-0 right-0 z-35 px-3 pb-2 pointer-events-none"
+          >
           <div className="max-w-5xl mx-auto pointer-events-auto">
-            <button
+            <motion.button
               type="button"
               onClick={() => setActiveTab('cart')}
+              whileHover={{ scale: 1.012 }}
+              whileTap={{ scale: 0.98 }}
+              transition={{ duration: 0.12 }}
               aria-label={`View Cart, ${pricing.itemCount} ${
                 pricing.itemCount === 1 ? 'Item' : 'Items'
               }, ${formatCurrency(pricing.totalAmount, cur)}`}
-              className="w-full min-h-[48px] px-3.5 sm:px-4 py-2.5 bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.99] text-white rounded-xl shadow-lg flex items-center justify-between gap-2 cursor-pointer transition-all"
+              className="w-full min-h-[48px] px-3.5 sm:px-4 py-2.5 bg-[#087F5B] hover:bg-[#06674A] text-white rounded-xl shadow-lg flex items-center justify-between gap-2 cursor-pointer transition-colors"
             >
               <span className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-bold min-w-0">
                 <ShoppingBag className="w-4 h-4 shrink-0" />
@@ -1525,10 +1647,11 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
               <span className="text-xs sm:text-sm font-bold tracking-tight whitespace-nowrap shrink-0">
                 View Cart →
               </span>
-            </button>
+            </motion.button>
           </div>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Customer Mobile-First Bottom Navigation (NO Admin / Owner links) */}
       <nav

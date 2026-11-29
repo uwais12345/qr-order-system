@@ -4,6 +4,7 @@ import type { BillingCycle, Restaurant, RestaurantStatus, SubscriptionPlan } fro
 import { useServeQR } from '../../store/ServeQRStore';
 import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
 import { StatusLabel } from '../../components/StatusText';
+import { useConfirm } from '../../components/common/ConfirmDialog';
 
 interface RestaurantsViewProps {
   onOpenAddRestaurant: () => void;
@@ -23,6 +24,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
   onInspectRestaurant,
 }) => {
   const { state, updateRestaurantStatus, updateRestaurantProfile } = useServeQR();
+  const { confirm } = useConfirm();
   const [statusFilter, setStatusFilter] = useState<'All' | RestaurantStatus>('All');
   const [query, setQuery] = useState('');
   const [editingRestaurant, setEditingRestaurant] = useState<Restaurant | null>(null);
@@ -98,7 +100,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setStatusFilter(status)}
-                className={`px-3 py-2 min-h-[38px] text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3 py-2 min-h-[38px] text-xs font-semibold rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer active:scale-95 ${
                   active
                     ? 'bg-white text-[#172B4D] shadow-xs'
                     : 'text-slate-600 hover:text-[#172B4D]'
@@ -205,7 +207,18 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                         {rest.status !== 'Active' ? (
                           <button
                             type="button"
-                            onClick={() => updateRestaurantStatus(rest.id, 'Active')}
+                            onClick={async () => {
+                              const confirmed = await confirm({
+                                title: 'Activate Restaurant?',
+                                description: `Activate "${rest.name}" to allow dine-in guest ordering and staff access.`,
+                                variant: 'info',
+                                confirmLabel: 'Activate',
+                                cancelLabel: 'Cancel',
+                              });
+                              if (confirmed) {
+                                updateRestaurantStatus(rest.id, 'Active');
+                              }
+                            }}
                             className="text-[#087F5B] hover:text-[#06674A] cursor-pointer"
                           >
                             Activate
@@ -213,7 +226,18 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                         ) : (
                           <button
                             type="button"
-                            onClick={() => updateRestaurantStatus(rest.id, 'Inactive')}
+                            onClick={async () => {
+                              const confirmed = await confirm({
+                                title: 'Deactivate Restaurant?',
+                                description: `Deactivating "${rest.name}" will temporarily pause new guest QR ordering across all its branches.`,
+                                variant: 'warning',
+                                confirmLabel: 'Deactivate',
+                                cancelLabel: 'Keep Active',
+                              });
+                              if (confirmed) {
+                                updateRestaurantStatus(rest.id, 'Inactive');
+                              }
+                            }}
                             className="text-amber-700 hover:text-amber-800 cursor-pointer"
                           >
                             Deactivate
@@ -222,7 +246,19 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                         {rest.status !== 'Suspended' && (
                           <button
                             type="button"
-                            onClick={() => updateRestaurantStatus(rest.id, 'Suspended')}
+                            onClick={async () => {
+                              const confirmed = await confirm({
+                                title: 'Suspend Restaurant Workspace?',
+                                description: `Are you sure you want to suspend "${rest.name}"? Staff and customer access will be locked immediately.`,
+                                details: `${rest.name} (${rest.id})`,
+                                variant: 'destructive',
+                                confirmLabel: 'Suspend Workspace',
+                                cancelLabel: 'Cancel',
+                              });
+                              if (confirmed) {
+                                updateRestaurantStatus(rest.id, 'Suspended');
+                              }
+                            }}
                             className="text-red-600 hover:text-red-700 cursor-pointer"
                           >
                             Suspend
@@ -285,7 +321,18 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                     {rest.status !== 'Active' ? (
                       <button
                         type="button"
-                        onClick={() => updateRestaurantStatus(rest.id, 'Active')}
+                        onClick={async () => {
+                          const confirmed = await confirm({
+                            title: 'Activate Restaurant?',
+                            description: `Activate "${rest.name}" to allow dine-in guest ordering and staff access.`,
+                            variant: 'info',
+                            confirmLabel: 'Activate',
+                            cancelLabel: 'Cancel',
+                          });
+                          if (confirmed) {
+                            updateRestaurantStatus(rest.id, 'Active');
+                          }
+                        }}
                         className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-[#087F5B] bg-emerald-50 hover:bg-emerald-100 rounded-md cursor-pointer"
                       >
                         Activate
@@ -293,7 +340,18 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => updateRestaurantStatus(rest.id, 'Inactive')}
+                        onClick={async () => {
+                          const confirmed = await confirm({
+                            title: 'Deactivate Restaurant?',
+                            description: `Deactivating "${rest.name}" will temporarily pause new guest QR ordering across all its branches.`,
+                            variant: 'warning',
+                            confirmLabel: 'Deactivate',
+                            cancelLabel: 'Keep Active',
+                          });
+                          if (confirmed) {
+                            updateRestaurantStatus(rest.id, 'Inactive');
+                          }
+                        }}
                         className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-md cursor-pointer"
                       >
                         Deactivate
@@ -302,7 +360,19 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                     {rest.status !== 'Suspended' && (
                       <button
                         type="button"
-                        onClick={() => updateRestaurantStatus(rest.id, 'Suspended')}
+                        onClick={async () => {
+                          const confirmed = await confirm({
+                            title: 'Suspend Restaurant Workspace?',
+                            description: `Are you sure you want to suspend "${rest.name}"? Staff and customer access will be locked immediately.`,
+                            details: `${rest.name} (${rest.id})`,
+                            variant: 'destructive',
+                            confirmLabel: 'Suspend Workspace',
+                            cancelLabel: 'Cancel',
+                          });
+                          if (confirmed) {
+                            updateRestaurantStatus(rest.id, 'Suspended');
+                          }
+                        }}
                         className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-md cursor-pointer"
                       >
                         Suspend

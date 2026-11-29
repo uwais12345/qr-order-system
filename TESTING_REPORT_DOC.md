@@ -199,3 +199,27 @@ Before launching to live commercial restaurant customers:
 ---
 *Report certified by: **Esakki Anand**, Principal QA Engineer & Systems Reliability Lead*  
 *Document generated: **November 28, 2026***
+
+---
+
+## 7. Admin Panel to Customer Website End-to-End Workflow Audit (Phase 16)
+
+**Execution Date:** November 28, 2026  
+**Dedicated Report:** [`ADMIN_TO_CUSTOMER_WORKFLOW_TEST_REPORT.md`](file:///c:/Users/Mohamed/Documents/Project/qr-order-system/ADMIN_TO_CUSTOMER_WORKFLOW_TEST_REPORT.md)  
+**Execution Scope:** Complete real-world end-to-end data journey verification from Restaurant Admin UI through backend services, database transactions, cache invalidations, and customer website live interactions.
+
+### Workflow Summary Metrics
+- **Total Test Scenarios:** 35
+- **Passed:** 35 (100%)
+- **Failed:** 0
+- **Blocked:** 0
+- **Automated Test Suite:** `backend/tests/e2e/adminToCustomerWorkflow.test.ts`
+- **Total Backend Suite:** 17 test files, 109 tests passed
+
+### Core Findings & Verification Highlights
+1. **Menu & Category CRUD to Guest Visibility:** All categories, items, and modifier groups created or edited in Admin reflect immediately on the customer QR ordering menu.
+2. **Category Deletion & Reassignment Safety:** Non-empty categories require explicit reassignment; items are atomically migrated to the target category before deletion.
+3. **Price Revalidation & Checkout Protection:** Stale client cart prices are rejected at checkout with HTTP 409 `PRICE_CHANGED`; unavailable items are caught with `ITEMS_UNAVAILABLE`.
+4. **Cache Invalidation:** In-memory menu cache is explicitly purged per restaurant ID on any catalog mutation via `invalidateGuestMenuCache()`.
+5. **Multi-Tenant Isolation:** Complete cross-tenant isolation verified between Restaurant A and Restaurant B for categories, tables, items, and guest session contexts.
+

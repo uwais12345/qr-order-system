@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertCircle, Check, Minus, Plus, X } from 'lucide-react';
+import { AlertCircle, Check, MessageSquare, Minus, Plus, Sparkles, Star, X } from 'lucide-react';
 import {
   calculateCartItemUnitPrice,
   formatCurrency,
@@ -10,6 +10,8 @@ import {
 import type { CartItem, MenuItem, SelectedCustomization } from '../../domain/types';
 import { FoodImage } from '../../components/FoodImage';
 import { VegIndicator } from '../../components/StatusText';
+import { AnimatedButton, AnimatedChip, AnimatedCounter } from '../../components/common/MotionComponents';
+import { bottomSheetVariants, modalBackdropVariants } from '../../components/common/motionTokens';
 
 interface FoodCustomizationSheetProps {
   item: MenuItem;
@@ -22,6 +24,15 @@ interface FoodCustomizationSheetProps {
     quantity: number;
   }) => void;
 }
+
+const QUICK_TAGS = [
+  'Less spicy',
+  'No spring onions',
+  'Extra sauce on side',
+  'Well done & crispy',
+  'Less oil',
+  'Pack cutlery',
+];
 
 export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
   item,
@@ -109,6 +120,18 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
     });
   };
 
+  const handleToggleQuickTag = (tag: string) => {
+    setInstructions((prev) => {
+      const trimmed = prev.trim();
+      const tagLower = tag.toLowerCase();
+      // If already present, don't duplicate
+      if (trimmed.toLowerCase().includes(tagLower)) {
+        return prev;
+      }
+      return trimmed ? `${trimmed}, ${tag}` : tag;
+    });
+  };
+
   const handleConfirm = () => {
     if (!validation.valid) {
       setAttemptedSubmit(true);
@@ -130,77 +153,93 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
   return (
     <AnimatePresence>
       <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.18 }}
+        variants={modalBackdropVariants}
+        initial="initial"
+        animate="animate"
+        exit="exit"
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
-        className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
+        className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
         role="dialog"
         aria-modal="true"
         aria-labelledby="custom-dish-title"
       >
         <motion.div
-          initial={{ y: 40, opacity: 0.96 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={{ y: 32, opacity: 0 }}
-          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-          className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
+          variants={bottomSheetVariants}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          className="w-full sm:max-w-lg bg-white rounded-t-[28px] sm:rounded-[24px] shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col border border-slate-200/80"
         >
-          {/* Mobile grab handle */}
-          <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0">
-            <span className="w-10 h-1 rounded-full bg-slate-300" aria-hidden="true" />
+          {/* Top grab handle */}
+          <div className="pt-3 pb-1 flex justify-center shrink-0">
+            <span className="w-12 h-1.5 rounded-full bg-slate-200" aria-hidden="true" />
           </div>
 
-          {/* Compact Swiggy-Style Dish Header */}
-          <div className="px-4 sm:px-5 pt-2 pb-3.5 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-14 h-14 rounded-xl overflow-hidden bg-slate-100 border border-slate-200/80 shrink-0">
-                <FoodImage
-                  src={item.imageUrl}
-                  alt={item.name}
-                  className="w-full h-full"
-                />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <VegIndicator isVeg={item.isVeg} />
-                  <h2
-                    id="custom-dish-title"
-                    className="font-display font-bold text-[#172B4D] text-[15px] sm:text-base leading-snug truncate"
-                  >
-                    {item.name}
-                  </h2>
-                </div>
-                <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5">
-                  <span className="font-mono font-bold text-[#172B4D] tabular-nums">
-                    {formatCurrency(item.price, currencySymbol)}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>{item.prepTimeMinutes} min</span>
-                </p>
-              </div>
-            </div>
-
+          {/* Top Header Card */}
+          <div className="px-5 pt-1 pb-4 relative shrink-0 bg-white">
+            {/* Close Button top right */}
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close customization sheet"
-              className="min-h-[44px] min-w-[44px] -mr-1.5 rounded-full flex items-center justify-center text-slate-500 hover:text-[#172B4D] hover:bg-slate-100 cursor-pointer shrink-0 transition-colors"
+              aria-label="Close"
+              className="absolute right-5 top-1 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
+
+            {/* Tags row: Veg icon, Chef's Special, Rating */}
+            <div className="flex items-center gap-2 pr-10 flex-wrap">
+              <VegIndicator isVeg={item.isVeg} />
+              
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                Chef's Special
+              </span>
+
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                4.9
+              </span>
+            </div>
+
+            {/* Main title, price, description + Image */}
+            <div className="mt-2.5 flex items-start justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <h2
+                  id="custom-dish-title"
+                  className="font-display font-bold text-slate-900 text-[19px] sm:text-[21px] leading-tight tracking-tight text-balance"
+                >
+                  {item.name}
+                </h2>
+
+                <p className="font-mono text-base font-bold text-[#087F5B] mt-1 tabular-nums">
+                  {formatCurrency(unitPrice, currencySymbol)}
+                </p>
+
+                {item.description && (
+                  <p className="mt-1.5 text-xs text-slate-600 leading-relaxed max-w-sm line-clamp-3">
+                    {item.description}
+                  </p>
+                )}
+              </div>
+
+              {/* Rounded Preview Thumbnail */}
+              <div className="w-[88px] h-[88px] sm:w-[94px] sm:h-[94px] rounded-2xl overflow-hidden bg-slate-50 shadow-sm border border-slate-200/80 shrink-0">
+                <FoodImage
+                  src={item.imageUrl}
+                  alt={item.name}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            </div>
           </div>
 
-          {/* Scrollable Body */}
-          <div className="px-4 sm:px-5 py-4 overflow-y-auto space-y-4 flex-1 overscroll-contain">
-            {item.description && (
-              <p className="text-xs text-slate-600 leading-relaxed">{item.description}</p>
-            )}
+          <div className="h-px bg-slate-100 mx-5 shrink-0" />
 
-            {/* Inline Mandatory Validation Banner */}
+          {/* Scrollable Body */}
+          <div className="px-5 py-4 overflow-y-auto space-y-4 flex-1 overscroll-contain bg-white">
+            {/* Inline Mandatory Validation Banner if any */}
             {attemptedSubmit && !validation.valid && (
               <div
                 role="alert"
@@ -214,9 +253,9 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
               </div>
             )}
 
-            {/* Configured Customization Groups (Portions, Options, Add-ons) */}
+            {/* Customization Groups if present */}
             {hasOptions && (
-              <div className="space-y-4">
+              <div className="space-y-3.5">
                 {configuredGroups.map((group) => {
                   const isMissing =
                     attemptedSubmit && validation.missingGroupIds.includes(group.id);
@@ -228,52 +267,43 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
                       ref={(el) => {
                         groupRefs.current[group.id] = el;
                       }}
-                      className={`rounded-xl border p-3.5 transition-colors ${
+                      className={`rounded-2xl border p-3.5 transition-colors ${
                         isMissing
-                          ? 'border-red-300 bg-red-50/30'
-                          : 'border-slate-200/90 bg-slate-50/40'
+                          ? 'border-red-300 bg-red-50/40'
+                          : 'border-slate-200/90 bg-white shadow-xs'
                       }`}
                     >
                       <legend className="sr-only">{group.name}</legend>
-                      <div className="flex items-center justify-between gap-2 pb-2.5 mb-2 border-b border-slate-200/70">
-                        <div className="min-w-0">
-                          <p className="font-display text-sm font-bold text-[#172B4D] leading-tight">
+                      <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-100">
+                        <div>
+                          <p className="font-bold text-sm text-slate-900 leading-tight">
                             {group.name}
                           </p>
                           <p className="text-[11px] text-slate-500 mt-0.5">
-                            {group.required ? 'Required' : 'Optional'}
-                            <span aria-hidden="true"> · </span>
-                            {group.type === 'single' ? 'Select any 1' : 'Select multiple'}
+                            {group.required ? 'Required' : 'Optional'} ·{' '}
+                            {group.type === 'single' ? 'Select 1' : 'Select multiple'}
                           </p>
                         </div>
-                        {group.required ? (
+                        {group.required && (
                           <span
-                            className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                            className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
                               selectedInGroup > 0
-                                ? 'text-[#087F5B]'
-                                : isMissing
-                                ? 'text-red-600'
-                                : 'text-[#172B4D]'
+                                ? 'bg-[#087F5B]/10 text-[#087F5B]'
+                                : 'bg-amber-100 text-amber-900'
                             }`}
                           >
                             {selectedInGroup > 0 ? 'Selected' : 'Required'}
                           </span>
-                        ) : (
-                          selectedInGroup > 0 && (
-                            <span className="text-[11px] font-semibold text-[#087F5B] whitespace-nowrap shrink-0">
-                              {selectedInGroup} selected
-                            </span>
-                          )
                         )}
                       </div>
 
-                      <div className="divide-y divide-slate-200/60">
+                      <div className="divide-y divide-slate-100">
                         {group.choices.map((choice) => {
                           const checked = isChoiceSelected(group.id, choice.id);
                           return (
                             <label
                               key={choice.id}
-                              className="min-h-[44px] py-2 flex items-center justify-between gap-3 cursor-pointer select-none"
+                              className="py-2.5 flex items-center justify-between gap-3 cursor-pointer select-none"
                             >
                               <span className="flex items-center gap-2.5 min-w-0">
                                 <input
@@ -288,20 +318,20 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
                                 {group.type === 'single' ? (
                                   <span
                                     aria-hidden="true"
-                                    className={`w-[18px] h-[18px] rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                                    className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
                                       checked
-                                        ? 'border-[#087F5B]'
+                                        ? 'border-[#087F5B] bg-[#087F5B]'
                                         : 'border-slate-300 bg-white'
                                     }`}
                                   >
                                     {checked && (
-                                      <span className="w-2.5 h-2.5 rounded-full bg-[#087F5B]" />
+                                      <span className="w-1.5 h-1.5 rounded-full bg-white" />
                                     )}
                                   </span>
                                 ) : (
                                   <span
                                     aria-hidden="true"
-                                    className={`w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center shrink-0 transition-colors ${
+                                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
                                       checked
                                         ? 'border-[#087F5B] bg-[#087F5B] text-white'
                                         : 'border-slate-300 bg-white'
@@ -311,9 +341,9 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
                                   </span>
                                 )}
                                 <span
-                                  className={`text-sm leading-snug ${
+                                  className={`text-xs ${
                                     checked
-                                      ? 'font-semibold text-[#172B4D]'
+                                      ? 'font-semibold text-slate-900'
                                       : 'font-normal text-slate-700'
                                   }`}
                                 >
@@ -321,7 +351,7 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
                                 </span>
                               </span>
 
-                              <span className="font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap shrink-0">
+                              <span className="font-mono text-xs text-slate-500 tabular-nums shrink-0">
                                 {choice.priceDelta > 0
                                   ? `+${formatCurrency(choice.priceDelta, currencySymbol)}`
                                   : 'Included'}
@@ -336,30 +366,52 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
               </div>
             )}
 
-            {/* Optional Special Instructions */}
-            <div>
-              <label
-                htmlFor="dish-special-instructions"
-                className="flex items-center justify-between text-xs font-bold text-[#172B4D] mb-1.5"
-              >
-                <span>Special Instructions</span>
-                <span className="font-normal text-slate-500">Optional</span>
-              </label>
-              <textarea
-                id="dish-special-instructions"
-                rows={2}
-                value={instructions}
-                onChange={(e) => setInstructions(e.target.value)}
-                placeholder="e.g., Less oil, serve raita separately, no onions..."
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B] resize-none"
-              />
+            {/* Special Cooking Notes Section Matching Design */}
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                <MessageSquare className="w-4 h-4 text-[#087F5B]" />
+                <span>Special Cooking Notes</span>
+              </div>
+
+              {/* Quick Pills / Tags */}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {QUICK_TAGS.map((tag) => {
+                  const active = instructions.toLowerCase().includes(tag.toLowerCase());
+                  return (
+                    <AnimatedChip
+                      key={tag}
+                      type="button"
+                      onClick={() => handleToggleQuickTag(tag)}
+                      className={`text-[11px] font-medium px-2.5 py-1 rounded-full transition-colors cursor-pointer border ${
+                        active
+                          ? 'bg-[#087F5B] text-white border-[#087F5B] shadow-xs'
+                          : 'bg-emerald-50/70 hover:bg-emerald-100/70 text-[#087F5B] border-emerald-200/60'
+                      }`}
+                    >
+                      + {tag}
+                    </AnimatedChip>
+                  );
+                })}
+              </div>
+
+              {/* Textarea */}
+              <div className="mt-1">
+                <textarea
+                  rows={2}
+                  value={instructions}
+                  onChange={(e) => setInstructions(e.target.value)}
+                  placeholder="e.g. Allergies, less salt, extra crispy, sauce separately..."
+                  className="w-full px-3.5 py-2.5 text-xs bg-slate-50 hover:bg-slate-100/70 focus:bg-white border border-slate-200 focus:border-[#087F5B] rounded-2xl focus:outline-none transition-colors placeholder:text-slate-400 resize-none text-slate-800"
+                />
+              </div>
             </div>
           </div>
 
-          {/* Fixed Bottom Action Bar (Quantity + Dynamic Total Add to Cart) */}
-          <div className="px-4 sm:px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white border-t border-slate-200 flex items-center gap-2.5 shrink-0">
+          {/* Bottom Fixed Action Bar */}
+          <div className="px-5 py-3.5 bg-white border-t border-slate-200/80 flex items-center gap-3 shrink-0 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
+            {/* Quantity Stepper (Pill style matching user design) */}
             <div
-              className="inline-flex items-center border border-slate-300 bg-slate-50 rounded-xl overflow-hidden shrink-0"
+              className="inline-flex items-center bg-slate-50 rounded-2xl p-1 gap-2 shrink-0 border border-slate-200"
               role="group"
               aria-label="Item quantity"
             >
@@ -367,45 +419,45 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
                 type="button"
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                 aria-label="Decrease quantity"
-                className="min-h-[44px] w-9 sm:w-10 flex items-center justify-center text-[#172B4D] hover:bg-slate-200/70 cursor-pointer"
+                className="w-8 h-8 rounded-xl bg-white border border-slate-200/70 shadow-xs flex items-center justify-center text-slate-700 hover:text-[#087F5B] hover:bg-slate-50 active:scale-95 transition-all cursor-pointer"
               >
                 <Minus className="w-3.5 h-3.5" />
               </button>
+
               <span
-                className="min-w-[26px] text-center font-mono text-sm font-bold text-[#172B4D] tabular-nums"
+                className="w-5 text-center font-bold text-xs text-slate-900 tabular-nums"
                 aria-live="polite"
               >
                 {quantity}
               </span>
+
               <button
                 type="button"
                 onClick={() => setQuantity((q) => q + 1)}
                 aria-label="Increase quantity"
-                className="min-h-[44px] w-9 sm:w-10 flex items-center justify-center text-[#172B4D] hover:bg-slate-200/70 cursor-pointer"
+                className="w-8 h-8 rounded-xl bg-white border border-slate-200/70 shadow-xs flex items-center justify-center text-slate-700 hover:text-[#087F5B] hover:bg-slate-50 active:scale-95 transition-all cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            <button
+            {/* Green Add Item to Order Pill Button */}
+            <AnimatedButton
               type="button"
               onClick={handleConfirm}
-              className={`flex-1 min-h-[46px] px-3.5 sm:px-4 text-xs sm:text-sm font-bold text-white rounded-xl transition-colors flex items-center justify-between gap-2 cursor-pointer whitespace-nowrap ${
-                validation.valid
-                  ? 'bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.99]'
-                  : 'bg-[#172B4D] hover:bg-[#10203A]'
-              }`}
+              className="flex-1 min-h-[46px] px-5 bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.99] text-white rounded-2xl flex items-center justify-between transition-all cursor-pointer shadow-sm shadow-[#087F5B]/20"
             >
-              <span className="truncate">
-                {initialCartItem ? 'Update Cart' : 'Add to Cart'}
+              <span className="font-bold text-xs sm:text-sm">
+                {initialCartItem ? 'Update Order Item' : 'Add Item to Order'}
               </span>
-              <span className="font-mono tabular-nums shrink-0">
+              <span className="font-mono font-bold text-xs sm:text-sm text-emerald-100 tabular-nums">
                 {formatCurrency(totalPrice, currencySymbol)}
               </span>
-            </button>
+            </AnimatedButton>
           </div>
         </motion.div>
       </motion.div>
     </AnimatePresence>
   );
 };
+

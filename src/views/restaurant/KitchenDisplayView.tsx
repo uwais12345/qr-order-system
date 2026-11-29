@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Clock } from 'lucide-react';
 import { scopeOrdersByRestaurant } from '../../domain/serveqrLogic';
 import type { Order, OrderStatus, Restaurant } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
 import { VegIndicator } from '../../components/StatusText';
+import { useConfirm } from '../../components/common/ConfirmDialog';
 
 interface KitchenDisplayViewProps {
   restaurant: Restaurant;
@@ -59,6 +61,7 @@ function formatElapsedMinutes(createdAtIso: string, nowMs: number): string {
 
 export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaurant }) => {
   const { state, updateOrderStatus, updateOrderPrepEstimate } = useServeQR();
+  const { confirm } = useConfirm();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [mobileTab, setMobileTab] = useState<OrderStatus>('Pending');
 
@@ -129,20 +132,27 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
         </div>
 
         {/* Mobile Tickets Feed for Active Tab */}
-        <div className="space-y-3">
-          {activeMobileOrders.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-xl py-12 px-4 text-center">
-              <p className="text-sm font-semibold text-slate-700">No active tickets in {activeMobileCol.title}</p>
-              <p className="text-xs text-slate-400 mt-1">
-                New incoming orders will appear here automatically.
-              </p>
-            </div>
-          ) : (
-            activeMobileOrders.map((order) => (
-              <article
-                key={order.id}
-                className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs"
-              >
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={mobileTab}
+            initial={{ opacity: 0, x: 16 }}
+            animate={{ opacity: 1, x: 0, transition: { duration: 0.2, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] } }}
+            exit={{ opacity: 0, x: -12, transition: { duration: 0.14, ease: [0.4, 0, 1, 1] as [number, number, number, number] } }}
+            className="space-y-3"
+          >
+            {activeMobileOrders.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-xl py-12 px-4 text-center">
+                <p className="text-sm font-semibold text-slate-700">No active tickets in {activeMobileCol.title}</p>
+                <p className="text-xs text-slate-400 mt-1">
+                  New incoming orders will appear here automatically.
+                </p>
+              </div>
+            ) : (
+              <>{activeMobileOrders.map((order) => (
+                <article
+                  key={order.id}
+                  className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs"
+                >
                 <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100">
                   <div>
                     <span className="px-2.5 py-1 rounded-lg bg-[#087F5B]/10 text-[#087F5B] font-mono font-bold text-sm">
@@ -223,11 +233,21 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
                     {activeMobileCol.status === 'Pending' && (
                       <button
                         type="button"
-                        onClick={() =>
-                          updateOrderStatus(order.id, 'Cancelled', 'Rejected by kitchen staff', {
-                            rejectPending: true,
-                          })
-                        }
+                        onClick={async () => {
+                          const confirmed = await confirm({
+                            title: 'Reject Kitchen Ticket?',
+                            description: `Are you sure you want to reject order ${order.id} for Table ${order.tableNumber}? This will cancel the customer's order.`,
+                            details: `Table ${order.tableNumber} · ${order.items.length} items`,
+                            variant: 'destructive',
+                            confirmLabel: 'Reject Order',
+                            cancelLabel: 'Keep Ticket',
+                          });
+                          if (confirmed) {
+                            updateOrderStatus(order.id, 'Cancelled', 'Rejected by kitchen staff', {
+                              rejectPending: true,
+                            });
+                          }
+                        }}
                         className="min-h-[46px] px-3.5 py-2.5 text-xs font-bold rounded-xl text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 cursor-pointer transition-colors"
                       >
                         Reject
@@ -247,9 +267,10 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
                   </div>
                 </div>
               </article>
-            ))
-          )}
-        </div>
+              ))}</>
+            )}
+          </motion.div>
+          </AnimatePresence>
       </div>
 
       {/* Desktop 4-Column Kanban (lg and above: 1024px+) */}
@@ -282,12 +303,18 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {colOrders.map((order) => (
-                    <article
-                      key={order.id}
-                      className="bg-white border border-slate-200 rounded-xl p-4 space-y-3"
-                    >
-                      <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100">
+                  <AnimatePresence mode="popLayout">
+                    {colOrders.map((order) => (
+                      <motion.article
+                        key={order.id}
+                        layout
+                        initial={{ opacity: 0, scale: 0.95, y: 10 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={{ opacity: 0, scale: 0.94, transition: { duration: 0.15 } }}
+                        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                        className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs hover:shadow-md transition-shadow"
+                      >
+                        <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100">
                         <div>
                           <p className="font-mono text-sm font-bold text-[#172B4D]">{order.id}</p>
                           <p className="text-xs text-slate-500 mt-0.5">
@@ -374,14 +401,24 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
                             {col.status === 'Pending' && (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  updateOrderStatus(
-                                    order.id,
-                                    'Cancelled',
-                                    'Rejected by kitchen staff',
-                                    { rejectPending: true }
-                                  )
-                                }
+                                onClick={async () => {
+                                  const confirmed = await confirm({
+                                    title: 'Reject Kitchen Ticket?',
+                                    description: `Are you sure you want to reject order ${order.id} for Table ${order.tableNumber}? This will cancel the customer's order.`,
+                                    details: `Table ${order.tableNumber} · ${order.items.length} items`,
+                                    variant: 'destructive',
+                                    confirmLabel: 'Reject Order',
+                                    cancelLabel: 'Keep Ticket',
+                                  });
+                                  if (confirmed) {
+                                    updateOrderStatus(
+                                      order.id,
+                                      'Cancelled',
+                                      'Rejected by kitchen staff',
+                                      { rejectPending: true }
+                                    );
+                                  }
+                                }}
                                 className="px-2.5 py-1.5 text-xs font-semibold rounded-lg text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 cursor-pointer transition-colors"
                               >
                                 Reject
@@ -401,8 +438,9 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
                           </div>
                         </div>
                       </div>
-                    </article>
+                    </motion.article>
                   ))}
+                  </AnimatePresence>
                 </div>
               )}
             </section>
