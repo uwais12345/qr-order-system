@@ -8,6 +8,7 @@ import {
 import type { OrderStatus, Restaurant } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
 import { StatusLabel } from '../../components/StatusText';
+import { useConfirm } from '../../components/common/ConfirmDialog';
 
 interface OrdersViewProps {
   restaurant: Restaurant;
@@ -26,6 +27,7 @@ const ORDER_FILTERS: Array<'All' | OrderStatus> = [
 
 export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
   const { state, updateOrderStatus } = useServeQR();
+  const { confirm } = useConfirm();
   const orders = scopeOrdersByRestaurant(state.orders, restaurant.id);
   const cur = restaurant.settings.currencySymbol;
 
@@ -194,16 +196,27 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                           {(order.status === 'Pending' || order.status === 'Accepted') && (
                             <button
                               type="button"
-                              onClick={() =>
-                                updateOrderStatus(
-                                  order.id,
-                                  'Cancelled',
-                                  order.status === 'Pending'
-                                    ? 'Declined from order console'
-                                    : 'Cancelled by restaurant staff',
-                                  { rejectPending: order.status === 'Pending' }
-                                )
-                              }
+                              onClick={async () => {
+                                const isPending = order.status === 'Pending';
+                                const confirmed = await confirm({
+                                  title: isPending ? 'Reject Order?' : 'Cancel Order?',
+                                  description: `Are you sure you want to ${isPending ? 'reject' : 'cancel'} order ${order.id} for Table ${order.tableNumber}?`,
+                                  details: `Table ${order.tableNumber} · ${formatCurrency(order.totalAmount, cur)}`,
+                                  variant: 'destructive',
+                                  confirmLabel: isPending ? 'Reject Order' : 'Cancel Order',
+                                  cancelLabel: 'Keep Order',
+                                });
+                                if (confirmed) {
+                                  updateOrderStatus(
+                                    order.id,
+                                    'Cancelled',
+                                    isPending
+                                      ? 'Declined from order console'
+                                      : 'Cancelled by restaurant staff',
+                                    { rejectPending: isPending }
+                                  );
+                                }
+                              }}
                               className="px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-md cursor-pointer transition-colors"
                             >
                               {order.status === 'Pending' ? 'Reject' : 'Cancel'}
@@ -325,16 +338,27 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                   {(order.status === 'Pending' || order.status === 'Accepted') && (
                     <button
                       type="button"
-                      onClick={() =>
-                        updateOrderStatus(
-                          order.id,
-                          'Cancelled',
-                          order.status === 'Pending'
-                            ? 'Declined from order console'
-                            : 'Cancelled by restaurant staff',
-                          { rejectPending: order.status === 'Pending' }
-                        )
-                      }
+                      onClick={async () => {
+                        const isPending = order.status === 'Pending';
+                        const confirmed = await confirm({
+                          title: isPending ? 'Reject Order?' : 'Cancel Order?',
+                          description: `Are you sure you want to ${isPending ? 'reject' : 'cancel'} order ${order.id} for Table ${order.tableNumber}?`,
+                          details: `Table ${order.tableNumber} · ${formatCurrency(order.totalAmount, cur)}`,
+                          variant: 'destructive',
+                          confirmLabel: isPending ? 'Reject Order' : 'Cancel Order',
+                          cancelLabel: 'Keep Order',
+                        });
+                        if (confirmed) {
+                          updateOrderStatus(
+                            order.id,
+                            'Cancelled',
+                            isPending
+                              ? 'Declined from order console'
+                              : 'Cancelled by restaurant staff',
+                            { rejectPending: isPending }
+                          );
+                        }
+                      }}
                       className="min-h-[44px] px-3.5 py-2 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-xl cursor-pointer transition-colors"
                     >
                       {order.status === 'Pending' ? 'Reject Order' : 'Cancel Order'}

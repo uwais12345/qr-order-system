@@ -19,6 +19,75 @@ import { GuestSessionContext } from '../../types/express.js';
 import { CreateGuestSessionInput } from './guest.schema.js';
 
 const GUEST_SESSION_TTL_HOURS = 12;
+const MENU_CACHE_TTL_MS = 15_000;
+
+async function queryBranchMenuData(restaurantId: string, branchId: string, now: Date) {
+  const [categories, taxRules] = await Promise.all([
+    prisma.menuCategory.findMany({
+      where: {
+        restaurantId,
+        isActive: true,
+        OR: [{ branchId: null }, { branchId }],
+      },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      include: {
+        items: {
+          where: {
+            availabilityStatus: { not: ItemAvailability.UNAVAILABLE },
+          },
+          orderBy: { name: 'asc' },
+          include: {
+            modifierGroups: {
+              orderBy: { sortOrder: 'asc' },
+              include: {
+                modifierGroup: {
+                  include: {
+                    options: {
+                      where: { isAvailable: true },
+                      orderBy: { sortOrder: 'asc' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    }),
+    prisma.taxRule.findMany({
+      where: {
+        restaurantId,
+        isActive: true,
+        effectiveFrom: { lte: now },
+        AND: [
+          { OR: [{ branchId: null }, { branchId }] },
+          { OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
+        ],
+      },
+      orderBy: { name: 'asc' },
+    }),
+  ]);
+  return { categories, taxRules };
+}
+
+type BranchMenuData = Awaited<ReturnType<typeof queryBranchMenuData>>;
+
+interface CachedMenuEntry {
+  expiresAt: number;
+  data: BranchMenuData;
+}
+
+const guestMenuCache = new Map<string, CachedMenuEntry>();
+const guestMenuInflight = new Map<string, Promise<BranchMenuData>>();
+
+export function invalidateGuestMenuCache(restaurantId: string): void {
+  const prefix = `${restaurantId}:`;
+  for (const key of guestMenuCache.keys()) {
+    if (key.startsWith(prefix)) {
+      guestMenuCache.delete(key);
+    }
+  }
+}
 
 export class GuestSessionService {
   async createSessionFromQr(input: CreateGuestSessionInput) {
@@ -136,52 +205,43 @@ export class GuestSessionService {
 
   async getGuestMenu(guestSession: GuestSessionContext) {
     const now = new Date();
+    const cacheKey = `${guestSession.restaurantId}:${guestSession.branchId}`;
+    const useCache = process.env.NODE_ENV !== 'test';
 
-    const [categories, taxRules] = await Promise.all([
-      prisma.menuCategory.findMany({
-        where: {
-          restaurantId: guestSession.restaurantId,
-          isActive: true,
-          OR: [{ branchId: null }, { branchId: guestSession.branchId }],
-        },
-        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-        include: {
-          items: {
-            where: {
-              availabilityStatus: { not: ItemAvailability.UNAVAILABLE },
-            },
-            orderBy: { name: 'asc' },
-            include: {
-              modifierGroups: {
-                orderBy: { sortOrder: 'asc' },
-                include: {
-                  modifierGroup: {
-                    include: {
-                      options: {
-                        where: { isAvailable: true },
-                        orderBy: { sortOrder: 'asc' },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      }),
-      prisma.taxRule.findMany({
-        where: {
-          restaurantId: guestSession.restaurantId,
-          isActive: true,
-          effectiveFrom: { lte: now },
-          AND: [
-            { OR: [{ branchId: null }, { branchId: guestSession.branchId }] },
-            { OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
-          ],
-        },
-        orderBy: { name: 'asc' },
-      }),
-    ]);
+    let menuData: BranchMenuData;
+
+    const cached = useCache ? guestMenuCache.get(cacheKey) : undefined;
+    if (cached && cached.expiresAt > Date.now()) {
+      menuData = cached.data;
+    } else if (useCache) {
+      let inflight = guestMenuInflight.get(cacheKey);
+      if (!inflight) {
+        inflight = queryBranchMenuData(
+          guestSession.restaurantId,
+          guestSession.branchId,
+          now
+        ).finally(() => {
+          guestMenuInflight.delete(cacheKey);
+        });
+        guestMenuInflight.set(cacheKey, inflight);
+      }
+      menuData = await inflight;
+      if (guestMenuCache.size >= 500) {
+        guestMenuCache.clear();
+      }
+      guestMenuCache.set(cacheKey, {
+        expiresAt: Date.now() + MENU_CACHE_TTL_MS,
+        data: menuData,
+      });
+    } else {
+      menuData = await queryBranchMenuData(
+        guestSession.restaurantId,
+        guestSession.branchId,
+        now
+      );
+    }
+
+    const { categories, taxRules } = menuData;
 
     const availablePaymentMethods = guestSession.payAtRestaurantEnabled
       ? [PaymentMethod.ONLINE, PaymentMethod.PAY_AT_RESTAURANT]

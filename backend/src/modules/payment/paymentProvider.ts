@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import Razorpay from 'razorpay';
 import { env } from '../../config/env.js';
+import { AppError } from '../../utils/errors.js';
 
 export interface CreateGatewayOrderInput {
   amountPaise: number;
@@ -57,18 +58,26 @@ export class RazorpayGatewayAdapter implements PaymentGatewayAdapter {
   }
 
   async createOrder(input: CreateGatewayOrderInput): Promise<CreateGatewayOrderResult> {
-    const order = await this.getClient().orders.create({
-      amount: input.amountPaise,
-      currency: input.currency,
-      receipt: input.receipt,
-      notes: input.notes,
-    });
+    try {
+      const order = await this.getClient().orders.create({
+        amount: input.amountPaise,
+        currency: input.currency,
+        receipt: input.receipt,
+        notes: input.notes,
+      });
 
-    return {
-      providerOrderId: order.id,
-      amountPaise: Number(order.amount),
-      currency: order.currency,
-    };
+      return {
+        providerOrderId: order.id,
+        amountPaise: Number(order.amount),
+        currency: order.currency,
+      };
+    } catch (error) {
+      throw new AppError(
+        'Payment gateway rejected or failed to initialize checkout order',
+        502,
+        error instanceof Error ? error.message : 'Gateway error'
+      );
+    }
   }
 
   verifyCheckoutSignature(input: VerifyCheckoutSignatureInput): boolean {

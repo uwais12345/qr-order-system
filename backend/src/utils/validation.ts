@@ -13,7 +13,19 @@ export function isSafeMediaUrl(value: string): boolean {
     return !trimmed.startsWith('//');
   }
   if (trimmed.startsWith('data:')) {
-    return DATA_IMAGE_REGEX.test(trimmed);
+    if (!DATA_IMAGE_REGEX.test(trimmed)) return false;
+    if (trimmed.startsWith('data:image/svg+xml;base64,')) {
+      try {
+        const b64 = trimmed.slice('data:image/svg+xml;base64,'.length);
+        const decoded = Buffer.from(b64, 'base64').toString('utf8');
+        if (/<script\b|<foreignObject\b|javascript:|on[a-z]+\s*=/i.test(decoded)) {
+          return false;
+        }
+      } catch {
+        return false;
+      }
+    }
+    return true;
   }
   try {
     const parsed = new URL(trimmed);

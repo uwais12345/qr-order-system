@@ -1,9 +1,21 @@
-import React from 'react';
-import { ArrowRight, QrCode, ShieldCheck, Store, UtensilsCrossed } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowRight, Menu, QrCode, ShieldCheck, Store, UtensilsCrossed, X } from 'lucide-react';
+import { motion } from 'motion/react';
 import { ServeQRLogo } from '../components/ServeQRLogo';
 import { QrCodeDisplay } from '../components/QrCodeDisplay';
 import { buildTableQrPath, buildTableQrUrl } from '../domain/serveqrLogic';
 import { useServeQR } from '../store/ServeQRStore';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+
+// Scroll-reveal helper: fades + slides up when in viewport
+const fadeUp = {
+  hidden: { opacity: 0, y: 28 },
+  visible: (delay = 0) => ({
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.5, delay, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] },
+  }),
+};
 
 interface PortalLandingProps {
   onNavigate: (path: string) => void;
@@ -11,6 +23,8 @@ interface PortalLandingProps {
 
 export const PortalLanding: React.FC<PortalLandingProps> = ({ onNavigate }) => {
   const { state } = useServeQR();
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  useBodyScrollLock(mobileNavOpen);
   const abcRestaurant =
     state.restaurants.find((r) => r.slug === 'abc-restaurant') ?? state.restaurants[0];
   const abcTables = state.tables.filter((t) => t.restaurantId === abcRestaurant?.id);
@@ -26,68 +40,127 @@ export const PortalLanding: React.FC<PortalLandingProps> = ({ onNavigate }) => {
 
   return (
     <div className="min-h-screen bg-[#F7F9FC] text-[#202938] flex flex-col">
-      {/* Three-zone Top Bar Contract */}
+      {/* Top Bar — mobile hamburger + desktop inline nav */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <button
             type="button"
             onClick={() => onNavigate('/')}
-            className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B] rounded-lg"
+            className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B] rounded-lg shrink-0"
             aria-label="ServeQR Home"
           >
             <ServeQRLogo size="md" />
           </button>
 
+          {/* Desktop nav */}
           <nav
             aria-label="Primary"
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600"
+            className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600"
           >
-            <button
-              type="button"
-              onClick={() => onNavigate('/super-admin/login')}
-              className="hover:text-[#172B4D] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
+            <button type="button" onClick={() => onNavigate('/super-admin/login')}
+              className="hover:text-[#172B4D] transition-colors whitespace-nowrap cursor-pointer">
               Super Admin
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('/restaurant/login')}
-              className="hover:text-[#172B4D] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
+            <button type="button" onClick={() => onNavigate('/restaurant/login')}
+              className="hover:text-[#172B4D] transition-colors whitespace-nowrap cursor-pointer">
               Restaurant Portal
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigate(qrPath)}
-              className="hover:text-[#172B4D] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
+            <button type="button" onClick={() => onNavigate(qrPath)}
+              className="hover:text-[#172B4D] transition-colors whitespace-nowrap cursor-pointer">
               Guest QR Menu
             </button>
-            <a
-              href="#workflow"
-              className="hover:text-[#172B4D] transition-colors whitespace-nowrap shrink-0"
-            >
+            <a href="#workflow" className="hover:text-[#172B4D] transition-colors whitespace-nowrap">
               How It Works
             </a>
           </nav>
 
-          <div className="shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => onNavigate('/restaurant/login')}
-              className="px-4 py-2 text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B] focus-visible:ring-offset-2"
+              className="hidden sm:inline-flex px-4 py-2 text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B] focus-visible:ring-offset-2"
             >
               Open Workspace
+            </button>
+            {/* Mobile hamburger */}
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="md:hidden p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-600 hover:text-[#172B4D] hover:bg-slate-100 transition-colors cursor-pointer"
+              aria-label="Open navigation menu"
+            >
+              <Menu className="w-5 h-5" />
             </button>
           </div>
         </div>
       </header>
 
+      {/* Mobile full-screen nav drawer */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Mobile navigation">
+          <div
+            className="absolute inset-0 bg-slate-900/50"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <div className="absolute top-0 right-0 h-full w-72 max-w-[85vw] bg-white shadow-2xl flex flex-col">
+            <div className="h-16 px-5 flex items-center justify-between border-b border-slate-200">
+              <ServeQRLogo size="sm" />
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(false)}
+                className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 cursor-pointer"
+                aria-label="Close navigation"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <nav className="flex-1 p-4 space-y-1 overflow-y-auto" aria-label="Mobile navigation">
+              {[
+                { label: 'Super Admin Console', path: '/super-admin/login' },
+                { label: 'Restaurant Portal', path: '/restaurant/login' },
+                { label: 'Guest QR Menu (Demo)', path: qrPath },
+              ].map((item) => (
+                <button
+                  key={item.path}
+                  type="button"
+                  onClick={() => { onNavigate(item.path); setMobileNavOpen(false); }}
+                  className="w-full flex items-center gap-3 px-3.5 py-3 min-h-[48px] rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100 hover:text-[#172B4D] transition-colors cursor-pointer text-left"
+                >
+                  {item.label}
+                </button>
+              ))}
+              <a
+                href="#workflow"
+                onClick={() => setMobileNavOpen(false)}
+                className="flex items-center gap-3 px-3.5 py-3 min-h-[48px] rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100 hover:text-[#172B4D] transition-colors"
+              >
+                How It Works
+              </a>
+            </nav>
+            <div className="p-4 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => { onNavigate('/restaurant/login'); setMobileNavOpen(false); }}
+                className="w-full py-3 min-h-[48px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg transition-colors cursor-pointer"
+              >
+                Open Workspace
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <main className="flex-1">
         {/* Hero Split */}
-        <section className="max-w-7xl mx-auto px-6 pt-12 pb-14 lg:pt-16 lg:pb-18">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
-            <div className="lg:col-span-7 flex flex-col justify-center">
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-10 sm:pt-12 sm:pb-14 lg:pt-16 lg:pb-18">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
+            <motion.div
+              className="lg:col-span-7 flex flex-col justify-center"
+              initial="hidden"
+              whileInView="visible"
+              viewport={{ once: true, margin: "-60px" }}
+              variants={fadeUp}
+            >
               <p className="text-sm font-semibold text-[#087F5B] mb-3">
                 Scan. Order. Enjoy.
               </p>
@@ -128,10 +201,17 @@ export const PortalLanding: React.FC<PortalLandingProps> = ({ onNavigate }) => {
                   Launch Table T01 QR
                 </button>
               </div>
-            </div>
+            </motion.div>
 
             {/* Live Scannable QR Preview Card */}
-            <div className="lg:col-span-5 flex">
+            <motion.div
+              className="lg:col-span-5 flex"
+              initial="hidden"
+              whileInView="visible"
+              viewport={{ once: true, margin: "-60px" }}
+              custom={0.1}
+              variants={fadeUp}
+            >
               <div className="w-full bg-white border border-slate-200 rounded-xl p-6 sm:p-8 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between gap-4 pb-5 border-b border-slate-100">
@@ -194,23 +274,43 @@ export const PortalLanding: React.FC<PortalLandingProps> = ({ onNavigate }) => {
                   </button>
                 </div>
               </div>
-            </div>
+            </motion.div>
           </div>
         </section>
 
         {/* Three Primary Actors */}
-        <section className="max-w-7xl mx-auto px-6 pb-16">
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-12 sm:pb-16">
           <div className="border-t border-slate-200 pt-12">
-            <h2 className="font-display text-2xl font-bold text-[#172B4D]">
+            <motion.h2
+              className="font-display text-2xl font-bold text-[#172B4D]"
+              initial="hidden"
+              whileInView="visible"
+              viewport={{ once: true, margin: "-40px" }}
+              variants={fadeUp}
+            >
               Three focused workspaces, strict tenant isolation
-            </h2>
-            <p className="text-sm text-slate-600 mt-1.5 max-w-2xl">
+            </motion.h2>
+            <motion.p
+              className="text-sm text-slate-600 mt-1.5 max-w-2xl"
+              initial="hidden"
+              whileInView="visible"
+              viewport={{ once: true, margin: "-40px" }}
+              custom={0.08}
+              variants={fadeUp}
+            >
               Every role operates inside its own boundary with synchronized live order data across
               table ordering, kitchen preparation, and billing.
-            </p>
+            </motion.p>
 
             <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6">
-              <article className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between">
+              <motion.article
+                className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between card-interactive"
+                initial="hidden"
+                whileInView="visible"
+                viewport={{ once: true, margin: "-40px" }}
+                custom={0}
+                variants={fadeUp}
+              >
                 <div>
                   <div className="w-10 h-10 rounded-lg bg-[#172B4D]/8 text-[#172B4D] flex items-center justify-center mb-4">
                     <ShieldCheck className="w-5 h-5" />
@@ -234,9 +334,16 @@ export const PortalLanding: React.FC<PortalLandingProps> = ({ onNavigate }) => {
                     Sign in <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
-              </article>
+              </motion.article>
 
-              <article className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between">
+              <motion.article
+                className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between card-interactive"
+                initial="hidden"
+                whileInView="visible"
+                viewport={{ once: true, margin: "-40px" }}
+                custom={0.08}
+                variants={fadeUp}
+              >
                 <div>
                   <div className="w-10 h-10 rounded-lg bg-[#087F5B]/10 text-[#087F5B] flex items-center justify-center mb-4">
                     <Store className="w-5 h-5" />
@@ -259,9 +366,16 @@ export const PortalLanding: React.FC<PortalLandingProps> = ({ onNavigate }) => {
                     Sign in <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
-              </article>
+              </motion.article>
 
-              <article className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between">
+              <motion.article
+                className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between card-interactive"
+                initial="hidden"
+                whileInView="visible"
+                viewport={{ once: true, margin: "-40px" }}
+                custom={0.16}
+                variants={fadeUp}
+              >
                 <div>
                   <div className="w-10 h-10 rounded-lg bg-[#087F5B]/10 text-[#087F5B] flex items-center justify-center mb-4">
                     <QrCode className="w-5 h-5" />
@@ -285,17 +399,23 @@ export const PortalLanding: React.FC<PortalLandingProps> = ({ onNavigate }) => {
                     Open Menu <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
-              </article>
+              </motion.article>
             </div>
           </div>
         </section>
 
         {/* End-to-End Flow Summary */}
         <section id="workflow" className="bg-white border-t border-slate-200 py-14">
-          <div className="max-w-7xl mx-auto px-6">
-            <h2 className="font-display text-xl font-bold text-[#172B4D]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6">
+            <motion.h2
+              className="font-display text-xl font-bold text-[#172B4D]"
+              initial="hidden"
+              whileInView="visible"
+              viewport={{ once: true, margin: "-40px" }}
+              variants={fadeUp}
+            >
               End-to-end dining workflow
-            </h2>
+            </motion.h2>
             <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6">
               {[
                 {
@@ -318,19 +438,27 @@ export const PortalLanding: React.FC<PortalLandingProps> = ({ onNavigate }) => {
                   step: '05. Flexible Billing',
                   desc: 'Cashier settles individual guest bills or combined table bills with receipts.',
                 },
-              ].map((item) => (
-                <div key={item.step} className="pt-4 border-t border-slate-200">
+              ].map((item, idx) => (
+                <motion.div
+                  key={item.step}
+                  className="pt-4 border-t border-slate-200"
+                  initial="hidden"
+                  whileInView="visible"
+                  viewport={{ once: true, margin: "-20px" }}
+                  custom={idx * 0.07}
+                  variants={fadeUp}
+                >
                   <p className="font-display text-sm font-bold text-[#172B4D]">{item.step}</p>
                   <p className="mt-1.5 text-sm text-slate-600 leading-relaxed">{item.desc}</p>
-                </div>
+                </motion.div>
               ))}
             </div>
           </div>
         </section>
       </main>
 
-      <footer className="bg-[#F7F9FC] border-t border-slate-200 py-6">
-        <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
+      <footer className="bg-[#F7F9FC] border-t border-slate-200 py-6 safe-pb">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
           <div className="flex items-center gap-2">
             <UtensilsCrossed className="w-3.5 h-3.5 text-[#087F5B]" />
             <span>ServeQR · QR-Based Restaurant Ordering &amp; Management Platform</span>

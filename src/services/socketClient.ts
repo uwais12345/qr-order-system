@@ -84,7 +84,13 @@ class ServeQRSocketClient {
   }
 
   onEvent<T = Record<string, unknown>>(
-    eventName: 'order:created' | 'order:status_updated' | 'order:estimate_updated' | 'payment:updated',
+    eventName:
+      | 'order:created'
+      | 'order:status_updated'
+      | 'order:estimate_updated'
+      | 'payment:updated'
+      | 'menu:updated'
+      | 'restaurant:updated',
     handler: (event: RealtimeOrderEnvelope<T>) => void
   ): () => void {
     const socket = this.socket;
@@ -92,6 +98,32 @@ class ServeQRSocketClient {
     socket.on(eventName, handler);
     return () => {
       socket.off(eventName, handler);
+    };
+  }
+
+  onMenuUpdated<T = Record<string, unknown>>(
+    handler: (event: RealtimeOrderEnvelope<T>) => void
+  ): () => void {
+    return this.onEvent('menu:updated', handler);
+  }
+
+  onRestaurantUpdated<T = Record<string, unknown>>(
+    handler: (event: RealtimeOrderEnvelope<T>) => void
+  ): () => void {
+    return this.onEvent('restaurant:updated', handler);
+  }
+
+  onConnectionChange(handler: (connected: boolean) => void): () => void {
+    const socket = this.socket;
+    if (!socket) return () => undefined;
+    const onConnect = () => handler(true);
+    const onDisconnect = () => handler(false);
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
+    handler(socket.connected);
+    return () => {
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
     };
   }
 

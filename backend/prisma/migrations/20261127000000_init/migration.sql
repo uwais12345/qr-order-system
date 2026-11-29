@@ -1,4 +1,4 @@
-﻿-- CreateEnum
+-- CreateEnum
 CREATE TYPE "TenantStatus" AS ENUM ('ACTIVE', 'INACTIVE');
 
 -- CreateEnum

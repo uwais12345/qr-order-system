@@ -38,7 +38,13 @@ let ioInstance: SocketIOServer | null = null;
 export function initRealtime(httpServer: http.Server): SocketIOServer {
   const io = new SocketIOServer(httpServer, {
     cors: {
-      origin: env.CLIENT_ORIGIN,
+      origin(requestOrigin, callback) {
+        if (!requestOrigin || env.ALLOWED_ORIGINS.includes(requestOrigin)) {
+          callback(null, true);
+          return;
+        }
+        callback(new Error('Origin not allowed by CORS'));
+      },
       credentials: true,
     },
   });
@@ -94,6 +100,7 @@ class RealtimeEmitter {
       .to(RealtimeRooms.restaurantKitchen(order.restaurantId))
       .to(RealtimeRooms.branchKitchen(order.branchId))
       .to(RealtimeRooms.restaurantAdmin(order.restaurantId))
+      .to(RealtimeRooms.superAdmin())
       .to(RealtimeRooms.guestSession(order.guestSessionId))
       .emit('order:created', event);
   }
@@ -116,6 +123,7 @@ class RealtimeEmitter {
       .to(RealtimeRooms.restaurantKitchen(order.restaurantId))
       .to(RealtimeRooms.branchKitchen(order.branchId))
       .to(RealtimeRooms.restaurantAdmin(order.restaurantId))
+      .to(RealtimeRooms.superAdmin())
       .to(RealtimeRooms.guestSession(order.guestSessionId))
       .to(RealtimeRooms.order(order.id))
       .emit('order:status_updated', event);
@@ -161,9 +169,79 @@ class RealtimeEmitter {
     ioInstance
       .to(RealtimeRooms.restaurantKitchen(order.restaurantId))
       .to(RealtimeRooms.restaurantAdmin(order.restaurantId))
+      .to(RealtimeRooms.superAdmin())
       .to(RealtimeRooms.guestSession(order.guestSessionId))
       .to(RealtimeRooms.order(order.id))
       .emit('payment:updated', event);
+  }
+
+  emitMenuUpdated(
+    restaurantId: string,
+    meta: {
+      action: string;
+      entityType: 'MenuCategory' | 'MenuItem' | 'ModifierGroup' | 'TaxRule';
+      entityId?: string;
+      branchId?: string | null;
+    }
+  ): void {
+    if (!ioInstance) return;
+
+    const event = {
+      schemaVersion: '1.0' as const,
+      eventType: 'menu:updated',
+      timestamp: new Date().toISOString(),
+      resource: {
+        type: meta.entityType,
+        id: meta.entityId ?? restaurantId,
+        restaurantId,
+        branchId: meta.branchId ?? null,
+      },
+      payload: {
+        action: meta.action,
+      },
+    };
+
+    ioInstance
+      .to(RealtimeRooms.restaurantGuests(restaurantId))
+      .to(RealtimeRooms.restaurantAdmin(restaurantId))
+      .to(RealtimeRooms.restaurantKitchen(restaurantId))
+      .emit('menu:updated', event);
+  }
+
+  emitRestaurantUpdated(
+    restaurantId: string,
+    meta: {
+      action: string;
+      status?: string;
+      payAtRestaurantEnabled?: boolean;
+      branchId?: string;
+    }
+  ): void {
+    if (!ioInstance) return;
+
+    const event = {
+      schemaVersion: '1.0' as const,
+      eventType: 'restaurant:updated',
+      timestamp: new Date().toISOString(),
+      resource: {
+        type: 'Restaurant',
+        id: restaurantId,
+        restaurantId,
+        branchId: meta.branchId ?? null,
+      },
+      payload: {
+        action: meta.action,
+        status: meta.status,
+        payAtRestaurantEnabled: meta.payAtRestaurantEnabled,
+      },
+    };
+
+    ioInstance
+      .to(RealtimeRooms.restaurantGuests(restaurantId))
+      .to(RealtimeRooms.restaurantAdmin(restaurantId))
+      .to(RealtimeRooms.restaurantKitchen(restaurantId))
+      .to(RealtimeRooms.superAdmin())
+      .emit('restaurant:updated', event);
   }
 }
 

@@ -10,6 +10,8 @@ import { prisma } from '../../config/prisma.js';
 import { hashPassword } from '../../utils/password.js';
 import { ConflictError, NotFoundError } from '../../utils/errors.js';
 import { recordAuditLog } from '../../utils/audit.js';
+import { invalidateGuestMenuCache } from '../guest/guestSession.service.js';
+import { realtimeEmitter } from '../../realtime/realtimeEmitter.js';
 import {
   AssignSubscriptionInput,
   CreatePlanInput,
@@ -223,19 +225,19 @@ export class SuperAdminService {
         },
       });
 
-      // Seed default 5% GST rules (2.5% CGST + 2.5% SGST)
+      // Seed default restaurant-wide 5% GST rules (2.5% CGST + 2.5% SGST) across all branches
       await tx.taxRule.createMany({
         data: [
           {
             restaurantId: restaurant.id,
-            branchId: branch.id,
+            branchId: null,
             name: 'CGST',
             rate: 2.5,
             calculationType: TaxCalculationType.PERCENTAGE,
           },
           {
             restaurantId: restaurant.id,
-            branchId: branch.id,
+            branchId: null,
             name: 'SGST',
             rate: 2.5,
             calculationType: TaxCalculationType.PERCENTAGE,
@@ -280,7 +282,7 @@ export class SuperAdminService {
       throw new NotFoundError('Restaurant not found');
     }
 
-    return prisma.$transaction(async (tx) => {
+    const updated = await prisma.$transaction(async (tx) => {
       const updated = await tx.restaurant.update({
         where: { id: restaurantId },
         data: {
@@ -309,8 +311,15 @@ export class SuperAdminService {
         },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return updated;
     });
+    realtimeEmitter.emitRestaurantUpdated(restaurantId, {
+      action: input.status && input.status !== existing.status ? 'RESTAURANT_STATUS_CHANGED' : 'RESTAURANT_UPDATED',
+      status: updated.status,
+      payAtRestaurantEnabled: updated.payAtRestaurantEnabled,
+    });
+    return updated;
   }
 
   async listPlans() {
@@ -409,7 +418,7 @@ export class SuperAdminService {
         ? new Date(input.endsAt)
         : new Date(new Date(startsAt).setMonth(startsAt.getMonth() + (plan.billingPeriod === 'ANNUAL' ? 12 : 1)));
 
-    return prisma.$transaction(async (tx) => {
+    const subscription = await prisma.$transaction(async (tx) => {
       if (input.status === SubscriptionStatus.ACTIVE || input.status === SubscriptionStatus.TRIAL) {
         await tx.restaurantSubscription.updateMany({
           where: {
@@ -445,8 +454,14 @@ export class SuperAdminService {
         },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return subscription;
     });
+    realtimeEmitter.emitRestaurantUpdated(restaurantId, {
+      action: 'SUBSCRIPTION_ASSIGNED',
+      status: subscription.status,
+    });
+    return subscription;
   }
 
   async listAuditLogs(query: { restaurantId?: string; limit: number; offset: number }) {

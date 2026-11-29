@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useServeQR } from '../../store/ServeQRStore';
 import { AuthLoginView } from '../AuthLoginView';
 import { SuperAdminLayout, type SuperAdminSection } from './SuperAdminLayout';
@@ -11,6 +12,7 @@ import {
   SuperAdminSettingsView,
   SuperAdminSubscriptionsView,
 } from './SubscriptionsAndReports';
+import { adminPageTransitionVariants } from '../../components/common/motionTokens';
 
 interface SuperAdminModuleProps {
   onNavigate: (path: string) => void;
@@ -75,30 +77,54 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({ onNavigate }
         onGoHome={() => onNavigate('/')}
       >
         {inspectingRestaurantId ? (
-          <RestaurantInspectionView
-            restaurantId={inspectingRestaurantId}
-            onBack={() => setInspectingRestaurantId(null)}
-          />
-        ) : section === 'dashboard' ? (
-          <SuperAdminDashboard
-            onOpenAddRestaurant={() => setShowAddWizard(true)}
-            onInspectRestaurant={(r) => {
-              setSection('restaurants');
-              setInspectingRestaurantId(r.id);
-            }}
-            onViewAllRestaurants={() => setSection('restaurants')}
-          />
-        ) : section === 'restaurants' ? (
-          <RestaurantsView
-            onOpenAddRestaurant={() => setShowAddWizard(true)}
-            onInspectRestaurant={(r) => setInspectingRestaurantId(r.id)}
-          />
-        ) : section === 'subscriptions' ? (
-          <SuperAdminSubscriptionsView />
-        ) : section === 'reports' ? (
-          <SuperAdminReportsView />
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={`inspect-${inspectingRestaurantId}`}
+              variants={adminPageTransitionVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="w-full"
+            >
+              <RestaurantInspectionView
+                restaurantId={inspectingRestaurantId}
+                onBack={() => setInspectingRestaurantId(null)}
+              />
+            </motion.div>
+          </AnimatePresence>
         ) : (
-          <SuperAdminSettingsView />
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={section}
+              variants={adminPageTransitionVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="w-full"
+            >
+              {section === 'dashboard' ? (
+                <SuperAdminDashboard
+                  onOpenAddRestaurant={() => setShowAddWizard(true)}
+                  onInspectRestaurant={(r) => {
+                    setSection('restaurants');
+                    setInspectingRestaurantId(r.id);
+                  }}
+                  onViewAllRestaurants={() => setSection('restaurants')}
+                />
+              ) : section === 'restaurants' ? (
+                <RestaurantsView
+                  onOpenAddRestaurant={() => setShowAddWizard(true)}
+                  onInspectRestaurant={(r) => setInspectingRestaurantId(r.id)}
+                />
+              ) : section === 'subscriptions' ? (
+                <SuperAdminSubscriptionsView />
+              ) : section === 'reports' ? (
+                <SuperAdminReportsView />
+              ) : (
+                <SuperAdminSettingsView />
+              )}
+            </motion.div>
+          </AnimatePresence>
         )}
       </SuperAdminLayout>
 

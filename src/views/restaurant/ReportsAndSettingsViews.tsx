@@ -20,6 +20,7 @@ import {
 } from '../../domain/serveqrLogic';
 import type { Restaurant } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
+import { useConfirm } from '../../components/common/ConfirmDialog';
 
 interface RestaurantProps {
   restaurant: Restaurant;
@@ -267,6 +268,7 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
   const [logoError, setLogoError] = useState('');
   const [settings, setSettings] = useState(restaurant.settings);
   const [savedBanner, setSavedBanner] = useState(false);
+  const { confirm } = useConfirm();
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -340,7 +342,16 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
     e.target.value = '';
   };
 
-  const handleRemoveLogo = () => {
+  const handleRemoveLogo = async () => {
+    const confirmed = await confirm({
+      title: 'Remove Restaurant Logo?',
+      description:
+        'Your customer QR menu and dashboard will fall back to the default initials monogram until you upload a new logo.',
+      variant: 'destructive',
+      confirmLabel: 'Remove Logo',
+      cancelLabel: 'Keep Logo',
+    });
+    if (!confirmed) return;
     setLogoPreview(undefined);
     setLogoError('');
     updateRestaurantBranding(restaurant.id, { logoImageUrl: null });

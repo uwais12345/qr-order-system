@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Lock, ShieldCheck } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { scopeOrdersByRestaurant } from '../../domain/serveqrLogic';
 import { useServeQR } from '../../store/ServeQRStore';
 import { ServeQRLogo } from '../../components/ServeQRLogo';
@@ -17,6 +18,7 @@ import {
   RestaurantReportsView,
   RestaurantSettingsView,
 } from './ReportsAndSettingsViews';
+import { adminPageTransitionVariants } from '../../components/common/motionTokens';
 
 interface RestaurantOwnerModuleProps {
   onNavigate: (path: string) => void;
@@ -198,29 +200,40 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
       }}
       onGoHome={() => onNavigate('/')}
     >
-      {effectiveSection === 'dashboard' && (
-        <RestaurantDashboard restaurant={restaurant} onNavigateSection={setSection} />
-      )}
-      {effectiveSection === 'menu' && <MenuManagementView restaurant={restaurant} />}
-      {effectiveSection === 'tables' && (
-        <TableManagementView
-          restaurant={restaurant}
-          onOpenQrManagement={() => setSection('qr')}
-        />
-      )}
-      {effectiveSection === 'qr' && (
-        <QrManagementView
-          restaurant={restaurant}
-          onTestQrRoute={(path) => onNavigate(path)}
-          onGoToTables={() => setSection('tables')}
-        />
-      )}
-      {effectiveSection === 'orders' && <OrdersView restaurant={restaurant} />}
-      {effectiveSection === 'kds' && <KitchenDisplayView restaurant={restaurant} />}
-      {effectiveSection === 'billing' && <BillingCashierView restaurant={restaurant} />}
-      {effectiveSection === 'reports' && <RestaurantReportsView restaurant={restaurant} />}
-      {effectiveSection === 'subscription' && <RestaurantSubscriptionView restaurant={restaurant} />}
-      {effectiveSection === 'settings' && <RestaurantSettingsView restaurant={restaurant} />}
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={effectiveSection}
+          variants={adminPageTransitionVariants}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          className="w-full"
+        >
+          {effectiveSection === 'dashboard' && (
+            <RestaurantDashboard restaurant={restaurant} onNavigateSection={setSection} />
+          )}
+          {effectiveSection === 'menu' && <MenuManagementView restaurant={restaurant} />}
+          {effectiveSection === 'tables' && (
+            <TableManagementView
+              restaurant={restaurant}
+              onOpenQrManagement={() => setSection('qr')}
+            />
+          )}
+          {effectiveSection === 'qr' && (
+            <QrManagementView
+              restaurant={restaurant}
+              onTestQrRoute={(path) => onNavigate(path)}
+              onGoToTables={() => setSection('tables')}
+            />
+          )}
+          {effectiveSection === 'orders' && <OrdersView restaurant={restaurant} />}
+          {effectiveSection === 'kds' && <KitchenDisplayView restaurant={restaurant} />}
+          {effectiveSection === 'billing' && <BillingCashierView restaurant={restaurant} />}
+          {effectiveSection === 'reports' && <RestaurantReportsView restaurant={restaurant} />}
+          {effectiveSection === 'subscription' && <RestaurantSubscriptionView restaurant={restaurant} />}
+          {effectiveSection === 'settings' && <RestaurantSettingsView restaurant={restaurant} />}
+        </motion.div>
+      </AnimatePresence>
     </RestaurantLayout>
   );
 };

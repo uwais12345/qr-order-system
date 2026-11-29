@@ -24,6 +24,30 @@ export function errorHandler(
     return;
   }
 
+  // 1b. Body-parser errors (malformed JSON / payload too large)
+  const httpErr = err as Error & { status?: number; statusCode?: number; type?: string };
+  if (httpErr.type === 'entity.parse.failed' || (err instanceof SyntaxError && httpErr.status === 400)) {
+    res.status(400).json({
+      success: false,
+      error: {
+        message: 'Invalid JSON payload',
+        statusCode: 400,
+      },
+    });
+    return;
+  }
+
+  if (httpErr.type === 'entity.too.large' || httpErr.status === 413) {
+    res.status(413).json({
+      success: false,
+      error: {
+        message: 'Request payload too large',
+        statusCode: 413,
+      },
+    });
+    return;
+  }
+
   // 2. Zod Validation Error
   if (err instanceof ZodError) {
     res.status(400).json({
@@ -54,6 +78,17 @@ export function errorHandler(
       return;
     }
 
+    if (err.code === 'P2003') {
+      res.status(409).json({
+        success: false,
+        error: {
+          message: 'Operation blocked because this record is referenced by active data',
+          statusCode: 409,
+        },
+      });
+      return;
+    }
+
     if (err.code === 'P2025') {
       res.status(404).json({
         success: false,
@@ -64,6 +99,19 @@ export function errorHandler(
       });
       return;
     }
+  }
+
+  // 3b. Prisma Initialization / Database Connectivity Errors
+  if (err instanceof Prisma.PrismaClientInitializationError) {
+    logger.error({ err }, 'Database connection error');
+    res.status(503).json({
+      success: false,
+      error: {
+        message: 'Database service is temporarily unavailable. Please ensure PostgreSQL is running.',
+        statusCode: 503,
+      },
+    });
+    return;
   }
 
   // 4. Unhandled / Unexpected Errors

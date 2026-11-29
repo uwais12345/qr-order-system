@@ -41,6 +41,9 @@ export function requireGuestSession(options: RequireGuestSessionOptions = {}) {
       const session = await prisma.guestSession.findUnique({
         where: { accessTokenHash },
         include: {
+          qrToken: {
+            select: { status: true, revokedAt: true, expiresAt: true },
+          },
           diningTable: {
             include: {
               branch: {
@@ -67,6 +70,15 @@ export function requireGuestSession(options: RequireGuestSessionOptions = {}) {
 
       if (session.status !== GuestSessionStatus.ACTIVE || session.expiresAt <= new Date()) {
         throw new UnauthorizedError('Guest session has expired or is closed. Please re-scan table QR.');
+      }
+
+      if (
+        session.qrToken &&
+        (session.qrToken.status !== 'ACTIVE' ||
+          Boolean(session.qrToken.revokedAt) ||
+          (session.qrToken.expiresAt && session.qrToken.expiresAt <= new Date()))
+      ) {
+        throw new UnauthorizedError('Table QR code has been revoked or expired. Please scan the current QR code.');
       }
 
       const table = session.diningTable;

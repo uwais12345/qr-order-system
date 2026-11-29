@@ -82,7 +82,10 @@ export async function authenticateSocketConnection(
       };
       socket.data.actor = actor;
 
-      // Join server-authorized restaurant rooms
+      // Join server-authorized platform or restaurant rooms
+      if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+        await socket.join(RealtimeRooms.superAdmin());
+      }
       for (const m of user.memberships) {
         await socket.join(RealtimeRooms.restaurantKitchen(m.restaurantId));
         if (m.role === RestaurantRole.OWNER) {
@@ -100,6 +103,9 @@ export async function authenticateSocketConnection(
       const session = await prisma.guestSession.findUnique({
         where: { accessTokenHash },
         include: {
+          qrToken: {
+            select: { status: true, revokedAt: true, expiresAt: true },
+          },
           diningTable: {
             include: {
               branch: {
@@ -115,6 +121,16 @@ export async function authenticateSocketConnection(
         return;
       }
 
+      if (
+        session.qrToken &&
+        (session.qrToken.status !== 'ACTIVE' ||
+          Boolean(session.qrToken.revokedAt) ||
+          (session.qrToken.expiresAt && session.qrToken.expiresAt <= new Date()))
+      ) {
+        next(new Error('Unauthorized: table QR code has been revoked or expired'));
+        return;
+      }
+
       const actor: SocketActor = {
         type: 'GUEST',
         guestSessionId: session.id,
@@ -124,6 +140,8 @@ export async function authenticateSocketConnection(
       socket.data.actor = actor;
 
       await socket.join(RealtimeRooms.guestSession(session.id));
+      await socket.join(RealtimeRooms.restaurantGuests(actor.restaurantId));
+      await socket.join(RealtimeRooms.branchGuests(actor.branchId));
       next();
       return;
     }

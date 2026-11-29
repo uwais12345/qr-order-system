@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { CardsBadge, GPayBadge, RazorpayBadge, UpiLogo } from '../../components/PaymentLogos';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -34,6 +36,16 @@ export const DemoPaymentModal: React.FC<DemoPaymentModalProps> = ({
   const [status, setStatus] = useState<'ready' | 'processing' | 'failed'>('ready');
   const [failureReason, setFailureReason] = useState('');
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && status !== 'processing') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, status]);
+
   const handleSimulateSuccess = () => {
     setStatus('processing');
     window.setTimeout(() => {
@@ -52,14 +64,16 @@ export const DemoPaymentModal: React.FC<DemoPaymentModalProps> = ({
     }, 220);
   };
 
+  useBodyScrollLock(true);
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain touch-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="demo-pay-title"
     >
-      <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 overflow-hidden shadow-2xl max-h-[90dvh] flex flex-col">
+      <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 overflow-hidden shadow-2xl max-h-[90dvh] flex flex-col touch-auto overscroll-contain">
         {/* Header */}
         <div className="bg-[#172B4D] text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
           <div>
@@ -101,35 +115,49 @@ export const DemoPaymentModal: React.FC<DemoPaymentModalProps> = ({
             Use the controls below to test payment success or payment failure handling.
           </div>
 
-          {/* Demo Payment Method Selector */}
+          {/* Payment Method Instrument Selector with Official Logos */}
           <div className="space-y-2">
-            <p className="text-xs font-semibold text-slate-700">Select Payment Instrument (Demo)</p>
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-slate-800">Select Payment Instrument</p>
+              <RazorpayBadge className="h-3.5 w-auto opacity-75" />
+            </div>
             <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: 'UPI', label: 'UPI / QR', icon: Smartphone },
-                  { id: 'Card', label: 'Card', icon: CreditCard },
-                  { id: 'NetBanking', label: 'NetBanking', icon: ShieldCheck },
-                ] as const
-              ).map((rail) => {
-                const Icon = rail.icon;
-                const active = selectedRail === rail.id;
-                return (
-                  <button
-                    key={rail.id}
-                    type="button"
-                    onClick={() => setSelectedRail(rail.id)}
-                    className={`py-2.5 px-2 rounded-xl border text-xs font-semibold flex flex-col items-center gap-1 cursor-pointer transition-colors ${
-                      active
-                        ? 'border-[#087F5B] bg-emerald-50 text-[#087F5B]'
-                        : 'border-slate-200 text-slate-700 hover:border-slate-300'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                    <span>{rail.label}</span>
-                  </button>
-                );
-              })}
+              <button
+                type="button"
+                onClick={() => setSelectedRail('UPI')}
+                className={`py-2.5 px-2 rounded-xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  selectedRail === 'UPI'
+                    ? 'border-[#087F5B] bg-emerald-50 text-[#087F5B]'
+                    : 'border-slate-200 text-slate-700 hover:border-slate-300'
+                }`}
+              >
+                <UpiLogo className="h-4 w-auto" />
+                <span className="text-[11px]">UPI / QR</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedRail('Card')}
+                className={`py-2.5 px-2 rounded-xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  selectedRail === 'Card'
+                    ? 'border-[#087F5B] bg-emerald-50 text-[#087F5B]'
+                    : 'border-slate-200 text-slate-700 hover:border-slate-300'
+                }`}
+              >
+                <CardsBadge className="h-4 w-auto" />
+                <span className="text-[11px]">Card</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedRail('NetBanking')}
+                className={`py-2.5 px-2 rounded-xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  selectedRail === 'NetBanking'
+                    ? 'border-[#087F5B] bg-emerald-50 text-[#087F5B]'
+                    : 'border-slate-200 text-slate-700 hover:border-slate-300'
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4 text-slate-700" />
+                <span className="text-[11px]">NetBanking</span>
+              </button>
             </div>
           </div>
 

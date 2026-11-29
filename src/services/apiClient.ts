@@ -62,11 +62,22 @@ export const tokenStore = {
     setStorageItem(ls, STAFF_ACCESS_KEY, accessToken);
     setStorageItem(ls, STAFF_REFRESH_KEY, refreshToken);
   },
-  getGuestToken: () =>
-    getStorageItem(typeof window !== 'undefined' ? window.sessionStorage : undefined, GUEST_TOKEN_KEY),
+  getGuestToken: () => {
+    if (typeof window === 'undefined') return null;
+    const fromLocal = getStorageItem(window.localStorage, GUEST_TOKEN_KEY);
+    if (fromLocal) return fromLocal;
+    // Migrate legacy sessionStorage token if present
+    const fromSession = getStorageItem(window.sessionStorage, GUEST_TOKEN_KEY);
+    if (fromSession) {
+      setStorageItem(window.localStorage, GUEST_TOKEN_KEY, fromSession);
+      setStorageItem(window.sessionStorage, GUEST_TOKEN_KEY, null);
+    }
+    return fromSession;
+  },
   setGuestToken: (token: string | null) => {
-    const ss = typeof window !== 'undefined' ? window.sessionStorage : undefined;
-    setStorageItem(ss, GUEST_TOKEN_KEY, token);
+    if (typeof window === 'undefined') return;
+    setStorageItem(window.localStorage, GUEST_TOKEN_KEY, token);
+    setStorageItem(window.sessionStorage, GUEST_TOKEN_KEY, null);
   },
 };
 
@@ -168,8 +179,12 @@ export const serveqrApi = {
     },
     me: () => requestJson<any>('/auth/me'),
     async logout() {
+      const refreshToken = tokenStore.getStaffRefreshToken();
       try {
-        await requestJson('/auth/logout', { method: 'POST' });
+        await requestJson('/auth/logout', {
+          method: 'POST',
+          body: refreshToken ? JSON.stringify({ refreshToken }) : undefined,
+        });
       } finally {
         tokenStore.setStaffTokens(null, null);
       }

@@ -74,26 +74,26 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
           <button
             type="button"
             onClick={() => onNavigateSection('kds')}
-            className="px-3.5 py-2 min-h-[40px] text-xs font-semibold text-[#172B4D] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer whitespace-nowrap shadow-xs"
+            className="px-3.5 py-2 min-h-[40px] text-xs font-semibold text-[#172B4D] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer whitespace-nowrap shadow-xs btn-interactive"
           >
             Open Kitchen Display
           </button>
           <button
             type="button"
             onClick={() => onNavigateSection('billing')}
-            className="px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer whitespace-nowrap shadow-xs"
+            className="px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer whitespace-nowrap shadow-xs btn-interactive"
           >
             Cashier &amp; Billing
           </button>
         </div>
       </div>
 
-      {/* 7 KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3.5">
+      {/* 7 KPI Cards — fluid grid from 2 columns on mobile to 7 on ultra-wide */}
+      <div className="kpi-grid">
         {kpis.map((kpi) => (
-          <div key={kpi.label} className="bg-white border border-slate-200 rounded-xl p-4">
-            <p className="text-xs text-slate-500 font-medium">{kpi.label}</p>
-            <p className="mt-2 font-mono text-xl font-bold text-[#172B4D] tabular-nums">
+          <div key={kpi.label} className="bg-white border border-slate-200 rounded-xl p-4 min-w-0 card-interactive shadow-xs hover:border-[#087F5B]/40">
+            <p className="text-xs text-slate-500 font-medium leading-tight">{kpi.label}</p>
+            <p className="mt-2 font-mono text-xl font-bold text-[#172B4D] tabular-nums truncate">
               {kpi.value}
             </p>
           </div>
@@ -102,9 +102,9 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
 
       {/* Sales Chart + Table Occupancy Overview */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-6">
-          <div className="flex items-center justify-between mb-4">
-            <div>
+        <section className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 min-w-0 overflow-hidden">
+          <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
+            <div className="min-w-0">
               <h3 className="font-display text-base font-bold text-[#172B4D]">
                 Intraday Sales Trend
               </h3>
@@ -115,14 +115,14 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
             <button
               type="button"
               onClick={() => onNavigateSection('reports')}
-              className="text-xs font-semibold text-[#087F5B] inline-flex items-center gap-1 cursor-pointer"
+              className="text-xs font-semibold text-[#087F5B] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
               Full reports <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
-          <div className="h-60 w-full">
+          <div className="h-48 sm:h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={salesSeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+              <AreaChart data={salesSeries} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
                 <defs>
                   <linearGradient id="serveqrSalesGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#087F5B" stopOpacity={0.22} />
@@ -130,8 +130,8 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                <XAxis dataKey="slot" tick={{ fontSize: 12, fill: '#475569' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 12, fill: '#475569' }} axisLine={false} tickLine={false} />
+                <XAxis dataKey="slot" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} width={48} />
                 <Tooltip
                   formatter={(v) => [`${cur}${Number(v ?? 0).toLocaleString('en-IN')}`, 'Sales']}
                 />

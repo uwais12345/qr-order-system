@@ -13,6 +13,8 @@ import {
   Store,
   Trash2,
   UtensilsCrossed,
+  WifiOff,
+  RefreshCw,
 } from 'lucide-react';
 import {
   calculateCartItemUnitPrice,
@@ -38,7 +40,14 @@ import type {
   SelectedCustomization,
 } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
-import { serveqrApi, tokenStore } from '../../services/apiClient';
+import { ApiError, serveqrApi, tokenStore } from '../../services/apiClient';
+import {
+  clearGuestAccessTokenForContext,
+  isGuestSessionExpired,
+  loadGuestSessionRecord,
+  saveGuestSessionRecord,
+  shouldReuseStoredAccessToken,
+} from '../../services/guestSessionPersistence';
 import { mapBackendMenuToUi, mapBackendOrderToUi } from '../../services/mappers';
 import { openRazorpayCheckout } from '../../services/razorpayCheckout';
 import { serveqrSocket } from '../../services/socketClient';
@@ -46,8 +55,37 @@ import { FoodImage } from '../../components/FoodImage';
 import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
 import { ServeQRLogo } from '../../components/ServeQRLogo';
 import { StatusLabel, VegIndicator } from '../../components/StatusText';
+import { useConfirm } from '../../components/common/ConfirmDialog';
 import { DemoPaymentModal } from './DemoPaymentModal';
+import { AnimatePresence, motion } from 'motion/react';
+import { customerPageTransitionVariants } from '../../components/common/motionTokens';
 import { FoodCustomizationSheet } from './FoodCustomizationSheet';
+import { CardsBadge, GPayBadge, RazorpayBadge, UpiLogo } from '../../components/PaymentLogos';
+import { usePwaInstall } from '../../hooks/usePwaInstall';
+import { PostOrderInstallPrompt } from '../../components/customer/PostOrderInstallPrompt';
+import { reconcileCartWithLiveMenu } from '../../services/cartRealtimeSync';
+
+function getTabEnteredKey(restaurantSlug: string, tableNumber: string): string {
+  return `serveqr_tab_entered::${restaurantSlug.trim().toLowerCase()}::${tableNumber.trim().toUpperCase()}`;
+}
+
+function hasEnteredMenuInTab(restaurantSlug: string, tableNumber: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.sessionStorage.getItem(getTabEnteredKey(restaurantSlug, tableNumber)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markEnteredMenuInTab(restaurantSlug: string, tableNumber: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(getTabEnteredKey(restaurantSlug, tableNumber), '1');
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface CustomerOrderAppProps {
   restaurantSlug: string;
@@ -74,21 +112,72 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
   qrToken,
   autoStart = false,
 }) => {
-  const { state, backendMode, guestSessionId, getGuestCart, setGuestCart, placeCustomerOrder } =
+  const { state, backendMode, guestSessionId, getGuestCart, setGuestCart, placeCustomerOrder, refreshFromBackend } =
     useServeQR();
+  const { confirm } = useConfirm();
+  const pwa = usePwaInstall();
+  const [isRefreshingMenu, setIsRefreshingMenu] = useState(false);
+  const [socketConnected, setSocketConnected] = useState(false);
+  const [acceptedPriceChangeSig, setAcceptedPriceChangeSig] = useState<string | null>(null);
 
   const [liveBackendOrders, setLiveBackendOrders] = useState<Order[] | null>(null);
   const [liveBackendMenu, setLiveBackendMenu] = useState<{
     categories: string[];
     menuItems: MenuItem[];
+    payAtRestaurantEnabled: boolean;
+    taxRatePercent: number | null;
+    restaurantId: string;
+    restaurantName: string;
+    restaurantSlug: string;
+    restaurantLogoUrl?: string | null;
+    branchId: string;
+    branchName: string;
+    tableId: string;
+    tableCode: string;
+    tableDisplayName?: string;
   } | null>(null);
   const [liveSessionReady, setLiveSessionReady] = useState(false);
+  const [sessionBootState, setSessionBootState] = useState<
+    'idle' | 'loading' | 'ready' | 'expired' | 'invalid'
+  >(() => {
+    const stored = loadGuestSessionRecord(restaurantSlug, tableNumber);
+    if (backendMode && (qrToken || stored?.accessToken || isGuestSessionExpired(stored))) {
+      return 'loading';
+    }
+    return 'idle';
+  });
+  const [sessionErrorMessage, setSessionErrorMessage] = useState<string | null>(null);
 
-  // Initialize authenticated Guest Session & Socket.IO when qrToken + backendMode are active
+  // Initialize or restore authenticated Guest Session & Socket.IO when backendMode is active
   useEffect(() => {
-    if (!backendMode || !qrToken) return;
+    if (!backendMode) {
+      setSessionBootState('idle');
+      setSessionErrorMessage(null);
+      return;
+    }
+
+    const storedRecord = loadGuestSessionRecord(restaurantSlug, tableNumber);
+    const hasReusableToken = shouldReuseStoredAccessToken(storedRecord, qrToken);
+
+    if (!qrToken && !hasReusableToken) {
+      if (isGuestSessionExpired(storedRecord)) {
+        clearGuestAccessTokenForContext(restaurantSlug, tableNumber);
+        tokenStore.setGuestToken(null);
+        setLiveSessionReady(false);
+        setSessionBootState('expired');
+        setSessionErrorMessage(
+          'Your dining session has expired. Please scan the QR code on your table again to continue.'
+        );
+      } else {
+        setSessionBootState('idle');
+      }
+      return;
+    }
+
     let active = true;
     const unsubs: (() => void)[] = [];
+    setSessionBootState('loading');
+    setSessionErrorMessage(null);
 
     const hydrateGuestOrders = async () => {
       try {
@@ -101,36 +190,154 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
       }
     };
 
+    const applyMenuDto = (menuDto: any) => {
+      const mapped = mapBackendMenuToUi(menuDto.restaurant.id, menuDto);
+      const backendTaxRate = Array.isArray(menuDto.taxRules)
+        ? menuDto.taxRules
+            .filter((r: { calculationType?: string }) => r.calculationType !== 'FIXED')
+            .reduce((sum: number, r: { rate?: string | number }) => sum + (Number(r.rate) || 0), 0)
+        : null;
+      setLiveBackendMenu({
+        categories: mapped.categories,
+        menuItems: mapped.menuItems,
+        payAtRestaurantEnabled: Boolean(
+          menuDto.restaurant?.payAtRestaurantEnabled ||
+            (Array.isArray(menuDto.availablePaymentMethods) &&
+              menuDto.availablePaymentMethods.includes('PAY_AT_RESTAURANT'))
+        ),
+        taxRatePercent: backendTaxRate,
+        restaurantId: menuDto.restaurant.id,
+        restaurantName: menuDto.restaurant.name,
+        restaurantSlug: menuDto.restaurant.slug,
+        restaurantLogoUrl: menuDto.restaurant.logoUrl ?? null,
+        branchId: menuDto.branch.id,
+        branchName: menuDto.branch.name,
+        tableId: menuDto.table.id,
+        tableCode: menuDto.table.tableCode,
+        tableDisplayName: menuDto.table.displayName,
+      });
+    };
+
+    const hydrateGuestMenu = async () => {
+      try {
+        const menuDto = await serveqrApi.guest.getMenu();
+        if (active) {
+          applyMenuDto(menuDto);
+        }
+      } catch (err) {
+        if (active && err instanceof ApiError && (err.statusCode === 401 || err.statusCode === 403)) {
+          clearGuestAccessTokenForContext(restaurantSlug, tableNumber);
+          tokenStore.setGuestToken(null);
+          setLiveSessionReady(false);
+          setSessionBootState(err.statusCode === 401 ? 'expired' : 'invalid');
+          setSessionErrorMessage(err.message);
+        }
+      }
+    };
+
     const bootGuestSession = async () => {
       try {
-        let accessToken = tokenStore.getGuestToken();
-        if (!accessToken) {
+        let accessToken: string | null = null;
+        let menuDto: any = null;
+
+        // 1. Reuse existing valid session token for this exact restaurant + table when available
+        if (hasReusableToken && storedRecord?.accessToken) {
+          tokenStore.setGuestToken(storedRecord.accessToken);
+          try {
+            menuDto = await serveqrApi.guest.getMenu();
+            accessToken = storedRecord.accessToken;
+          } catch (err) {
+            if (err instanceof ApiError && err.statusCode === 401) {
+              clearGuestAccessTokenForContext(restaurantSlug, tableNumber);
+              tokenStore.setGuestToken(null);
+              if (!qrToken) {
+                if (active) {
+                  setLiveSessionReady(false);
+                  setSessionBootState('expired');
+                  setSessionErrorMessage(err.message || 'Your table session has expired. Please rescan the table QR code.');
+                }
+                return;
+              }
+            } else {
+              throw err;
+            }
+          }
+        }
+
+        // 2. Create a new backend guest session from QR token if needed
+        if (!menuDto) {
+          if (!qrToken) {
+            if (active) {
+              setLiveSessionReady(false);
+              setSessionBootState('expired');
+              setSessionErrorMessage(
+                'Your dining session could not be restored. Please scan the table QR code again.'
+              );
+            }
+            return;
+          }
+
+          tokenStore.setGuestToken(null);
           const sessionRes = await serveqrApi.guest.createSession({
             token: qrToken,
             restaurantSlug,
             tableCode: tableNumber,
           });
           accessToken = sessionRes.accessToken;
+          saveGuestSessionRecord(restaurantSlug, tableNumber, {
+            qrToken,
+            branchId,
+            accessToken: sessionRes.accessToken,
+            expiresAt: sessionRes.session?.expiresAt,
+          });
+          menuDto = await serveqrApi.guest.getMenu();
         }
-        const menuDto = await serveqrApi.guest.getMenu();
+
         if (!active) return;
 
-        const mapped = mapBackendMenuToUi(menuDto.restaurant.id, menuDto);
-        setLiveBackendMenu({ categories: mapped.categories, menuItems: mapped.menuItems });
+        applyMenuDto(menuDto);
         setLiveSessionReady(true);
+        setSessionBootState('ready');
         await hydrateGuestOrders();
 
         if (accessToken) {
           serveqrSocket.connectAsGuest(accessToken);
           unsubs.push(
+            serveqrSocket.onConnectionChange((connected) => {
+              if (active) setSocketConnected(connected);
+            }),
             serveqrSocket.onEvent('order:status_updated', () => void hydrateGuestOrders()),
             serveqrSocket.onEvent('order:estimate_updated', () => void hydrateGuestOrders()),
             serveqrSocket.onEvent('payment:updated', () => void hydrateGuestOrders()),
-            serveqrSocket.onReconnect(() => void hydrateGuestOrders())
+            serveqrSocket.onMenuUpdated(() => void hydrateGuestMenu()),
+            serveqrSocket.onRestaurantUpdated(() => void hydrateGuestMenu()),
+            serveqrSocket.onReconnect(() => {
+              void hydrateGuestMenu();
+              void hydrateGuestOrders();
+            })
           );
+
+          // Safe fallback API refetch when Socket.IO is unavailable/disconnected
+          const fallbackInterval = window.setInterval(() => {
+            if (!serveqrSocket.isConnected() && (typeof navigator === 'undefined' || navigator.onLine)) {
+              void hydrateGuestMenu();
+              void hydrateGuestOrders();
+            }
+          }, 15000);
+          unsubs.push(() => window.clearInterval(fallbackInterval));
         }
-      } catch {
-        if (active) setLiveSessionReady(false);
+      } catch (err) {
+        if (!active) return;
+        setLiveSessionReady(false);
+        if (err instanceof ApiError && (err.statusCode === 400 || err.statusCode === 401 || err.statusCode === 403 || err.statusCode === 404)) {
+          clearGuestAccessTokenForContext(restaurantSlug, tableNumber);
+          tokenStore.setGuestToken(null);
+          setSessionBootState(err.statusCode === 401 ? 'expired' : 'invalid');
+          setSessionErrorMessage(err.message);
+        } else {
+          // Transient network failure while offline/restarting: keep idle so local/fallback handling still works if available
+          setSessionBootState('idle');
+        }
       }
     };
 
@@ -140,22 +347,69 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
       active = false;
       unsubs.forEach((u) => u());
     };
-  }, [backendMode, qrToken, restaurantSlug, tableNumber]);
+  }, [backendMode, branchId, qrToken, restaurantSlug, tableNumber]);
 
-  const restaurant = state.restaurants.find((r) => r.slug === restaurantSlug);
-  const tables = restaurant ? scopeTablesByRestaurant(state.tables, restaurant.id) : [];
-  const table = tables.find(
+  const localRestaurant = state.restaurants.find((r) => r.slug === restaurantSlug);
+  const localTables = localRestaurant ? scopeTablesByRestaurant(state.tables, localRestaurant.id) : [];
+  const localTable = localTables.find(
     (t) => t.tableNumber.toUpperCase() === tableNumber.toUpperCase()
   );
+  const restaurant =
+    localRestaurant ??
+    (liveBackendMenu
+      ? ({
+          id: liveBackendMenu.restaurantId,
+          name: liveBackendMenu.restaurantName,
+          slug: liveBackendMenu.restaurantSlug,
+          city: liveBackendMenu.branchName,
+          logoUrl: liveBackendMenu.restaurantLogoUrl ?? undefined,
+          status: 'Active',
+          subscriptionStatus: 'Active',
+          subscriptionEndDate: new Date(Date.now() + 86400_000).toISOString(),
+          branches: [{ id: liveBackendMenu.branchId, name: liveBackendMenu.branchName, city: liveBackendMenu.branchName }],
+          settings: {
+            currencySymbol: '₹',
+            taxRatePercent: liveBackendMenu.taxRatePercent ?? 5,
+            taxLabel: 'GST',
+            estimatedPrepBufferMin: 3,
+            payAtRestaurantEnabled: liveBackendMenu.payAtRestaurantEnabled,
+            customerSettings: {
+              customerNameRequirement: 'Mandatory',
+              mobileNumberRequirement: 'Mandatory',
+              otpVerificationEnabled: false,
+            },
+          },
+        } as any)
+      : undefined);
+  const table =
+    localTable ??
+    (liveBackendMenu
+      ? ({
+          id: liveBackendMenu.tableId,
+          restaurantId: liveBackendMenu.restaurantId,
+          branchId: liveBackendMenu.branchId,
+          tableNumber: liveBackendMenu.tableCode,
+          section: liveBackendMenu.tableDisplayName || `Table ${liveBackendMenu.tableCode}`,
+          seats: 4,
+          active: true,
+          qrVersion: 1,
+        } as any)
+      : undefined);
   const branch =
-    restaurant?.branches.find((b) => b.id === (branchId || table?.branchId)) ??
+    restaurant?.branches.find((b: any) => b.id === (branchId || table?.branchId)) ??
     restaurant?.branches[0];
 
-  const [enteredMenu, setEnteredMenu] = useState<boolean>(autoStart);
-  const [activeTab, setActiveTab] = useState<CustomerTab>('menu');
+  const [enteredMenu, setEnteredMenu] = useState<boolean>(() => {
+    return autoStart || hasEnteredMenuInTab(restaurantSlug, tableNumber);
+  });
+  const [activeTab, setActiveTab] = useState<CustomerTab>(() => {
+    const stored = loadGuestSessionRecord(restaurantSlug, tableNumber);
+    return stored?.activeTab ?? 'menu';
+  });
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [dietFilter, setDietFilter] = useState<'all' | 'veg' | 'nonveg'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchSuggestionIdx, setSearchSuggestionIdx] = useState(0);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [customizingItem, setCustomizingItem] = useState<MenuItem | null>(null);
@@ -171,14 +425,48 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
   const [selectedPaymentMethod, setSelectedPaymentMethod] =
     useState<OrderCheckoutPaymentMethod>('Online Payment');
   const [showDemoPaymentModal, setShowDemoPaymentModal] = useState(false);
-  const [confirmedOrderId, setConfirmedOrderId] = useState<string | null>(null);
+  const [confirmedOrderId, setConfirmedOrderId] = useState<string | null>(() => {
+    const stored = loadGuestSessionRecord(restaurantSlug, tableNumber);
+    return stored?.confirmedOrderId ?? null;
+  });
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
+  const submittingOrderRef = useRef(false);
+  const checkoutIdempotencyKeyRef = useRef<string | null>(null);
+
+  // Restore scoped UI state when switching between different restaurant/table QR routes
+  const contextKeyRef = useRef(`${restaurantSlug}::${tableNumber.toUpperCase()}`);
+  useEffect(() => {
+    const nextKey = `${restaurantSlug}::${tableNumber.toUpperCase()}`;
+    if (contextKeyRef.current !== nextKey) {
+      contextKeyRef.current = nextKey;
+      const stored = loadGuestSessionRecord(restaurantSlug, tableNumber);
+      setEnteredMenu(autoStart || hasEnteredMenuInTab(restaurantSlug, tableNumber));
+      setActiveTab(stored?.activeTab ?? 'menu');
+      setConfirmedOrderId(stored?.confirmedOrderId ?? null);
+    }
+  }, [autoStart, restaurantSlug, tableNumber]);
+
+  // Persist customer navigation & confirmation state per restaurant + table
+  useEffect(() => {
+    if (enteredMenu) {
+      markEnteredMenuInTab(restaurantSlug, tableNumber);
+    }
+    saveGuestSessionRecord(restaurantSlug, tableNumber, {
+      branchId,
+      enteredMenu,
+      activeTab,
+      confirmedOrderId,
+    });
+  }, [activeTab, branchId, confirmedOrderId, enteredMenu, restaurantSlug, tableNumber]);
 
   const availablePaymentMethods = useMemo(
     () =>
       getAvailableCustomerPaymentMethods(
-        Boolean(restaurant?.settings.payAtRestaurantEnabled)
+        backendMode && liveBackendMenu
+          ? liveBackendMenu.payAtRestaurantEnabled
+          : Boolean(restaurant?.settings.payAtRestaurantEnabled)
       ),
-    [restaurant?.settings.payAtRestaurantEnabled]
+    [backendMode, liveBackendMenu, restaurant?.settings.payAtRestaurantEnabled]
   );
 
   // If restaurant disables Pay at Restaurant, immediately reset selection to Online Payment
@@ -201,10 +489,32 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     return Array.from(new Set([...configured, ...fromItems]));
   }, [liveBackendMenu, menuItems, restaurant, state.categoriesByRestaurant]);
 
-  const cart = restaurant && table ? getGuestCart(restaurant.id, table.tableNumber) : [];
+  const rawCart = restaurant && table ? getGuestCart(restaurant.id, table.tableNumber) : [];
+  const cartReconciliation = useMemo(
+    () => reconcileCartWithLiveMenu(rawCart, menuItems),
+    [rawCart, menuItems]
+  );
+  const cart = cartReconciliation.updatedCart;
+  const priceChangeSignature = useMemo(
+    () =>
+      cartReconciliation.priceChanges
+        .map(
+          (p) =>
+            `${p.cartItemId}:${p.previousBasePrice}->${p.currentBasePrice}:${p.previousDeltaTotal}->${p.currentDeltaTotal}`
+        )
+        .join('|'),
+    [cartReconciliation.priceChanges]
+  );
+  const hasUnavailableInCart = cartReconciliation.unavailableItems.length > 0;
+  const hasPriceChangesInCart = cartReconciliation.priceChanges.length > 0;
+  const needsPriceAcceptance =
+    hasPriceChangesInCart && acceptedPriceChangeSig !== priceChangeSignature;
 
   const cur = restaurant?.settings.currencySymbol ?? '₹';
-  const taxRate = restaurant?.settings.taxRatePercent ?? 5;
+  const taxRate =
+    backendMode && liveBackendMenu && liveBackendMenu.taxRatePercent !== null
+      ? liveBackendMenu.taxRatePercent
+      : restaurant?.settings.taxRatePercent ?? 5;
   const pricing = calculateOrderTotals(
     cart,
     taxRate,
@@ -226,6 +536,24 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
       null
     : null;
 
+  const availableDishNames = useMemo(
+    () => menuItems.filter((item) => item.available).map((item) => item.name),
+    [menuItems]
+  );
+
+  useEffect(() => {
+    if (availableDishNames.length <= 1 || searchQuery.trim().length > 0) return;
+    const timer = window.setInterval(() => {
+      setSearchSuggestionIdx((prev) => (prev + 1) % availableDishNames.length);
+    }, 2600);
+    return () => window.clearInterval(timer);
+  }, [availableDishNames.length, searchQuery]);
+
+  const currentSuggestedDish =
+    availableDishNames.length > 0
+      ? availableDishNames[searchSuggestionIdx % availableDishNames.length]
+      : null;
+
   const filteredMenuItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return menuItems.filter((item) => {
@@ -243,6 +571,53 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
       return true;
     });
   }, [dietFilter, menuItems, searchQuery, selectedCategory]);
+
+  // Session validation loading guard (prevents premature redirect/error flash on refresh)
+  if (sessionBootState === 'loading') {
+    return (
+      <div className="min-h-[100svh] bg-[#F2F2F7] flex flex-col items-center justify-center p-5">
+        <div className="w-full max-w-[340px] bg-white/95 backdrop-blur-xl border border-black/[0.06] rounded-[28px] shadow-[0_20px_50px_-12px_rgba(15,23,42,0.12)] px-6 py-8 text-center space-y-4">
+          <div className="w-10 h-10 mx-auto rounded-full border-2 border-[#087F5B]/20 border-t-[#087F5B] animate-spin" />
+          <div className="space-y-1">
+            <h1 className="font-display text-[17px] font-bold text-[#172B4D]">
+              Restoring Table Session
+            </h1>
+            <p className="text-[13px] text-slate-500">
+              Verifying Table {tableNumber.toUpperCase()}...
+            </p>
+          </div>
+          <div className="pt-1 opacity-75 flex justify-center">
+            <ServeQRLogo size="sm" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Expired or invalid QR session guard (never bypasses backend validation)
+  if (sessionBootState === 'expired' || sessionBootState === 'invalid') {
+    return (
+      <div className="min-h-[100svh] bg-[#F2F2F7] flex flex-col items-center justify-center p-5">
+        <div className="w-full max-w-[368px] bg-white/95 backdrop-blur-xl border border-black/[0.06] rounded-[28px] shadow-[0_20px_50px_-12px_rgba(15,23,42,0.12)] px-6 py-8 text-center space-y-4">
+          <div className="flex justify-center">
+            <ServeQRLogo size="md" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="font-display text-[19px] font-bold text-[#172B4D]">
+              {sessionBootState === 'expired' ? 'Table Session Expired' : 'Table QR Not Valid'}
+            </h1>
+            <p className="text-[13px] text-slate-600 leading-relaxed">
+              {sessionErrorMessage ||
+                'Please scan the QR code on your dining table again to start a fresh ordering session.'}
+            </p>
+          </div>
+          <p className="text-[11px] font-medium text-slate-400">
+            Table {tableNumber.toUpperCase()} · {restaurantSlug}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   // Invalid QR guard
   if (!restaurant || !table) {
@@ -291,6 +666,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
   }
 
   const updateCart = (next: CartItem[]) => {
+    checkoutIdempotencyKeyRef.current = null;
     setGuestCart(restaurant.id, table.tableNumber, next);
   };
 
@@ -302,13 +678,8 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
 
   const handlePrimaryAddClick = (item: MenuItem) => {
     if (!item.available) return;
-    // Swiggy-style behavior: if the dish has configured options/portions/add-ons, open the customization bottom sheet
-    if (hasConfiguredCustomizations(item)) {
-      openCustomizationSheet(item, null);
-      return;
-    }
 
-    // Items with no configured options add directly for minimal friction
+    // Customization is optional — + Add adds directly; users can tap Customise if needed
     const next = upsertCustomizedCartItem(cart, item, {
       selectedCustomizations: [],
       specialInstructions: '',
@@ -361,7 +732,31 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     setEditingCartItem(null);
   };
 
-  const handleUpdateQty = (cartItemId: string, delta: number) => {
+  const handleUpdateQty = async (cartItemId: string, delta: number) => {
+    const currentItem = cart.find((ci) => ci.cartItemId === cartItemId);
+    // If reducing to 0, ask for confirmation
+    if (currentItem && currentItem.quantity === 1 && delta < 0) {
+      const unitPrice = calculateCartItemUnitPrice(
+        currentItem.basePrice,
+        currentItem.selectedCustomizations
+      );
+      const confirmed = await confirm({
+        title: 'Remove this item?',
+        description: `Are you sure you want to remove ${currentItem.name} from your cart?`,
+        preview: {
+          imageUrl: currentItem.imageUrl,
+          title: currentItem.name,
+          subtitle: `${formatCurrency(unitPrice, cur)} (${currentItem.quantity} ${
+            currentItem.quantity === 1 ? 'portion' : 'portions'
+          })`,
+        },
+        variant: 'destructive',
+        confirmLabel: 'Remove Item',
+        cancelLabel: 'Cancel',
+      });
+      if (!confirmed) return;
+    }
+
     const next = cart
       .map((ci) =>
         ci.cartItemId === cartItemId ? { ...ci, quantity: ci.quantity + delta } : ci
@@ -370,7 +765,28 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     updateCart(next);
   };
 
-  const handleRemoveCartItem = (cartItemId: string) => {
+  const handleRemoveCartItem = async (cartItemId: string) => {
+    const itemToRemove = cart.find((ci) => ci.cartItemId === cartItemId);
+    const unitPrice = itemToRemove
+      ? calculateCartItemUnitPrice(itemToRemove.basePrice, itemToRemove.selectedCustomizations)
+      : 0;
+    const confirmed = await confirm({
+      title: 'Remove this item?',
+      description: `Are you sure you want to remove ${itemToRemove?.name || 'this item'} from your cart?`,
+      preview: itemToRemove
+        ? {
+            imageUrl: itemToRemove.imageUrl,
+            title: itemToRemove.name,
+            subtitle: `${formatCurrency(unitPrice, cur)} (${itemToRemove.quantity} ${
+              itemToRemove.quantity === 1 ? 'portion' : 'portions'
+            })`,
+          }
+        : undefined,
+      variant: 'destructive',
+      confirmLabel: 'Remove Item',
+      cancelLabel: 'Cancel',
+    });
+    if (!confirmed) return;
     updateCart(cart.filter((ci) => ci.cartItemId !== cartItemId));
   };
 
@@ -399,7 +815,24 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     paymentStatus: 'Paid' | 'Pending',
     onlinePaymentRef?: string
   ) => {
-    if (backendMode && liveSessionReady && tokenStore.getGuestToken()) {
+    if (backendMode) {
+      if (!liveSessionReady || !tokenStore.getGuestToken()) {
+        setCheckoutErrors({
+          customerName: 'Active table QR session is required. Please rescan your table QR code.',
+        });
+        return;
+      }
+      if (submittingOrderRef.current) return;
+      submittingOrderRef.current = true;
+      setIsSubmittingOrder(true);
+      if (!checkoutIdempotencyKeyRef.current) {
+        checkoutIdempotencyKeyRef.current =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? `ord_${crypto.randomUUID()}`
+            : `ord_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+      }
+      const idempotencyKey = checkoutIdempotencyKeyRef.current;
+
       void (async () => {
         try {
           await serveqrApi.guest.clearCart();
@@ -415,10 +848,15 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
             customerName,
             customerPhone,
             paymentMethod: method === 'Pay at Restaurant' ? 'PAY_AT_RESTAURANT' : 'ONLINE',
+            idempotencyKey,
             acceptPriceChanges: true,
           });
           const mappedOrder = mapBackendOrderToUi(res.order);
-          setLiveBackendOrders((prev) => [mappedOrder, ...(prev ?? [])]);
+          setLiveBackendOrders((prev) => {
+            const list = prev ?? [];
+            return list.some((o) => o.id === mappedOrder.id) ? list : [mappedOrder, ...list];
+          });
+          checkoutIdempotencyKeyRef.current = null;
           setGuestCart(restaurant.id, table.tableNumber, []);
           setCheckoutErrors({});
           setShowDemoPaymentModal(false);
@@ -430,6 +868,9 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
               err instanceof Error ? err.message : 'Unable to submit order. Please try again.',
           });
           setShowDemoPaymentModal(false);
+        } finally {
+          submittingOrderRef.current = false;
+          setIsSubmittingOrder(false);
         }
       })();
       return;
@@ -454,9 +895,77 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     setActiveTab('orders');
   };
 
+  const handleRefreshMenu = async () => {
+    if (!pwa.isOnline || isRefreshingMenu) return;
+    setIsRefreshingMenu(true);
+    try {
+      if (backendMode && tokenStore.getGuestToken()) {
+        const [menuDto, ordersDto] = await Promise.all([
+          serveqrApi.guest.getMenu(),
+          serveqrApi.guest.listOrders().catch(() => null),
+        ]);
+        const mapped = mapBackendMenuToUi(menuDto.restaurant.id, menuDto);
+        const backendTaxRate = Array.isArray(menuDto.taxRules)
+          ? menuDto.taxRules
+              .filter((r: { calculationType?: string }) => r.calculationType !== 'FIXED')
+              .reduce((sum: number, r: { rate?: string | number }) => sum + (Number(r.rate) || 0), 0)
+          : null;
+        setLiveBackendMenu({
+          categories: mapped.categories,
+          menuItems: mapped.menuItems,
+          payAtRestaurantEnabled: Boolean(
+            menuDto.restaurant?.payAtRestaurantEnabled ||
+              (Array.isArray(menuDto.availablePaymentMethods) &&
+                menuDto.availablePaymentMethods.includes('PAY_AT_RESTAURANT'))
+          ),
+          taxRatePercent: backendTaxRate,
+          restaurantId: menuDto.restaurant.id,
+          restaurantName: menuDto.restaurant.name,
+          restaurantSlug: menuDto.restaurant.slug,
+          restaurantLogoUrl: menuDto.restaurant.logoUrl ?? null,
+          branchId: menuDto.branch.id,
+          branchName: menuDto.branch.name,
+          tableId: menuDto.table.id,
+          tableCode: menuDto.table.tableCode,
+          tableDisplayName: menuDto.table.displayName,
+        });
+        if (ordersDto) {
+          setLiveBackendOrders(ordersDto.map(mapBackendOrderToUi));
+        }
+      } else {
+        await refreshFromBackend();
+      }
+    } catch {
+      // Keep current view state on transient refresh failure
+    } finally {
+      setIsRefreshingMenu(false);
+    }
+  };
+
   const handleCheckoutSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (cart.length === 0) return;
+    if (!pwa.isOnline) {
+      setCheckoutErrors({
+        customerName:
+          'You are currently offline. Please reconnect to verify live prices and place your order.',
+      });
+      return;
+    }
+    if (hasUnavailableInCart) {
+      setCheckoutErrors({
+        customerName:
+          'Some items in your cart are now Sold Out or unavailable. Please remove them to continue.',
+      });
+      return;
+    }
+    if (needsPriceAcceptance) {
+      setCheckoutErrors({
+        customerName:
+          'Menu prices were updated. Please review and accept the updated prices below before placing your order.',
+      });
+      return;
+    }
 
     const errors = validateCustomerCheckout(
       customerName,
@@ -471,7 +980,24 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     setCheckoutErrors({});
 
     if (selectedPaymentMethod === 'Online Payment') {
-      if (backendMode && liveSessionReady && tokenStore.getGuestToken()) {
+      if (backendMode) {
+        if (!liveSessionReady || !tokenStore.getGuestToken()) {
+          setCheckoutErrors({
+            customerName: 'Active table QR session is required. Please rescan your table QR code.',
+          });
+          return;
+        }
+        if (submittingOrderRef.current) return;
+        submittingOrderRef.current = true;
+        setIsSubmittingOrder(true);
+        if (!checkoutIdempotencyKeyRef.current) {
+          checkoutIdempotencyKeyRef.current =
+            typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+              ? `ord_${crypto.randomUUID()}`
+              : `ord_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+        }
+        const idempotencyKey = checkoutIdempotencyKeyRef.current;
+
         void (async () => {
           try {
             await serveqrApi.guest.clearCart();
@@ -487,6 +1013,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
               customerName,
               customerPhone,
               paymentMethod: 'ONLINE',
+              idempotencyKey,
               acceptPriceChanges: true,
             });
             const createdOrder = placedRes.order;
@@ -509,6 +1036,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
             });
             const refreshedOrders = await serveqrApi.guest.listOrders();
             setLiveBackendOrders(refreshedOrders.map(mapBackendOrderToUi));
+            checkoutIdempotencyKeyRef.current = null;
             setGuestCart(restaurant.id, table.tableNumber, []);
             setConfirmedOrderId(createdOrder.id);
             setActiveTab('orders');
@@ -517,6 +1045,9 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
               customerName:
                 err instanceof Error ? err.message : 'Online payment failed or was cancelled.',
             });
+          } finally {
+            submittingOrderRef.current = false;
+            setIsSubmittingOrder(false);
           }
         })();
         return;
@@ -529,61 +1060,90 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     finalizeOrder('Pay at Restaurant', 'Pending');
   };
 
-  // COMPACT, BALANCED MOBILE-FIRST QR LANDING PAGE
+  // COMPACT, NATIVE IOS-STYLE QR LANDING PASS
   if (!enteredMenu) {
+    const showSection =
+      table.section &&
+      table.section.trim().toLowerCase() !== `table ${table.tableNumber}`.toLowerCase();
+
     return (
-      <div className="min-h-[100svh] w-full box-border bg-[#F7F9FC] flex flex-col items-center px-[clamp(12px,4vw,24px)] pt-[max(clamp(16px,4vw,28px),env(safe-area-inset-top))] pb-[max(clamp(16px,4vw,28px),env(safe-area-inset-bottom))]">
-        <main className="my-auto w-full max-w-[388px] bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-          {/* Compact Navy Restaurant Header */}
-          <div className="bg-[#172B4D] text-white px-4 py-3.5 flex items-center gap-3">
+      <div className="min-h-[100svh] w-full box-border bg-[#F2F2F7] flex flex-col items-center justify-center px-5 pt-[max(24px,env(safe-area-inset-top))] pb-[max(24px,env(safe-area-inset-bottom))]">
+        <motion.main
+          initial={{ opacity: 0, y: 16, scale: 0.97 }}
+          animate={{
+            opacity: 1,
+            y: 0,
+            scale: 1,
+            transition: { duration: 0.34, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] },
+          }}
+          className="w-full max-w-[368px] bg-white/95 backdrop-blur-xl border border-black/[0.06] rounded-[28px] shadow-[0_20px_50px_-12px_rgba(15,23,42,0.12)] px-6 pt-8 pb-6 flex flex-col items-center text-center"
+        >
+          {/* Centered App-Clip Style Brand Avatar */}
+          <div className="relative mb-4">
             <RestaurantBrandAvatar
               restaurant={restaurant}
-              size="md"
-              className="border-2 border-white/25 shrink-0"
+              size="lg"
+              className="rounded-[20px] shadow-md ring-1 ring-black/5"
             />
-            <div className="min-w-0 text-left">
-              <h1 className="font-display text-[17px] sm:text-lg font-bold leading-tight truncate">
-                {restaurant.name}
-              </h1>
-              <p className="text-xs text-emerald-300 mt-0.5 truncate">
-                {branch?.name ?? restaurant.city}
-              </p>
-            </div>
+            <span
+              aria-hidden="true"
+              className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#087F5B] ring-[3px] ring-white"
+            />
           </div>
 
-          {/* Balanced Table Verification & Primary View Menu CTA */}
-          <div className="p-4 space-y-3">
-            <div className="py-2.5 px-3.5 rounded-xl bg-emerald-50/75 border border-emerald-200/80 flex items-center justify-between gap-2">
-              <div className="text-left min-w-0">
-                <p className="text-[11px] font-semibold text-slate-600">Verified Dining Table</p>
-                <p className="text-xs text-slate-500 truncate">{table.section}</p>
-              </div>
-              <p className="font-mono text-lg sm:text-xl font-bold text-[#087F5B] whitespace-nowrap shrink-0">
+          {/* Restaurant Identity */}
+          <h1 className="font-display text-[22px] font-bold text-[#172B4D] tracking-tight leading-snug max-w-full truncate">
+            {restaurant.name}
+          </h1>
+          <p className="text-[13px] font-medium text-slate-500 mt-1 truncate max-w-full">
+            {branch?.name ?? restaurant.city}
+          </p>
+
+          {/* iOS Grouped Table Info Row */}
+          <div className="w-full mt-6 bg-[#F2F2F7] rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3">
+            <div className="text-left min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Dining Table
+              </p>
+              <p className="text-[15px] font-bold text-[#172B4D] mt-0.5 truncate">
                 Table {table.tableNumber}
+                {showSection ? (
+                  <span className="font-medium text-slate-500"> · {table.section}</span>
+                ) : null}
               </p>
             </div>
-
-            <p className="text-xs text-slate-600 text-center leading-snug text-balance">
-              Browse the live menu and order directly from your table.
-            </p>
-
-            <button
-              type="button"
-              onClick={() => setEnteredMenu(true)}
-              className="w-full min-h-[46px] px-5 text-sm font-bold text-white bg-[#087F5B] hover:bg-[#06674A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B] focus-visible:ring-offset-2 rounded-xl transition-colors cursor-pointer"
-            >
-              View Menu
-            </button>
-
-            <p className="text-[11px] text-slate-500 text-center">
-              No login required · Instant kitchen sync
-            </p>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white text-[11px] font-semibold text-[#087F5B] shadow-2xs ring-1 ring-black/[0.04] shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#087F5B]" />
+              Ready
+            </span>
           </div>
 
-          <div className="py-2.5 bg-slate-50 border-t border-slate-100 flex justify-center">
-            <ServeQRLogo size="sm" />
-          </div>
-        </main>
+          <p className="mt-5 text-[13px] text-slate-500 leading-relaxed max-w-[260px]">
+            Browse the live menu and order directly from your table.
+          </p>
+
+          {/* Native iOS Pill CTA */}
+          <motion.button
+            type="button"
+            onClick={() => setEnteredMenu(true)}
+            whileHover={{ scale: 1.015 }}
+            whileTap={{ scale: 0.97 }}
+            transition={{ duration: 0.14 }}
+            className="mt-5 w-full min-h-[50px] px-6 inline-flex items-center justify-center gap-2 text-[15px] font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B] focus-visible:ring-offset-2 rounded-full shadow-[0_8px_20px_-6px_rgba(8,127,91,0.5)] transition-colors cursor-pointer"
+          >
+            <UtensilsCrossed className="w-4 h-4" />
+            View Menu
+          </motion.button>
+
+          <p className="mt-3.5 text-[11px] font-medium text-slate-400">
+            No login required · Instant kitchen sync
+          </p>
+        </motion.main>
+
+        {/* Subtle Brand Attribution Below Card */}
+        <div className="mt-5 opacity-75">
+          <ServeQRLogo size="sm" />
+        </div>
       </div>
     );
   }
@@ -597,29 +1157,33 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
         showStickyCartBar ? 'pb-32' : 'pb-20'
       }`}
     >
-      {/* Compact Sticky Top Bar with Uploaded Logo */}
-      <header className="sticky top-0 z-30 h-[52px] bg-white/95 backdrop-blur-md border-b border-slate-200 px-3 sm:px-4">
-        <div className="max-w-5xl mx-auto h-full flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <RestaurantBrandAvatar restaurant={restaurant} size="sm" />
-            <div className="min-w-0">
-              <p className="font-display text-[13px] sm:text-sm font-bold text-[#172B4D] truncate max-w-[130px] xs:max-w-[180px] sm:max-w-none leading-tight">
+      {/* Clean Native iOS-Style Top Navigation Bar */}
+      <header className="sticky top-0 z-30 pt-[env(safe-area-inset-top,0px)] h-[calc(54px+env(safe-area-inset-top,0px))] bg-white/90 backdrop-blur-xl border-b border-slate-200/70 px-3.5 sm:px-4 select-none">
+        <div className="max-w-5xl mx-auto h-[54px] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <RestaurantBrandAvatar
+              restaurant={restaurant}
+              size="sm"
+              className="rounded-[10px] ring-1 ring-black/[0.06] shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="font-display text-[14px] font-semibold text-[#172B4D] truncate leading-tight">
                 {restaurant.name}
               </p>
-              <p className="text-[11px] text-slate-500 truncate max-w-[130px] xs:max-w-[180px] sm:max-w-none leading-tight">
+              <p className="text-[11px] text-slate-500 truncate leading-tight mt-0.5">
                 {branch?.name ?? restaurant.city}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="font-mono text-[11px] sm:text-xs font-bold text-[#087F5B] bg-emerald-50 border border-emerald-200/80 px-2 py-1 rounded-md whitespace-nowrap">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full whitespace-nowrap">
               Table {table.tableNumber}
             </span>
             <button
               type="button"
               onClick={() => setActiveTab('cart')}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[34px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-full cursor-pointer whitespace-nowrap transition-colors"
             >
               <ShoppingBag className="w-3.5 h-3.5" />
               Cart ({pricing.itemCount})
@@ -628,37 +1192,111 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
         </div>
       </header>
 
+      {/* Offline Connection Status Banner */}
+      {!pwa.isOnline && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="bg-amber-50 border-b border-amber-200 px-3 sm:px-4 py-2"
+        >
+          <div className="max-w-5xl mx-auto flex items-center justify-between gap-3 text-xs text-amber-900">
+            <div className="flex items-center gap-2 min-w-0">
+              <WifiOff className="w-4 h-4 text-amber-700 shrink-0" />
+              <span className="truncate font-medium">
+                You&apos;re offline — browsing cached menu. Reconnect to place orders.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (navigator.onLine) {
+                  void handleRefreshMenu();
+                } else {
+                  window.location.reload();
+                }
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-amber-300 text-amber-900 font-semibold shrink-0 cursor-pointer hover:bg-amber-100/60"
+            >
+              <RefreshCw className="w-3 h-3" />
+              Retry
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main Content */}
       <main className="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-4 py-3.5 sm:py-4 space-y-3.5">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeTab === 'search' || activeTab === 'categories' ? 'menu-group' : activeTab}
+            variants={customerPageTransitionVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="w-full space-y-3.5"
+          >
         {/* MENU / SEARCH / CATEGORIES VIEW */}
         {(activeTab === 'menu' || activeTab === 'search' || activeTab === 'categories') && (
           <>
             {/* Search & Filters */}
             <div className="space-y-2.5">
               <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
                 <input
                   ref={searchInputRef}
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={`Search dishes at ${restaurant.name}...`}
+                  placeholder={currentSuggestedDish ? '' : `Search dishes at ${restaurant.name}...`}
                   aria-label="Search digital menu"
                   className="w-full min-h-[44px] pl-10 pr-4 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
                 />
+                {!searchQuery && currentSuggestedDish && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-10 right-4 flex items-center text-sm text-slate-400 overflow-hidden"
+                  >
+                    <span className="shrink-0 mr-1">Search for</span>
+                    <AnimatePresence mode="wait">
+                      <motion.span
+                        key={currentSuggestedDish}
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{
+                          duration: 0.25,
+                          ease: [0.16, 1, 0.3, 1] as [number, number, number, number],
+                        }}
+                        className="font-semibold text-slate-600 truncate"
+                      >
+                        &ldquo;{currentSuggestedDish}&rdquo;
+                      </motion.span>
+                    </AnimatePresence>
+                  </div>
+                )}
               </div>
 
               {activeTab === 'categories' ? (
-                <section className="space-y-3">
-                  <h1 className="font-display text-base font-bold text-[#172B4D]">
-                    Menu Categories
-                  </h1>
+                <section className="space-y-3 pt-0.5">
+                  <div className="flex items-baseline justify-between">
+                    <h1 className="font-display text-[19px] font-bold text-[#172B4D] tracking-tight">
+                      Categories
+                    </h1>
+                    <span className="text-[12px] font-medium text-slate-400">
+                      {categories.length + 1} sections
+                    </span>
+                  </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     {['All', ...categories].map((cat) => {
-                      const count =
+                      const catItems =
                         cat === 'All'
-                          ? menuItems.length
-                          : menuItems.filter((m) => m.category === cat).length;
+                          ? menuItems
+                          : menuItems.filter((m) => m.category === cat);
+                      const count = catItems.length;
+                      const catThumbUrl =
+                        catItems.find((m) => m.available && m.imageUrl)?.imageUrl ??
+                        catItems.find((m) => m.imageUrl)?.imageUrl;
+                      const isSelected = selectedCategory === cat;
                       return (
                         <button
                           key={cat}
@@ -667,16 +1305,48 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                             setSelectedCategory(cat);
                             setActiveTab('menu');
                           }}
-                          className={`min-h-[60px] p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
-                            selectedCategory === cat
-                              ? 'border-[#087F5B] bg-emerald-50/50'
-                              : 'border-slate-200 bg-white hover:border-slate-300'
+                          className={`min-h-[64px] px-3.5 py-3 rounded-2xl text-left transition-all active:scale-[0.97] cursor-pointer flex items-center justify-between gap-2.5 ${
+                            isSelected
+                              ? 'bg-[#172B4D] text-white shadow-[0_10px_24px_-8px_rgba(23,43,77,0.45)]'
+                              : 'bg-white text-[#172B4D] border border-black/[0.06] shadow-2xs hover:bg-slate-50'
                           }`}
                         >
-                          <p className="font-display font-bold text-sm text-[#172B4D]">{cat}</p>
-                          <p className="text-xs text-slate-500 mt-0.5 font-mono">
-                            {count} item{count === 1 ? '' : 's'}
-                          </p>
+                          <div className="min-w-0 flex-1">
+                            <p
+                              className={`font-display font-bold text-[14px] leading-snug truncate ${
+                                isSelected ? 'text-white' : 'text-[#172B4D]'
+                              }`}
+                            >
+                              {cat}
+                            </p>
+                            <p
+                              className={`text-[12px] mt-0.5 font-medium tabular-nums ${
+                                isSelected ? 'text-slate-300' : 'text-slate-400'
+                              }`}
+                            >
+                              {count} {count === 1 ? 'item' : 'items'}
+                            </p>
+                          </div>
+
+                          <div
+                            className={`w-10 h-10 rounded-xl overflow-hidden shrink-0 flex items-center justify-center ${
+                              isSelected ? 'bg-white/10 ring-1 ring-white/15' : 'bg-slate-100'
+                            }`}
+                          >
+                            {catThumbUrl ? (
+                              <FoodImage
+                                src={catThumbUrl}
+                                alt={cat}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <Grid2x2
+                                className={`w-4 h-4 ${
+                                  isSelected ? 'text-white/75' : 'text-slate-400'
+                                }`}
+                              />
+                            )}
+                          </div>
                         </button>
                       );
                     })}
@@ -684,16 +1354,16 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                 </section>
               ) : (
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full">
+                  <div className="scroll-x-snap pb-1 max-w-full" role="tablist" aria-label="Menu categories">
                     {['All', ...categories].map((cat) => (
                       <button
                         key={cat}
                         type="button"
                         onClick={() => setSelectedCategory(cat)}
-                        className={`min-h-[38px] px-3.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        className={`min-h-[36px] px-3.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                           selectedCategory === cat
-                            ? 'bg-[#172B4D] text-white shadow-xs'
-                            : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-300'
+                            ? 'bg-slate-900 text-white shadow-xs'
+                            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
                         }`}
                       >
                         {cat}
@@ -701,7 +1371,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                     ))}
                   </div>
 
-                  <div className="inline-flex p-1 bg-slate-200/70 rounded-lg self-start shrink-0">
+                  <div className="inline-flex p-0.5 bg-slate-100 border border-slate-200 rounded-lg self-start shrink-0">
                     {[
                       { id: 'all', label: 'All' },
                       { id: 'veg', label: 'Veg' },
@@ -711,10 +1381,10 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                         key={opt.id}
                         type="button"
                         onClick={() => setDietFilter(opt.id as 'all' | 'veg' | 'nonveg')}
-                        className={`min-h-[32px] px-3 py-1 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                        className={`min-h-[30px] px-3 py-1 text-xs font-medium rounded-md cursor-pointer transition-colors ${
                           dietFilter === opt.id
-                            ? 'bg-white text-[#172B4D] shadow-xs'
-                            : 'text-slate-600'
+                            ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                            : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
                         {opt.label}
@@ -756,7 +1426,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                       return (
                         <article
                           key={item.id}
-                          className={`bg-white border border-slate-200 rounded-xl p-3 flex gap-3 justify-between items-start ${
+                          className={`bg-white border border-slate-200 rounded-xl p-3 flex gap-3 justify-between items-start card-interactive ${
                             !item.available ? 'opacity-65' : ''
                           }`}
                         >
@@ -798,10 +1468,10 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                                   type="button"
                                   onClick={() => openCustomizationSheet(item, null)}
                                   aria-label={`Customize ${item.name}`}
-                                  className="min-h-[36px] px-3 text-[11px] font-semibold text-[#172B4D] bg-slate-100 hover:bg-slate-200/80 active:bg-slate-200 rounded-lg inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors touch-manipulation"
+                                  className="min-h-[32px] px-2.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-md inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
                                 >
-                                  <SlidersHorizontal className="w-3 h-3 text-[#087F5B]" />
-                                  Options
+                                  <SlidersHorizontal className="w-3 h-3 text-slate-500" />
+                                  Customise
                                 </button>
                               </div>
                             )}
@@ -902,22 +1572,35 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
               </div>
 
               {cart.length === 0 ? (
-                <div className="py-12 text-center space-y-3">
-                  <ShoppingBag className="w-9 h-9 text-slate-300 mx-auto" />
-                  <p className="text-sm font-semibold text-[#172B4D]">Your cart is empty</p>
-                  <p className="text-xs text-slate-500">
-                    Browse the digital menu to add freshly prepared dishes.
-                  </p>
-                  <button
+                <div className="flex flex-col items-center justify-center py-12 px-4 text-center space-y-5">
+                  <div className="relative">
+                    <div className="w-20 h-20 rounded-[22px] bg-gradient-to-br from-slate-100 to-slate-200/80 flex items-center justify-center shadow-inner">
+                      <ShoppingBag className="w-9 h-9 text-slate-400" />
+                    </div>
+                    <div className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-[#087F5B] flex items-center justify-center shadow-md">
+                      <Plus className="w-3 h-3 text-white" />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5 max-w-[220px]">
+                    <p className="font-display text-[17px] font-bold text-[#172B4D] leading-snug">Your cart is empty</p>
+                    <p className="text-[13px] text-slate-500 leading-relaxed">
+                      Browse the menu to add freshly prepared dishes to your order.
+                    </p>
+                  </div>
+                  <motion.button
                     type="button"
                     onClick={() => setActiveTab('menu')}
-                    className="px-4 py-2.5 text-xs font-semibold text-white bg-[#087F5B] rounded-xl cursor-pointer"
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.97 }}
+                    transition={{ duration: 0.14 }}
+                    className="inline-flex items-center gap-2 px-6 py-3 bg-[#087F5B] hover:bg-[#06674A] text-white text-[14px] font-semibold rounded-full shadow-md cursor-pointer transition-colors"
                   >
+                    <UtensilsCrossed className="w-4 h-4" />
                     Browse Menu
-                  </button>
+                  </motion.button>
                 </div>
               ) : (
-                <div className="divide-y divide-slate-100">
+                <div className="space-y-3">
                   {cart.map((ci) => {
                     const unit = calculateCartItemUnitPrice(
                       ci.basePrice,
@@ -926,83 +1609,106 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                     const fullMenuItem = menuItems.find((m) => m.id === ci.menuItemId);
 
                     return (
-                      <div key={ci.cartItemId} className="py-3.5 flex items-start gap-3">
-                        {/* Food Image Thumbnail in Cart */}
-                        <div className="w-16 h-16 rounded-xl overflow-hidden bg-slate-100 border border-slate-100 shrink-0">
-                          <FoodImage src={ci.imageUrl} alt={ci.name} className="w-full h-full" />
-                        </div>
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <VegIndicator isVeg={ci.isVeg} />
-                                <p className="font-semibold text-sm text-[#172B4D] truncate">
-                                  {ci.name}
-                                </p>
-                              </div>
-                              {ci.selectedCustomizations.length > 0 && (
-                                <p className="text-xs text-slate-500 mt-0.5">
-                                  {ci.selectedCustomizations.map((c) => c.choiceLabel).join(' · ')}
-                                </p>
-                              )}
-                              {ci.specialInstructions && (
-                                <p className="text-xs text-amber-800 mt-0.5">
-                                  Note: {ci.specialInstructions}
-                                </p>
-                              )}
-                            </div>
-
-                            <span className="font-mono text-sm font-bold text-[#172B4D] tabular-nums shrink-0">
-                              {formatCurrency(unit * ci.quantity, cur)}
-                            </span>
+                      <div
+                        key={ci.cartItemId}
+                        className="bg-[#EDEDED]/70 sm:bg-[#EDEDED]/90 rounded-[22px] p-3.5 sm:p-4 border border-slate-200/60 shadow-xs space-y-3 card-interactive"
+                      >
+                        {/* Top: Thumbnail, Title, Price each, Trash Icon */}
+                        <div className="flex items-start gap-3">
+                          {/* iOS Rounded Food Image Thumbnail */}
+                          <div className="w-[68px] h-[68px] sm:w-[74px] sm:h-[74px] rounded-[18px] overflow-hidden bg-white shadow-xs border border-slate-200/50 shrink-0">
+                            <FoodImage src={ci.imageUrl} alt={ci.name} className="w-full h-full object-cover" />
                           </div>
 
-                          <div className="mt-2.5 flex items-center justify-between gap-2 flex-wrap">
-                            <div className="flex items-center gap-3 text-xs">
-                              {fullMenuItem && (
-                                <button
-                                  type="button"
-                                  onClick={() => openCustomizationSheet(fullMenuItem, ci)}
-                                  className="min-h-[36px] inline-flex items-center font-semibold text-[#087F5B] hover:text-[#06674A] cursor-pointer whitespace-nowrap"
-                                >
-                                  {hasConfiguredCustomizations(fullMenuItem)
-                                    ? 'Edit options'
-                                    : 'Edit note'}
-                                </button>
-                              )}
+                          <div className="min-w-0 flex-1 pt-0.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <h3 className="font-serif font-bold text-sm sm:text-base text-slate-900 leading-snug line-clamp-2">
+                                  {ci.name}
+                                </h3>
+                                <p className="font-mono text-xs text-slate-500 mt-1 tabular-nums">
+                                  {formatCurrency(unit, cur)} each
+                                </p>
+                              </div>
+
+                              {/* Subtle Trash Icon */}
                               <button
                                 type="button"
                                 onClick={() => handleRemoveCartItem(ci.cartItemId)}
                                 aria-label={`Remove ${ci.name}`}
-                                className="min-h-[36px] inline-flex items-center gap-1 text-red-600 hover:text-red-700 cursor-pointer whitespace-nowrap"
+                                className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-white/60 transition-colors cursor-pointer shrink-0 -mr-1 -mt-1"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                Remove
+                                <Trash2 className="w-4 h-4 stroke-[1.6]" />
                               </button>
                             </div>
 
-                            <div className="inline-flex items-center border border-[#087F5B] rounded-lg overflow-hidden shrink-0 touch-manipulation">
+                            {ci.selectedCustomizations.length > 0 && (
+                              <p className="text-[11px] text-slate-600 mt-1">
+                                {ci.selectedCustomizations.map((c) => c.choiceLabel).join(' · ')}
+                              </p>
+                            )}
+                            {ci.specialInstructions && (
+                              <p className="text-[11px] text-amber-800 mt-0.5">
+                                Note: {ci.specialInstructions}
+                              </p>
+                            )}
+
+                            {fullMenuItem && (
                               <button
                                 type="button"
-                                onClick={() => handleUpdateQty(ci.cartItemId, -1)}
-                                aria-label={`Decrease quantity of ${ci.name}`}
-                                className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#087F5B] hover:bg-emerald-50 active:bg-emerald-100 cursor-pointer"
+                                onClick={() => openCustomizationSheet(fullMenuItem, ci)}
+                                className="text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:underline mt-1 cursor-pointer block"
                               >
-                                <Minus className="w-3.5 h-3.5" />
+                                {hasConfiguredCustomizations(fullMenuItem)
+                                  ? 'Customise'
+                                  : 'Edit note'}
                               </button>
-                              <span className="px-2.5 font-mono text-xs font-bold text-[#172B4D] tabular-nums">
-                                {ci.quantity}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateQty(ci.cartItemId, 1)}
-                                aria-label={`Increase quantity of ${ci.name}`}
-                                className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#087F5B] hover:bg-emerald-50 active:bg-emerald-100 cursor-pointer"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Bottom Row: iOS Quantity Stepper on left & ITEM TOTAL on right */}
+                        <div className="pt-2 border-t border-slate-300/40 flex items-center justify-between gap-3">
+                          {/* iOS Pill Stepper */}
+                          <div
+                            className="inline-flex items-center bg-slate-200/70 rounded-2xl p-1 gap-2 shrink-0 border border-slate-300/60"
+                            role="group"
+                            aria-label="Item quantity"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateQty(ci.cartItemId, -1)}
+                              aria-label={`Decrease quantity of ${ci.name}`}
+                              className="w-7 h-7 rounded-xl bg-white shadow-xs flex items-center justify-center text-slate-700 hover:text-[#087F5B] hover:bg-slate-50 active:scale-95 transition-all cursor-pointer"
+                            >
+                              <Minus className="w-3.5 h-3.5 stroke-[2.2]" />
+                            </button>
+
+                            <span
+                              className="w-4 text-center font-bold text-xs text-slate-900 tabular-nums"
+                              aria-live="polite"
+                            >
+                              {ci.quantity}
+                            </span>
+
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateQty(ci.cartItemId, 1)}
+                              aria-label={`Increase quantity of ${ci.name}`}
+                              className="w-7 h-7 rounded-xl bg-white shadow-xs flex items-center justify-center text-slate-700 hover:text-[#087F5B] hover:bg-slate-50 active:scale-95 transition-all cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5 stroke-[2.2]" />
+                            </button>
+                          </div>
+
+                          {/* Item Total label and amount */}
+                          <div className="text-right">
+                            <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">
+                              ITEM TOTAL
+                            </span>
+                            <span className="font-mono text-sm sm:text-base font-bold text-slate-900 tabular-nums">
+                              {formatCurrency(unit * ci.quantity, cur)}
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -1012,15 +1718,15 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
               )}
             </section>
 
-            {/* Checkout Form: Pricing + Mandatory Customer Details + Payment Method */}
+            {/* Checkout Form: Pricing + Mandatory Customer Details + Payment Method (iOS Inset Grouped Style) */}
             {cart.length > 0 && (
               <form
                 onSubmit={handleCheckoutSubmit}
                 noValidate
-                className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 self-start"
+                className="lg:col-span-5 bg-white border border-slate-200/90 rounded-[24px] p-4 sm:p-5 space-y-4 self-start shadow-xs"
               >
                 <div>
-                  <h2 className="font-display text-base font-bold text-[#172B4D]">
+                  <h2 className="text-base font-bold text-slate-900">
                     Bill Summary &amp; Checkout
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
@@ -1028,38 +1734,38 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                   </p>
                 </div>
 
-                {/* Pricing Breakdown */}
-                <div className="space-y-1.5 text-sm border-t border-b border-slate-100 py-3">
-                  <div className="flex justify-between text-slate-600 text-xs sm:text-sm">
+                {/* iOS Grouped Pricing Breakdown */}
+                <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5 space-y-2 text-xs">
+                  <div className="flex justify-between text-slate-600">
                     <span>Subtotal ({pricing.itemCount} items)</span>
-                    <span className="font-mono tabular-nums">
+                    <span className="font-semibold text-slate-900 tabular-nums">
                       {formatCurrency(pricing.subtotal, cur)}
                     </span>
                   </div>
-                  <div className="flex justify-between text-slate-600 text-xs sm:text-sm">
+                  <div className="flex justify-between text-slate-600">
                     <span>
                       {restaurant.settings.taxLabel} ({taxRate}%)
                     </span>
-                    <span className="font-mono tabular-nums">
+                    <span className="font-semibold text-slate-900 tabular-nums">
                       {formatCurrency(pricing.taxAmount, cur)}
                     </span>
                   </div>
-                  <div className="flex justify-between font-bold text-[#172B4D] text-base pt-2 border-t border-slate-100">
+                  <div className="flex justify-between text-slate-900 font-bold text-sm pt-2 border-t border-slate-200/70">
                     <span>Total Amount</span>
-                    <span className="font-mono text-[#087F5B] tabular-nums">
+                    <span className="text-[#087F5B] tabular-nums text-base">
                       {formatCurrency(pricing.totalAmount, cur)}
                     </span>
                   </div>
                 </div>
 
-                {/* D. MANDATORY CUSTOMER DETAILS (NO OPTIONAL LABELS) */}
-                <div className="space-y-3">
+                {/* iOS Grouped Customer Details Inputs */}
+                <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5 space-y-3">
                   <div>
                     <label
                       htmlFor="guest-name"
                       className="block text-xs font-semibold text-slate-700 mb-1"
                     >
-                      Your Name <span className="text-red-600">*</span>
+                      Your Name <span className="text-red-500">*</span>
                     </label>
                     <input
                       id="guest-name"
@@ -1078,7 +1784,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                         }
                       }}
                       placeholder="Enter your full name"
-                      className={`w-full min-h-[44px] px-3.5 text-sm border rounded-xl ${
+                      className={`w-full min-h-[42px] px-3.5 text-xs sm:text-sm bg-white border rounded-xl focus:outline-none focus:ring-1 focus:ring-[#087F5B] ${
                         checkoutErrors.customerName ? 'border-red-400 bg-red-50/30' : 'border-slate-300'
                       }`}
                     />
@@ -1094,7 +1800,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                       htmlFor="guest-phone"
                       className="block text-xs font-semibold text-slate-700 mb-1"
                     >
-                      Mobile Number <span className="text-red-600">*</span>
+                      Mobile Number <span className="text-red-500">*</span>
                     </label>
                     <div className="flex gap-2">
                       <input
@@ -1116,8 +1822,8 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                             });
                           }
                         }}
-                        placeholder="10-digit mobile (e.g. 9876543210)"
-                        className={`flex-1 min-h-[44px] px-3.5 text-sm font-mono border rounded-xl ${
+                        placeholder="10-digit mobile"
+                        className={`flex-1 min-h-[42px] px-3.5 text-xs sm:text-sm bg-white border rounded-xl focus:outline-none focus:ring-1 focus:ring-[#087F5B] ${
                           checkoutErrors.customerPhone
                             ? 'border-red-400 bg-red-50/30'
                             : 'border-slate-300'
@@ -1127,9 +1833,9 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                         <button
                           type="button"
                           onClick={handleSendOtp}
-                          className="px-3 min-h-[44px] text-xs font-semibold text-[#087F5B] border border-[#087F5B] rounded-xl cursor-pointer whitespace-nowrap"
+                          className="px-3 min-h-[42px] text-xs font-semibold text-[#087F5B] bg-white border border-slate-300 rounded-xl hover:bg-slate-50 cursor-pointer whitespace-nowrap"
                         >
-                          {otpSent ? 'Resend OTP' : 'Send OTP'}
+                          {otpSent ? 'Resend' : 'Send OTP'}
                         </button>
                       )}
                     </div>
@@ -1141,9 +1847,9 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                   </div>
 
                   {restaurant.settings.customerSettings.otpVerificationEnabled && otpSent && (
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-2">
                       <label htmlFor="guest-otp" className="block text-xs font-semibold text-slate-700">
-                        Enter 4-digit OTP (demo: 1234)
+                        Enter OTP (demo: 1234)
                       </label>
                       <div className="flex gap-2">
                         <input
@@ -1153,12 +1859,12 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                           value={otpInput}
                           onChange={(e) => setOtpInput(e.target.value)}
                           placeholder="1234"
-                          className="flex-1 min-h-[40px] px-3 text-sm font-mono border border-slate-300 rounded-lg bg-white"
+                          className="flex-1 min-h-[38px] px-3 text-sm border border-slate-300 rounded-lg bg-white"
                         />
                         <button
                           type="button"
                           onClick={handleVerifyOtp}
-                          className="px-3.5 text-xs font-semibold text-white bg-[#172B4D] rounded-lg cursor-pointer"
+                          className="px-3 text-xs font-semibold text-white bg-slate-900 rounded-lg cursor-pointer"
                         >
                           {otpVerified ? 'Verified' : 'Verify'}
                         </button>
@@ -1170,17 +1876,17 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                   )}
                 </div>
 
-                {/* PAYMENT METHOD SELECTION */}
-                <fieldset className="space-y-2 pt-1">
-                  <legend className="text-xs font-semibold text-slate-700 mb-1.5">
+                {/* PAYMENT METHOD SELECTION - Clean iOS Style Group */}
+                <fieldset className="space-y-1.5 pt-1">
+                  <legend className="text-xs font-semibold text-slate-800 mb-1.5">
                     Payment Method
                   </legend>
-                  <div className="space-y-2">
+                  <div className="bg-slate-50 border border-slate-200/90 rounded-2xl overflow-hidden divide-y divide-slate-200/70">
                     <label
-                      className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
+                      className={`flex items-start gap-3 p-3.5 cursor-pointer transition-colors ${
                         selectedPaymentMethod === 'Online Payment'
-                          ? 'border-[#087F5B] bg-emerald-50/40'
-                          : 'border-slate-200 hover:border-slate-300'
+                          ? 'bg-white'
+                          : 'hover:bg-slate-100/50'
                       }`}
                     >
                       <input
@@ -1189,30 +1895,34 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                         value="Online Payment"
                         checked={selectedPaymentMethod === 'Online Payment'}
                         onChange={() => setSelectedPaymentMethod('Online Payment')}
-                        className="mt-0.5 text-[#087F5B]"
+                        className="mt-0.5 accent-[#087F5B] w-4 h-4 cursor-pointer"
                       />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-[#172B4D] inline-flex items-center gap-1.5">
-                            <CreditCard className="w-3.5 h-3.5 text-[#087F5B]" />
+                          <span className="text-xs font-semibold text-slate-900 inline-flex items-center gap-1.5">
                             Online Payment
                           </span>
-                          <span className="text-[10px] font-semibold text-[#087F5B]">
+                          <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
                             Default
                           </span>
                         </div>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          UPI, Debit/Credit Card, or NetBanking (Prototype Demo Flow)
-                        </p>
+                        {/* Real official payment app & rail logos */}
+                        <div className="mt-1.5 flex items-center gap-2 flex-wrap">
+                          <UpiLogo className="h-3.5 w-auto" />
+                          <GPayBadge className="h-4 w-auto" />
+                          <CardsBadge className="h-3.5 w-auto" />
+                          <span className="text-slate-300">|</span>
+                          <RazorpayBadge className="h-3.5 w-auto opacity-80" />
+                        </div>
                       </div>
                     </label>
 
                     {availablePaymentMethods.includes('Pay at Restaurant') && (
                       <label
-                        className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
+                        className={`flex items-start gap-3 p-3.5 cursor-pointer transition-colors ${
                           selectedPaymentMethod === 'Pay at Restaurant'
-                            ? 'border-[#087F5B] bg-emerald-50/40'
-                            : 'border-slate-200 hover:border-slate-300'
+                            ? 'bg-white'
+                            : 'hover:bg-slate-100/50'
                         }`}
                       >
                         <input
@@ -1221,11 +1931,11 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                           value="Pay at Restaurant"
                           checked={selectedPaymentMethod === 'Pay at Restaurant'}
                           onChange={() => setSelectedPaymentMethod('Pay at Restaurant')}
-                          className="mt-0.5 text-[#087F5B]"
+                          className="mt-0.5 accent-[#087F5B] w-4 h-4 cursor-pointer"
                         />
                         <div className="flex-1 min-w-0">
-                          <span className="text-xs font-bold text-[#172B4D] inline-flex items-center gap-1.5">
-                            <Store className="w-3.5 h-3.5 text-[#172B4D]" />
+                          <span className="text-xs font-semibold text-slate-900 inline-flex items-center gap-2">
+                            <Store className="w-4 h-4 text-slate-600" />
                             Pay at Restaurant
                           </span>
                           <p className="text-[11px] text-slate-500 mt-0.5">
@@ -1237,11 +1947,73 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                   </div>
                 </fieldset>
 
+                {hasUnavailableInCart && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 space-y-1"
+                  >
+                    <p className="font-bold">Unavailable items in your cart</p>
+                    <ul className="list-disc pl-4 space-y-0.5">
+                      {cartReconciliation.unavailableItems.map((u) => (
+                        <li key={u.cartItemId}>
+                          <strong>{u.name}:</strong> {u.reason}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-[11px] text-red-700 pt-0.5">
+                      Please remove unavailable items before checkout.
+                    </p>
+                  </div>
+                )}
+
+                {hasPriceChangesInCart && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2"
+                  >
+                    <p className="font-bold">Menu prices updated</p>
+                    <ul className="list-disc pl-4 space-y-0.5">
+                      {cartReconciliation.priceChanges.map((p) => (
+                        <li key={p.cartItemId}>
+                          <strong>{p.name}:</strong>{' '}
+                          {formatCurrency(p.previousBasePrice + p.previousDeltaTotal, cur)} →{' '}
+                          <strong>{formatCurrency(p.currentBasePrice + p.currentDeltaTotal, cur)}</strong>
+                        </li>
+                      ))}
+                    </ul>
+                    <label className="flex items-center gap-2 pt-1 cursor-pointer font-semibold">
+                      <input
+                        type="checkbox"
+                        checked={!needsPriceAcceptance}
+                        onChange={(e) =>
+                          setAcceptedPriceChangeSig(e.target.checked ? priceChangeSignature : null)
+                        }
+                        className="accent-[#087F5B] w-4 h-4 cursor-pointer"
+                      />
+                      <span>I accept the updated menu prices</span>
+                    </label>
+                  </div>
+                )}
+
                 <button
                   type="submit"
-                  className="w-full min-h-[48px] px-5 text-sm font-bold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-xl transition-colors cursor-pointer"
+                  disabled={
+                    isSubmittingOrder ||
+                    !pwa.isOnline ||
+                    hasUnavailableInCart ||
+                    needsPriceAcceptance
+                  }
+                  className="w-full min-h-[48px] px-5 text-sm font-bold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 disabled:cursor-not-allowed rounded-xl transition-colors cursor-pointer"
                 >
-                  {selectedPaymentMethod === 'Online Payment'
+                  {!pwa.isOnline
+                    ? 'Offline — Reconnect to Place Order'
+                    : hasUnavailableInCart
+                    ? 'Remove Unavailable Items to Checkout'
+                    : needsPriceAcceptance
+                    ? 'Accept Updated Prices to Continue'
+                    : isSubmittingOrder
+                    ? 'Submitting Order...'
+                    : selectedPaymentMethod === 'Online Payment'
                     ? `Proceed to Online Payment · ${formatCurrency(pricing.totalAmount, cur)}`
                     : `Place Order (Pay at Restaurant) · ${formatCurrency(pricing.totalAmount, cur)}`}
                 </button>
@@ -1254,69 +2026,125 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
         {activeTab === 'orders' && (
           <div className="space-y-4 max-w-2xl mx-auto">
             {confirmedOrder && (
-              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-start gap-3">
-                <CheckCircle2 className="w-5 h-5 text-[#087F5B] shrink-0 mt-0.5" />
-                <div className="min-w-0">
-                  <h2 className="font-display text-sm sm:text-base font-bold text-[#172B4D]">
-                    {confirmedOrder.paymentStatus === 'Paid'
-                      ? 'Payment Confirmed & Order Placed!'
-                      : 'Order Successfully Placed!'}
-                  </h2>
-                  <p className="text-xs text-slate-700 mt-1 font-mono">
-                    Order <strong>{confirmedOrder.id}</strong> · Table {confirmedOrder.tableNumber}{' '}
-                    · {confirmedOrder.orderPaymentMethod ?? 'Online Payment'} (
-                    {confirmedOrder.paymentStatus})
-                  </p>
-                  {confirmedOrder.onlinePaymentRef && (
-                    <p className="text-[11px] text-[#087F5B] font-mono mt-0.5">
-                      Demo Payment Ref: {confirmedOrder.onlinePaymentRef}
+              <>
+                <motion.div
+                  initial={{ opacity: 0, y: -10, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] }}
+                  className="bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200/80 rounded-2xl p-4 flex items-start gap-3 shadow-sm"
+                >
+                  <div className="w-8 h-8 rounded-full bg-[#087F5B] flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
+                    <CheckCircle2 className="w-4 h-4 text-white" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-sm sm:text-base font-bold text-[#172B4D]">
+                      {confirmedOrder.paymentStatus === 'Paid'
+                        ? 'Payment Confirmed & Order Placed!'
+                        : 'Order Successfully Placed!'}
+                    </h2>
+                    <p className="text-xs text-slate-600 mt-1 font-mono">
+                      Order <strong>{confirmedOrder.id}</strong> · Table {confirmedOrder.tableNumber}{' '}
+                      · {confirmedOrder.orderPaymentMethod ?? 'Online Payment'} (
+                      {confirmedOrder.paymentStatus})
                     </p>
-                  )}
-                </div>
-              </div>
+                    {confirmedOrder.onlinePaymentRef && (
+                      <p className="text-[11px] text-[#087F5B] font-mono mt-0.5">
+                        Demo Payment Ref: {confirmedOrder.onlinePaymentRef}
+                      </p>
+                    )}
+                  </div>
+                </motion.div>
+
+                <PostOrderInstallPrompt
+                  visible={!pwa.isInstalled && !pwa.hintDismissed}
+                  installStatus={pwa.installStatus}
+                  isIosSafari={pwa.isIosSafari}
+                  onInstallClick={() => void pwa.triggerInstall()}
+                  onDismiss={pwa.dismissOneTimeHint}
+                  showIosGuide={pwa.showIosGuide}
+                  onCloseIosGuide={() => pwa.setShowIosGuide(false)}
+                  showUnsupportedInfo={pwa.showUnsupportedInfo}
+                  onCloseUnsupportedInfo={() => pwa.setShowUnsupportedInfo(false)}
+                />
+              </>
             )}
 
-            <div className="flex items-center justify-between">
-              <div>
-                <h1 className="font-display text-lg font-bold text-[#172B4D]">My Table Orders</h1>
-                <p className="text-xs text-slate-500">
-                  Live kitchen status updates for your orders at Table {table.tableNumber}.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab('menu')}
-                className="text-xs font-semibold text-[#087F5B] cursor-pointer"
-              >
-                Order more food
-              </button>
-            </div>
-
             {mySessionOrders.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-3">
-                <ClipboardList className="w-9 h-9 text-slate-300 mx-auto" />
-                <p className="text-sm font-semibold text-[#172B4D]">No orders placed yet</p>
-                <p className="text-xs text-slate-500">
-                  Once you place an order from Table {table.tableNumber}, you can track every step
-                  from Kitchen Acceptance to Served right here.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('menu')}
-                  className="px-4 py-2.5 text-xs font-semibold text-white bg-[#087F5B] rounded-xl cursor-pointer"
-                >
-                  Open Digital Menu
-                </button>
-              </div>
+              <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5">
+                <div className="flex items-center justify-between pb-3.5 border-b border-slate-100">
+                  <div>
+                    <h1 className="font-display text-lg font-bold text-[#172B4D]">My Orders</h1>
+                    <p className="text-xs text-slate-500">
+                      {restaurant.name} · Table {table.tableNumber}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('menu')}
+                    className="text-xs font-semibold text-[#087F5B] hover:text-[#06674A] cursor-pointer whitespace-nowrap"
+                  >
+                    + Order more
+                  </button>
+                </div>
+
+                <div className="flex flex-col items-center justify-center py-12 px-4 text-center space-y-5">
+                  <div className="relative">
+                    <div className="w-20 h-20 rounded-[22px] bg-gradient-to-br from-slate-100 to-slate-200/80 flex items-center justify-center shadow-inner">
+                      <ClipboardList className="w-9 h-9 text-slate-400" />
+                    </div>
+                    <div className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-[#087F5B] flex items-center justify-center shadow-md">
+                      <Clock className="w-3 h-3 text-white" />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5 max-w-[230px]">
+                    <p className="font-display text-[17px] font-bold text-[#172B4D] leading-snug">
+                      No orders yet
+                    </p>
+                    <p className="text-[13px] text-slate-500 leading-relaxed">
+                      Browse the menu to place your first order and track it live from kitchen to table.
+                    </p>
+                  </div>
+                  <motion.button
+                    type="button"
+                    onClick={() => setActiveTab('menu')}
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.97 }}
+                    transition={{ duration: 0.14 }}
+                    className="inline-flex items-center gap-2 px-6 py-3 bg-[#087F5B] hover:bg-[#06674A] text-white text-[14px] font-semibold rounded-full shadow-md cursor-pointer transition-colors"
+                  >
+                    <UtensilsCrossed className="w-4 h-4" />
+                    Browse Menu
+                  </motion.button>
+                </div>
+              </section>
             ) : (
-              <div className="space-y-4">
-                {mySessionOrders.map((order) => {
-                  const activeIdx = getCustomerTrackingStepIndex(order.status);
-                  return (
-                    <article
-                      key={order.id}
-                      className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4"
-                    >
+              <>
+                <div className="flex items-end justify-between pt-1 pb-0.5">
+                  <div>
+                    <h1 className="font-display text-[22px] font-bold text-[#172B4D] leading-tight tracking-tight">
+                      My Orders
+                    </h1>
+                    <p className="text-[13px] text-slate-500 mt-0.5 leading-snug">
+                      Table {table.tableNumber} · Live kitchen updates
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('menu')}
+                    className="text-[13px] font-semibold text-[#087F5B] cursor-pointer active:opacity-60 transition-opacity whitespace-nowrap mb-0.5"
+                  >
+                    + Order more
+                  </button>
+                </div>
+
+                <div className="space-y-4">
+                  {mySessionOrders.map((order) => {
+                    const activeIdx = getCustomerTrackingStepIndex(order.status);
+                    return (
+                      <article
+                        key={order.id}
+                        className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4"
+                      >
                       <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-slate-100">
                         <div>
                           <p className="font-mono text-base font-bold text-[#172B4D]">{order.id}</p>
@@ -1405,23 +2233,35 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                     </article>
                   );
                 })}
-              </div>
+                </div>
+              </>
             )}
           </div>
         )}
+        </motion.div>
+        </AnimatePresence>
       </main>
 
       {/* C. STICKY BOTTOM CART SUMMARY BAR (SWIGGY-STYLE) */}
-      {showStickyCartBar && (
-        <div className="fixed bottom-[calc(56px+env(safe-area-inset-bottom,0px))] left-0 right-0 z-35 px-3 pb-2 pointer-events-none">
+      <AnimatePresence>
+        {showStickyCartBar && (
+          <motion.div
+            initial={{ y: 80, opacity: 0 }}
+            animate={{ y: 0, opacity: 1, transition: { duration: 0.28, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] } }}
+            exit={{ y: 80, opacity: 0, transition: { duration: 0.18, ease: [0.4, 0, 1, 1] as [number, number, number, number] } }}
+            className="fixed bottom-[calc(56px+env(safe-area-inset-bottom,0px))] left-0 right-0 z-35 px-3 pb-2 pointer-events-none"
+          >
           <div className="max-w-5xl mx-auto pointer-events-auto">
-            <button
+            <motion.button
               type="button"
               onClick={() => setActiveTab('cart')}
+              whileHover={{ scale: 1.012 }}
+              whileTap={{ scale: 0.98 }}
+              transition={{ duration: 0.12 }}
               aria-label={`View Cart, ${pricing.itemCount} ${
                 pricing.itemCount === 1 ? 'Item' : 'Items'
               }, ${formatCurrency(pricing.totalAmount, cur)}`}
-              className="w-full min-h-[48px] px-3.5 sm:px-4 py-2.5 bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.99] text-white rounded-xl shadow-lg flex items-center justify-between gap-2 cursor-pointer transition-all"
+              className="w-full min-h-[48px] px-3.5 sm:px-4 py-2.5 bg-[#087F5B] hover:bg-[#06674A] text-white rounded-xl shadow-lg flex items-center justify-between gap-2 cursor-pointer transition-colors"
             >
               <span className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-bold min-w-0">
                 <ShoppingBag className="w-4 h-4 shrink-0" />
@@ -1436,30 +2276,33 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
               <span className="text-xs sm:text-sm font-bold tracking-tight whitespace-nowrap shrink-0">
                 View Cart →
               </span>
-            </button>
+            </motion.button>
           </div>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Customer Mobile-First Bottom Navigation (NO Admin / Owner links) */}
       <nav
         aria-label="Customer Navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 h-[56px] pb-[env(safe-area-inset-bottom,0px)] bg-white/95 backdrop-blur-md border-t border-slate-200"
+        className="fixed bottom-0 left-0 right-0 z-40 min-h-[56px] h-[calc(56px+env(safe-area-inset-bottom,0px))] pb-[env(safe-area-inset-bottom,0px)] bg-white/95 backdrop-blur-xl border-t border-slate-200/90 select-none"
       >
-        <div className="max-w-5xl mx-auto h-full grid grid-cols-5">
+        <div className="max-w-5xl mx-auto h-[56px] grid grid-cols-5">
           {[
-            { id: 'menu' as CustomerTab, label: 'Menu', icon: UtensilsCrossed },
-            { id: 'categories' as CustomerTab, label: 'Categories', icon: Grid2x2 },
-            { id: 'search' as CustomerTab, label: 'Search', icon: Search },
+            { id: 'menu' as CustomerTab, label: 'Menu', icon: UtensilsCrossed, badge: 0 },
+            { id: 'categories' as CustomerTab, label: 'Categories', icon: Grid2x2, badge: 0 },
+            { id: 'search' as CustomerTab, label: 'Search', icon: Search, badge: 0 },
             {
               id: 'cart' as CustomerTab,
-              label: pricing.itemCount > 0 ? `Cart (${pricing.itemCount})` : 'Cart',
+              label: 'Cart',
               icon: ShoppingBag,
+              badge: pricing.itemCount,
             },
             {
               id: 'orders' as CustomerTab,
-              label: mySessionOrders.length > 0 ? `Orders (${mySessionOrders.length})` : 'Orders',
+              label: 'Orders',
               icon: ClipboardList,
+              badge: mySessionOrders.length,
             },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -1474,11 +2317,28 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                     window.setTimeout(() => searchInputRef.current?.focus(), 60);
                   }
                 }}
+                aria-label={tab.badge > 0 ? `${tab.label} (${tab.badge})` : tab.label}
                 className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] text-[10px] sm:text-[11px] font-semibold transition-colors cursor-pointer ${
                   active ? 'text-[#087F5B]' : 'text-slate-500 hover:text-[#172B4D]'
                 }`}
               >
-                <Icon className="w-[18px] h-[18px]" />
+                <span className="relative inline-flex items-center justify-center">
+                  <Icon className="w-[19px] h-[19px]" />
+                  <AnimatePresence>
+                    {tab.badge > 0 && (
+                      <motion.span
+                        key={tab.badge}
+                        initial={{ scale: 0.5, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        exit={{ scale: 0.5, opacity: 0 }}
+                        transition={{ type: 'spring', stiffness: 500, damping: 28 }}
+                        className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#087F5B] text-white text-[9px] font-bold leading-none flex items-center justify-center ring-2 ring-white tabular-nums shadow-2xs"
+                      >
+                        {tab.badge > 99 ? '99+' : tab.badge}
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+                </span>
                 <span className="truncate max-w-full px-0.5">{tab.label}</span>
               </button>
             );

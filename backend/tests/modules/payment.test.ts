@@ -443,4 +443,104 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
     expect(summaryRes.body.data.verifiedRevenueTotal).toBe('1700.00');
     expect(summaryRes.body.data.verifiedByMethod).toHaveLength(2);
   });
+
+  it('blocks verifyGatewayPayment from overwriting a REFUNDED payment back to SUCCEEDED (BUG-012)', async () => {
+    const rzpOrderId = 'order_RzpRefunded1';
+    const rzpPaymentId = 'pay_RzpRefunded1';
+
+    (prisma.guestSession.findUnique as any).mockResolvedValueOnce(activeGuestSession);
+    (prisma.customerOrder.findFirst as any).mockResolvedValueOnce({
+      id: orderId,
+      orderNumber: 'SQ-1006',
+      restaurantId: rstId,
+      branchId,
+      diningTableId: tableId,
+      guestSessionId: sessionId,
+      status: OrderStatus.CANCELLED,
+      estimatedPrepMinutes: 15,
+      payments: [
+        {
+          id: paymentId,
+          method: PaymentMethod.ONLINE,
+          status: PaymentStatus.REFUNDED,
+          amount: '672.00',
+          providerOrderRef: rzpOrderId,
+        },
+      ],
+    });
+
+    const res = await request(app)
+      .post('/api/v1/guest/payments/verify')
+      .set('x-guest-token', rawGuestToken)
+      .send({
+        orderId,
+        razorpayOrderId: rzpOrderId,
+        razorpayPaymentId: rzpPaymentId,
+        razorpaySignature: 'a'.repeat(64),
+      });
+
+    expect(res.status).toBe(409);
+    expect(prisma.payment.update).not.toHaveBeenCalled();
+  });
+
+  it('prevents refund webhook from marking an unpaid FAILED/INITIATED payment as REFUNDED (BUG-012)', async () => {
+    const payloadObj = {
+      event: 'refund.processed',
+      payload: {
+        payment: {
+          entity: {
+            id: 'pay_unpaid_1',
+            order_id: 'order_unpaid_1',
+            amount: 67200,
+            status: 'refunded',
+          },
+        },
+      },
+    };
+    const payloadStr = JSON.stringify(payloadObj);
+    const validSig = crypto
+      .createHmac('sha256', env.RAZORPAY_WEBHOOK_SECRET)
+      .update(payloadStr)
+      .digest('hex');
+
+    const txMock = {
+      paymentWebhookEvent: {
+        findUnique: vi.fn().mockResolvedValueOnce(null),
+        create: vi.fn().mockResolvedValueOnce({ id: 'wh-refund-1' }),
+        update: vi.fn().mockResolvedValueOnce({}),
+      },
+      payment: {
+        findFirst: vi.fn().mockResolvedValueOnce({
+          id: paymentId,
+          method: PaymentMethod.ONLINE,
+          status: PaymentStatus.INITIATED,
+          amount: '672.00',
+          providerOrderRef: 'order_unpaid_1',
+          order: {
+            id: orderId,
+            orderNumber: 'SQ-1006',
+            restaurantId: rstId,
+            branchId,
+            diningTableId: tableId,
+            guestSessionId: sessionId,
+            status: OrderStatus.PENDING,
+            estimatedPrepMinutes: 15,
+          },
+        }),
+        update: vi.fn(),
+      },
+    };
+    (prisma.$transaction as any).mockImplementationOnce(async (cb: any) => cb(txMock));
+
+    const res = await request(app)
+      .post('/api/v1/webhooks/razorpay')
+      .set('Content-Type', 'application/json')
+      .set('x-razorpay-signature', validSig)
+      .set('x-razorpay-event-id', 'evt_refund_unpaid')
+      .send(payloadStr);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.paymentStatus).toBeNull();
+    expect(txMock.payment.update).not.toHaveBeenCalled();
+  });
 });

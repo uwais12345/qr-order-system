@@ -2,6 +2,8 @@ import { ItemAvailability, Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { BadRequestError, NotFoundError } from '../../utils/errors.js';
 import { recordAuditLog } from '../../utils/audit.js';
+import { invalidateGuestMenuCache } from '../guest/guestSession.service.js';
+import { realtimeEmitter } from '../../realtime/realtimeEmitter.js';
 import {
   CreateCategoryInput,
   CreateMenuItemInput,
@@ -75,7 +77,7 @@ export class MenuService {
       }
     }
 
-    return prisma.$transaction(async (tx) => {
+    const category = await prisma.$transaction(async (tx) => {
       const category = await tx.menuCategory.create({
         data: {
           restaurantId,
@@ -95,8 +97,16 @@ export class MenuService {
         metadata: { name: category.name },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return category;
     });
+    realtimeEmitter.emitMenuUpdated(restaurantId, {
+      action: 'MENU_CATEGORY_CREATED',
+      entityType: 'MenuCategory',
+      entityId: category.id,
+      branchId: input.branchId ?? null,
+    });
+    return category;
   }
 
   async updateCategory(
@@ -112,7 +122,7 @@ export class MenuService {
       throw new NotFoundError('Menu category not found for this restaurant');
     }
 
-    return prisma.$transaction(async (tx) => {
+    const updated = await prisma.$transaction(async (tx) => {
       const updated = await tx.menuCategory.update({
         where: { id: categoryId },
         data: {
@@ -131,8 +141,15 @@ export class MenuService {
         metadata: input as Prisma.InputJsonValue,
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return updated;
     });
+    realtimeEmitter.emitMenuUpdated(restaurantId, {
+      action: 'MENU_CATEGORY_UPDATED',
+      entityType: 'MenuCategory',
+      entityId: categoryId,
+    });
+    return updated;
   }
 
   async reorderCategories(
@@ -165,6 +182,7 @@ export class MenuService {
         metadata: { count: items.length },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return tx.menuCategory.findMany({
         where: { restaurantId },
         orderBy: { sortOrder: 'asc' },
@@ -205,7 +223,7 @@ export class MenuService {
       }
     }
 
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       if (category._count.items > 0 && reassignToCategoryId) {
         await tx.menuItem.updateMany({
           where: { categoryId },
@@ -228,8 +246,15 @@ export class MenuService {
         },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return { deletedCategoryId: categoryId, reassignedCount: category._count.items };
     });
+    realtimeEmitter.emitMenuUpdated(restaurantId, {
+      action: 'MENU_CATEGORY_DELETED',
+      entityType: 'MenuCategory',
+      entityId: categoryId,
+    });
+    return result;
   }
 
   // ----------------------------------------------------
@@ -253,7 +278,7 @@ export class MenuService {
       }
     }
 
-    return prisma.$transaction(async (tx) => {
+    const item = await prisma.$transaction(async (tx) => {
       const item = await tx.menuItem.create({
         data: {
           categoryId: input.categoryId,
@@ -289,8 +314,15 @@ export class MenuService {
         metadata: { name: item.name, price: item.price.toString() },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return item;
     });
+    realtimeEmitter.emitMenuUpdated(restaurantId, {
+      action: 'MENU_ITEM_CREATED',
+      entityType: 'MenuItem',
+      entityId: item.id,
+    });
+    return item;
   }
 
   async updateMenuItem(
@@ -327,7 +359,7 @@ export class MenuService {
       }
     }
 
-    return prisma.$transaction(async (tx) => {
+    const updated = await prisma.$transaction(async (tx) => {
       if (input.modifierGroupIds !== undefined) {
         await tx.menuItemModifierGroup.deleteMany({ where: { menuItemId: itemId } });
         if (input.modifierGroupIds.length > 0) {
@@ -368,8 +400,15 @@ export class MenuService {
         metadata: { name: updated.name, availabilityStatus: updated.availabilityStatus },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return updated;
     });
+    realtimeEmitter.emitMenuUpdated(restaurantId, {
+      action: 'MENU_ITEM_UPDATED',
+      entityType: 'MenuItem',
+      entityId: itemId,
+    });
+    return updated;
   }
 
   async updateItemAvailability(
@@ -388,7 +427,7 @@ export class MenuService {
       throw new NotFoundError('Menu item not found for this restaurant');
     }
 
-    return prisma.$transaction(async (tx) => {
+    const updated = await prisma.$transaction(async (tx) => {
       const updated = await tx.menuItem.update({
         where: { id: itemId },
         data: { availabilityStatus },
@@ -406,8 +445,15 @@ export class MenuService {
         },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return updated;
     });
+    realtimeEmitter.emitMenuUpdated(restaurantId, {
+      action: 'MENU_ITEM_AVAILABILITY_CHANGED',
+      entityType: 'MenuItem',
+      entityId: itemId,
+    });
+    return updated;
   }
 
   async deleteMenuItem(restaurantId: string, itemId: string, actorUserId: string) {
@@ -421,7 +467,10 @@ export class MenuService {
       throw new NotFoundError('Menu item not found for this restaurant');
     }
 
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).cartItem?.deleteMany === 'function') {
+        await (tx as any).cartItem.deleteMany({ where: { menuItemId: itemId } });
+      }
       await tx.menuItem.delete({ where: { id: itemId } });
 
       await recordAuditLog(tx, {
@@ -433,8 +482,15 @@ export class MenuService {
         metadata: { name: existing.name },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return { deletedItemId: itemId };
     });
+    realtimeEmitter.emitMenuUpdated(restaurantId, {
+      action: 'MENU_ITEM_DELETED',
+      entityType: 'MenuItem',
+      entityId: itemId,
+    });
+    return result;
   }
 
   // ----------------------------------------------------
@@ -446,7 +502,7 @@ export class MenuService {
     input: CreateModifierGroupInput,
     actorUserId: string
   ) {
-    return prisma.$transaction(async (tx) => {
+    const group = await prisma.$transaction(async (tx) => {
       const group = await tx.modifierGroup.create({
         data: {
           restaurantId,
@@ -475,8 +531,15 @@ export class MenuService {
         metadata: { name: group.name, optionsCount: group.options.length },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return group;
     });
+    realtimeEmitter.emitMenuUpdated(restaurantId, {
+      action: 'MODIFIER_GROUP_CREATED',
+      entityType: 'ModifierGroup',
+      entityId: group.id,
+    });
+    return group;
   }
 
   async updateModifierGroup(
@@ -498,8 +561,13 @@ export class MenuService {
       throw new BadRequestError('maxSelect cannot be less than minSelect');
     }
 
-    return prisma.$transaction(async (tx) => {
+    const updated = await prisma.$transaction(async (tx) => {
       if (input.options) {
+        if (typeof (tx as any).cartItemModifier?.deleteMany === 'function') {
+          await (tx as any).cartItemModifier.deleteMany({
+            where: { modifierOption: { modifierGroupId: groupId } },
+          });
+        }
         await tx.modifierOption.deleteMany({ where: { modifierGroupId: groupId } });
         await tx.modifierOption.createMany({
           data: input.options.map((opt, idx) => ({
@@ -532,8 +600,15 @@ export class MenuService {
         metadata: { name: updated.name },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return updated;
     });
+    realtimeEmitter.emitMenuUpdated(restaurantId, {
+      action: 'MODIFIER_GROUP_UPDATED',
+      entityType: 'ModifierGroup',
+      entityId: groupId,
+    });
+    return updated;
   }
 
   // ----------------------------------------------------
@@ -573,6 +648,7 @@ export class MenuService {
         metadata: { name: rule.name, rate: rule.rate.toString() },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return rule;
     });
   }
@@ -590,7 +666,7 @@ export class MenuService {
       throw new NotFoundError('Tax rule not found for this restaurant');
     }
 
-    return prisma.$transaction(async (tx) => {
+    const updated = await prisma.$transaction(async (tx) => {
       const updated = await tx.taxRule.update({
         where: { id: taxRuleId },
         data: {
@@ -616,8 +692,15 @@ export class MenuService {
         metadata: { name: updated.name, isActive: updated.isActive },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return updated;
     });
+    realtimeEmitter.emitMenuUpdated(restaurantId, {
+      action: 'TAX_RULE_UPDATED',
+      entityType: 'TaxRule',
+      entityId: taxRuleId,
+    });
+    return updated;
   }
 }
 

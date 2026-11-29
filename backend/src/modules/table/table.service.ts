@@ -1,4 +1,4 @@
-import { Prisma, TableStatus } from '@prisma/client';
+import { GuestSessionStatus, Prisma, TableStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
 import { buildQrMenuPath, generateSecureToken, hashQrToken } from '../../utils/token.js';
@@ -192,6 +192,11 @@ export class TableService {
         data: { status: 'REVOKED', revokedAt: now },
       });
 
+      await tx.guestSession.updateMany({
+        where: { diningTableId: table.id, status: GuestSessionStatus.ACTIVE },
+        data: { status: GuestSessionStatus.CLOSED },
+      });
+
       const qrToken = await tx.qRToken.create({
         data: {
           diningTableId: table.id,
@@ -250,6 +255,11 @@ export class TableService {
       const result = await tx.qRToken.updateMany({
         where: { diningTableId: table.id, status: 'ACTIVE' },
         data: { status: 'REVOKED', revokedAt: now },
+      });
+
+      await tx.guestSession.updateMany({
+        where: { diningTableId: table.id, status: GuestSessionStatus.ACTIVE },
+        data: { status: GuestSessionStatus.CLOSED },
       });
 
       await recordAuditLog(tx, {

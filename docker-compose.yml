@@ -22,6 +22,9 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: serveqr-backend
+    # Single-node deployment guard: do NOT scale > 1 until Redis is added for Socket.IO/token revocation
+    deploy:
+      replicas: 1
     restart: unless-stopped
     depends_on:
       postgres:

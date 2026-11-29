@@ -249,4 +249,37 @@ describe('Kitchen (KDS) & Staff Orders API', () => {
       expect.objectContaining({ id: orderId, estimatedPrepMinutes: 25 })
     );
   });
+
+  it('rejects concurrent conflicting status update with 409 Conflict (Scenario 18)', async () => {
+    mockKitchenUser();
+    (prisma.restaurant.findFirst as any).mockResolvedValue(restaurantA);
+    (prisma.customerOrder.findFirst as any).mockResolvedValue({
+      id: orderId,
+      orderNumber: 'SQ-1006',
+      restaurantId: rstAId,
+      branchId,
+      diningTableId: tableId,
+      guestSessionId,
+      status: OrderStatus.PENDING,
+    });
+
+    const txMock = {
+      customerOrder: {
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        findUniqueOrThrow: vi.fn(),
+      },
+      orderStatusHistory: { create: vi.fn() },
+      auditLog: { create: vi.fn() },
+    };
+    (prisma.$transaction as any).mockImplementationOnce(async (cb: any) => cb(txMock));
+
+    const res = await request(app)
+      .patch(`/api/v1/restaurants/${rstAId}/orders/${orderId}/status`)
+      .set('Authorization', `Bearer ${kitchenToken}`)
+      .send({ toStatus: OrderStatus.ACCEPTED });
+
+    expect(res.status).toBe(409);
+    expect(txMock.orderStatusHistory.create).not.toHaveBeenCalled();
+    expect(realtimeEmitter.emitOrderStatusUpdated).not.toHaveBeenCalled();
+  });
 });

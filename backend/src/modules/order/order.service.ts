@@ -1,6 +1,6 @@
 import { OrderStatus, Prisma, RestaurantRole } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
-import { BadRequestError, NotFoundError } from '../../utils/errors.js';
+import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors.js';
 import { recordAuditLog } from '../../utils/audit.js';
 import { serializeOrder } from '../../utils/orderHelpers.js';
 import { validateOrderTransition } from '../../utils/orderStateMachine.js';
@@ -103,26 +103,32 @@ export class OrderService {
 
     const now = new Date();
     const updatedOrder = await prisma.$transaction(async (tx) => {
-      const updated = await tx.customerOrder.update({
-        where: { id: orderId },
-        data: {
-          status: input.toStatus,
-          ...(input.estimatedPrepMinutes !== undefined
-            ? {
-                estimatedPrepMinutes: input.estimatedPrepMinutes,
-                estimateUpdatedAt: now,
-              }
-            : {}),
-        },
-        include: {
-          branch: { select: { id: true, name: true } },
-          diningTable: { select: { id: true, tableCode: true, displayName: true } },
-          items: { include: { modifiers: true } },
-          taxLines: true,
-          payments: true,
-          statusHistory: { orderBy: { createdAt: 'asc' } },
-        },
-      });
+      const updateData = {
+        status: input.toStatus,
+        ...(input.estimatedPrepMinutes !== undefined
+          ? {
+              estimatedPrepMinutes: input.estimatedPrepMinutes,
+              estimateUpdatedAt: now,
+            }
+          : {}),
+      };
+
+      if (typeof tx.customerOrder.updateMany === 'function') {
+        const claim = await tx.customerOrder.updateMany({
+          where: { id: orderId, restaurantId, status: existing.status },
+          data: updateData,
+        });
+        if (claim.count === 0) {
+          throw new ConflictError(
+            'Order status was updated concurrently by another staff member. Please refresh.'
+          );
+        }
+      } else {
+        await tx.customerOrder.update({
+          where: { id: orderId },
+          data: updateData,
+        });
+      }
 
       await tx.orderStatusHistory.create({
         data: {
@@ -151,7 +157,7 @@ export class OrderService {
       }
 
       return tx.customerOrder.findUniqueOrThrow({
-        where: { id: updated.id },
+        where: { id: orderId },
         include: {
           branch: { select: { id: true, name: true } },
           diningTable: { select: { id: true, tableCode: true, displayName: true } },
