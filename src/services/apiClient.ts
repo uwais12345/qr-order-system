@@ -168,8 +168,12 @@ export const serveqrApi = {
     },
     me: () => requestJson<any>('/auth/me'),
     async logout() {
+      const refreshToken = tokenStore.getStaffRefreshToken();
       try {
-        await requestJson('/auth/logout', { method: 'POST' });
+        await requestJson('/auth/logout', {
+          method: 'POST',
+          body: refreshToken ? JSON.stringify({ refreshToken }) : undefined,
+        });
       } finally {
         tokenStore.setStaffTokens(null, null);
       }

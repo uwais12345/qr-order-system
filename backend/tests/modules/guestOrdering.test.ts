@@ -460,4 +460,66 @@ describe('Guest QR Ordering, Cart & Atomic Checkout API', () => {
 
     expect(otherOrderRes.status).toBe(404);
   });
+
+  it('rejects guest session requests when the underlying QR token has been revoked (SEC-001)', async () => {
+    (prisma.guestSession.findUnique as any).mockResolvedValueOnce({
+      ...activeGuestSessionRecord,
+      qrToken: {
+        status: 'REVOKED',
+        revokedAt: new Date(),
+        expiresAt: null,
+      },
+    });
+
+    const res = await request(app)
+      .get('/api/v1/guest/menu')
+      .set('x-guest-token', rawGuestToken);
+
+    expect(res.status).toBe(401);
+    expect(res.body.success).toBe(false);
+  });
+
+  it('recovers idempotent replay when a concurrent winner checks out the cart mid-flight (BUG-008)', async () => {
+    (prisma.guestSession.findUnique as any).mockResolvedValueOnce(activeGuestSessionRecord);
+    (prisma.payment.findUnique as any)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: 'pay-idem-race',
+        order: {
+          id: orderId,
+          guestSessionId: sessionId,
+          orderNumber: 'SQ-1006',
+          status: OrderStatus.PENDING,
+          customerName: 'Aarav Mehta',
+          customerPhone: '9845022190',
+          subtotal: '640.00',
+          taxTotal: '32.00',
+          discountTotal: '0.00',
+          grandTotal: '672.00',
+          estimatedPrepMinutes: 15,
+          items: [],
+          taxLines: [],
+          payments: [],
+          statusHistory: [],
+        },
+      });
+
+    (prisma.$transaction as any).mockRejectedValueOnce(
+      new Error('Cannot place order with an empty cart')
+    );
+
+    const res = await request(app)
+      .post('/api/v1/guest/orders')
+      .set('x-guest-token', rawGuestToken)
+      .send({
+        customerName: 'Aarav Mehta',
+        customerPhone: '9845022190',
+        paymentMethod: PaymentMethod.ONLINE,
+        idempotencyKey: 'idem-race-001',
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.idempotentReplay).toBe(true);
+    expect(res.body.data.order.id).toBe(orderId);
+  });
 });

@@ -24,6 +24,30 @@ export function errorHandler(
     return;
   }
 
+  // 1b. Body-parser errors (malformed JSON / payload too large)
+  const httpErr = err as Error & { status?: number; statusCode?: number; type?: string };
+  if (httpErr.type === 'entity.parse.failed' || (err instanceof SyntaxError && httpErr.status === 400)) {
+    res.status(400).json({
+      success: false,
+      error: {
+        message: 'Invalid JSON payload',
+        statusCode: 400,
+      },
+    });
+    return;
+  }
+
+  if (httpErr.type === 'entity.too.large' || httpErr.status === 413) {
+    res.status(413).json({
+      success: false,
+      error: {
+        message: 'Request payload too large',
+        statusCode: 413,
+      },
+    });
+    return;
+  }
+
   // 2. Zod Validation Error
   if (err instanceof ZodError) {
     res.status(400).json({

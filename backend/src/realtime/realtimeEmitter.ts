@@ -38,7 +38,13 @@ let ioInstance: SocketIOServer | null = null;
 export function initRealtime(httpServer: http.Server): SocketIOServer {
   const io = new SocketIOServer(httpServer, {
     cors: {
-      origin: env.CLIENT_ORIGIN,
+      origin(requestOrigin, callback) {
+        if (!requestOrigin || env.ALLOWED_ORIGINS.includes(requestOrigin)) {
+          callback(null, true);
+          return;
+        }
+        callback(new Error('Origin not allowed by CORS'));
+      },
       credentials: true,
     },
   });

@@ -223,19 +223,19 @@ export class SuperAdminService {
         },
       });
 
-      // Seed default 5% GST rules (2.5% CGST + 2.5% SGST)
+      // Seed default restaurant-wide 5% GST rules (2.5% CGST + 2.5% SGST) across all branches
       await tx.taxRule.createMany({
         data: [
           {
             restaurantId: restaurant.id,
-            branchId: branch.id,
+            branchId: null,
             name: 'CGST',
             rate: 2.5,
             calculationType: TaxCalculationType.PERCENTAGE,
           },
           {
             restaurantId: restaurant.id,
-            branchId: branch.id,
+            branchId: null,
             name: 'SGST',
             rate: 2.5,
             calculationType: TaxCalculationType.PERCENTAGE,

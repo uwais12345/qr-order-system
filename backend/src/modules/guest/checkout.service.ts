@@ -97,8 +97,10 @@ export class CheckoutService {
     }
 
     // 3. Atomic transaction for checkout, snapshots, payment initiation, and new cart creation
-    const createdOrder = await withCheckoutRetry(() =>
-      prisma.$transaction(
+    let createdOrder;
+    try {
+      createdOrder = await withCheckoutRetry(() =>
+        prisma.$transaction(
         async (tx) => {
           const now = new Date();
 
@@ -381,6 +383,36 @@ export class CheckoutService {
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
       )
     );
+    } catch (error) {
+      if (input.idempotencyKey) {
+        const existingPayment = await prisma.payment.findUnique({
+          where: { idempotencyKey },
+          include: {
+            order: {
+              include: {
+                restaurant: true,
+                branch: true,
+                diningTable: true,
+                items: { include: { modifiers: true } },
+                taxLines: true,
+                payments: true,
+                statusHistory: { orderBy: { createdAt: 'asc' } },
+              },
+            },
+          },
+        });
+        if (existingPayment) {
+          if (existingPayment.order.guestSessionId !== guestSession.id) {
+            throw new ConflictError('Idempotency key has already been used by another session');
+          }
+          return {
+            idempotentReplay: true,
+            order: serializeOrder(existingPayment.order),
+          };
+        }
+      }
+      throw error;
+    }
 
     // Emit real-time order:created notification after transaction commits (FR-RT-01)
     realtimeEmitter.emitOrderCreated({

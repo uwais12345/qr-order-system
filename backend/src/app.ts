@@ -23,12 +23,50 @@ import {
 
 export function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
 
-  // 1. Security & CORS
-  app.use(helmet());
+  // 1. Security, HTTPS Enforcement & Strict CORS Allowlist
+  app.use(
+    helmet({
+      hsts:
+        env.NODE_ENV === 'production'
+          ? { maxAge: 31536000, includeSubDomains: true }
+          : false,
+    })
+  );
+
+  if (env.IS_HTTPS_ENFORCED) {
+    const healthPaths = new Set(['/health', `${env.API_PREFIX}/health`, `${env.API_PREFIX}/ready`]);
+    app.use((req, res, next) => {
+      if (healthPaths.has(req.path)) {
+        next();
+        return;
+      }
+      const forwardedProto = req.headers['x-forwarded-proto'];
+      const proto = Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto;
+      if (req.secure || proto === 'https') {
+        next();
+        return;
+      }
+      res.status(403).json({
+        success: false,
+        error: {
+          message: 'HTTPS is required in production',
+          statusCode: 403,
+        },
+      });
+    });
+  }
+
   app.use(
     cors({
-      origin: env.CLIENT_ORIGIN,
+      origin(requestOrigin, callback) {
+        if (!requestOrigin || env.ALLOWED_ORIGINS.includes(requestOrigin)) {
+          callback(null, true);
+          return;
+        }
+        callback(null, false);
+      },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization', 'x-guest-token'],

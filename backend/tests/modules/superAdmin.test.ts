@@ -171,7 +171,12 @@ describe('Super Admin Module API', () => {
         data: expect.objectContaining({ role: RestaurantRole.OWNER }),
       })
     );
-    expect(txMock.taxRule.createMany).toHaveBeenCalled();
+    expect(txMock.taxRule.createMany).toHaveBeenCalledWith({
+      data: expect.arrayContaining([
+        expect.objectContaining({ name: 'CGST', branchId: null }),
+        expect.objectContaining({ name: 'SGST', branchId: null }),
+      ]),
+    });
     expect(txMock.auditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ action: 'RESTAURANT_CREATED' }),

@@ -37,7 +37,9 @@ export async function meHandler(req: Request, res: Response, next: NextFunction)
   }
 }
 
-export async function logoutHandler(_req: Request, res: Response): Promise<void> {
+export async function logoutHandler(req: Request, res: Response): Promise<void> {
+  const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : undefined;
+  authService.revokeRefreshToken(refreshToken);
   res.status(200).json({
     success: true,
     message: 'Logged out successfully',

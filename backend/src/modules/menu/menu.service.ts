@@ -2,6 +2,7 @@ import { ItemAvailability, Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { BadRequestError, NotFoundError } from '../../utils/errors.js';
 import { recordAuditLog } from '../../utils/audit.js';
+import { invalidateGuestMenuCache } from '../guest/guestSession.service.js';
 import {
   CreateCategoryInput,
   CreateMenuItemInput,
@@ -95,6 +96,7 @@ export class MenuService {
         metadata: { name: category.name },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return category;
     });
   }
@@ -131,6 +133,7 @@ export class MenuService {
         metadata: input as Prisma.InputJsonValue,
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return updated;
     });
   }
@@ -165,6 +168,7 @@ export class MenuService {
         metadata: { count: items.length },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return tx.menuCategory.findMany({
         where: { restaurantId },
         orderBy: { sortOrder: 'asc' },
@@ -228,6 +232,7 @@ export class MenuService {
         },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return { deletedCategoryId: categoryId, reassignedCount: category._count.items };
     });
   }
@@ -289,6 +294,7 @@ export class MenuService {
         metadata: { name: item.name, price: item.price.toString() },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return item;
     });
   }
@@ -368,6 +374,7 @@ export class MenuService {
         metadata: { name: updated.name, availabilityStatus: updated.availabilityStatus },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return updated;
     });
   }
@@ -406,6 +413,7 @@ export class MenuService {
         },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return updated;
     });
   }
@@ -433,6 +441,7 @@ export class MenuService {
         metadata: { name: existing.name },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return { deletedItemId: itemId };
     });
   }
@@ -475,6 +484,7 @@ export class MenuService {
         metadata: { name: group.name, optionsCount: group.options.length },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return group;
     });
   }
@@ -532,6 +542,7 @@ export class MenuService {
         metadata: { name: updated.name },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return updated;
     });
   }
@@ -573,6 +584,7 @@ export class MenuService {
         metadata: { name: rule.name, rate: rule.rate.toString() },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return rule;
     });
   }
@@ -616,6 +628,7 @@ export class MenuService {
         metadata: { name: updated.name, isActive: updated.isActive },
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return updated;
     });
   }

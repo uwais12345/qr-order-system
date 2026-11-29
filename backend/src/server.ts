@@ -1,9 +1,11 @@
 import http from 'http';
-import { env } from './config/env.js';
+import { assertSingleNodeRuntime, env } from './config/env.js';
 import { prisma } from './config/prisma.js';
 import { createApp } from './app.js';
 import { logger } from './utils/logger.js';
 import { initRealtime } from './realtime/realtimeEmitter.js';
+
+assertSingleNodeRuntime(process.env);
 
 const app = createApp();
 const server = http.createServer(app);

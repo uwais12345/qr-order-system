@@ -114,4 +114,30 @@ describe('Socket.IO Authentication & Room Authorization (FR-RT-02)', () => {
     expect(branchAck.ok).toBe(false);
     expect(socket.join).not.toHaveBeenCalledWith(RealtimeRooms.branchKitchen('br-1'));
   });
+
+  it('rejects guest socket handshakes if the linked QR token is revoked (SEC-001)', async () => {
+    const rawGuestToken = 'guest-tok-revoked';
+    (prisma.guestSession.findUnique as any).mockResolvedValueOnce({
+      id: 'gs-revoked',
+      accessTokenHash: hashGuestToken(rawGuestToken),
+      status: GuestSessionStatus.ACTIVE,
+      expiresAt: new Date(Date.now() + 60_000),
+      qrToken: {
+        status: 'REVOKED',
+        revokedAt: new Date(),
+        expiresAt: null,
+      },
+      diningTable: {
+        branch: { id: 'br-1', restaurantId: 'rst-abc' },
+      },
+    });
+
+    const socket = createMockSocket({ guestToken: rawGuestToken });
+    const next = vi.fn();
+
+    await authenticateSocketConnection(socket as any, next);
+
+    expect(next).toHaveBeenCalledWith(expect.any(Error));
+    expect(socket.join).not.toHaveBeenCalled();
+  });
 });

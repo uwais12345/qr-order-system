@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import jwt, { SignOptions } from 'jsonwebtoken';
 import { PlatformRole } from '@prisma/client';
 import { env } from '../config/env.js';
@@ -21,6 +22,7 @@ export function generateRefreshToken(payload: UserTokenPayload): string {
   const options: SignOptions = {
     expiresIn: env.JWT_REFRESH_EXPIRES_IN as unknown as SignOptions['expiresIn'],
     issuer: 'serveqr-auth',
+    jwtid: crypto.randomUUID(),
   };
   return jwt.sign(payload, env.JWT_REFRESH_SECRET, options);
 }

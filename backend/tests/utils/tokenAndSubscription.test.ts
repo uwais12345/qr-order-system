@@ -10,6 +10,7 @@ import {
   canRestaurantReceiveOrders,
   isSubscriptionCurrentlyActive,
 } from '../../src/utils/subscription.js';
+import { safeMediaUrlSchema } from '../../src/utils/validation.js';
 
 describe('Token & QR Helpers', () => {
   it('generates high-entropy URL-safe tokens and deterministic hashes', () => {
@@ -64,5 +65,27 @@ describe('Subscription Validity Helpers', () => {
         endsAt: futureDate,
       })
     ).toBe(true);
+  });
+});
+
+describe('Media URL XSS Validation (SEC-004)', () => {
+  const schema = safeMediaUrlSchema('image URL');
+
+  it('blocks SVG data URIs containing script or inline event handlers', () => {
+    const evilSvg = `data:image/svg+xml;base64,${Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(1)</script></svg>'
+    ).toString('base64')}`;
+
+    expect(schema.safeParse(evilSvg).success).toBe(false);
+    expect(schema.safeParse('javascript:alert(1)').success).toBe(false);
+  });
+
+  it('allows clean SVG, PNG data URIs, and HTTPS URLs', () => {
+    const cleanSvg = `data:image/svg+xml;base64,${Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>'
+    ).toString('base64')}`;
+
+    expect(schema.safeParse(cleanSvg).success).toBe(true);
+    expect(schema.safeParse('https://example.com/dish.jpg').success).toBe(true);
   });
 });

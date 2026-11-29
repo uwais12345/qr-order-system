@@ -3,31 +3,257 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-const envSchema = z.object({
-  PORT: z.string().default('5000').transform((v) => parseInt(v, 10)),
-  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-  API_PREFIX: z.string().default('/api/v1'),
-  CLIENT_ORIGIN: z.string().default('http://localhost:3000'),
+const PLACEHOLDER_MARKERS = [
+  'your-super-secret',
+  'replace_me',
+  'placeholder',
+  'changeme',
+  'default_pepper_secret',
+  'default_guest_secret',
+  'serveqr_prod_access_secret',
+  'serveqr_prod_refresh_secret',
+  'serveqr_prod_qr_pepper',
+  'serveqr_prod_guest_secret',
+];
 
-  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+const WEAK_DB_PASSWORDS = new Set([
+  '',
+  'postgres',
+  'password',
+  'admin',
+  'root',
+  '123456',
+  '12345678',
+  'changeme',
+  'placeholder',
+  'replace_me',
+]);
 
-  JWT_ACCESS_SECRET: z.string().min(16, 'JWT_ACCESS_SECRET must be at least 16 characters'),
-  JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
-  JWT_REFRESH_SECRET: z.string().min(16, 'JWT_REFRESH_SECRET must be at least 16 characters'),
-  JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
+export function hasSufficientEntropy(value: string, minUniqueChars = 10): boolean {
+  return new Set(value).size >= minUniqueChars;
+}
 
-  QR_TOKEN_PEPPER: z.string().default('serveqr_default_pepper_secret'),
-  GUEST_TOKEN_SECRET: z.string().default('serveqr_default_guest_secret'),
+export function containsPlaceholderMarker(value: string): boolean {
+  const lower = value.toLowerCase();
+  return PLACEHOLDER_MARKERS.some((marker) => lower.includes(marker));
+}
 
-  RAZORPAY_KEY_ID: z.string().optional().default('rzp_test_placeholder'),
-  RAZORPAY_KEY_SECRET: z.string().optional().default('placeholder_secret'),
-  RAZORPAY_WEBHOOK_SECRET: z.string().optional().default('placeholder_webhook_secret'),
-});
+export function parseAllowedOrigins(rawOrigin: string): string[] {
+  return rawOrigin
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+}
 
-const parsedEnv = envSchema.safeParse(process.env);
+const envSchema = z
+  .object({
+    PORT: z
+      .string()
+      .default('5000')
+      .transform((v) => parseInt(v, 10)),
+    NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+    API_PREFIX: z.string().default('/api/v1'),
+    CLIENT_ORIGIN: z.string().default('http://localhost:3000'),
+    ENFORCE_HTTPS: z.enum(['true', 'false']).optional(),
+    ALLOW_INSECURE_LOCAL_DB: z.enum(['true', 'false']).optional(),
+
+    DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+
+    JWT_ACCESS_SECRET: z.string().min(16, 'JWT_ACCESS_SECRET must be at least 16 characters'),
+    JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
+    JWT_REFRESH_SECRET: z.string().min(16, 'JWT_REFRESH_SECRET must be at least 16 characters'),
+    JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
+
+    QR_TOKEN_PEPPER: z.string().default('serveqr_default_pepper_secret'),
+    GUEST_TOKEN_SECRET: z.string().default('serveqr_default_guest_secret'),
+
+    RAZORPAY_KEY_ID: z.string().optional().default('rzp_test_placeholder'),
+    RAZORPAY_KEY_SECRET: z.string().optional().default('placeholder_secret'),
+    RAZORPAY_WEBHOOK_SECRET: z.string().optional().default('placeholder_webhook_secret'),
+  })
+  .transform((data) => ({
+    ...data,
+    ALLOWED_ORIGINS: parseAllowedOrigins(data.CLIENT_ORIGIN),
+    IS_HTTPS_ENFORCED:
+      data.ENFORCE_HTTPS !== undefined
+        ? data.ENFORCE_HTTPS === 'true'
+        : data.NODE_ENV === 'production',
+  }))
+  .superRefine((data, ctx) => {
+    // CORS origin hygiene applies across all environments
+    if (data.ALLOWED_ORIGINS.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['CLIENT_ORIGIN'],
+        message: 'CLIENT_ORIGIN must contain at least one explicit origin',
+      });
+    }
+    for (const origin of data.ALLOWED_ORIGINS) {
+      if (origin === '*' || origin.includes('*')) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['CLIENT_ORIGIN'],
+          message: 'CLIENT_ORIGIN cannot use wildcard (*) when credentials are enabled',
+        });
+        continue;
+      }
+      try {
+        const parsed = new URL(origin);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['CLIENT_ORIGIN'],
+            message: `CLIENT_ORIGIN entry must use http or https protocol`,
+          });
+        }
+        if (
+          data.NODE_ENV === 'production' &&
+          parsed.protocol !== 'https:' &&
+          parsed.hostname !== 'localhost' &&
+          parsed.hostname !== '127.0.0.1'
+        ) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['CLIENT_ORIGIN'],
+            message: 'Production CLIENT_ORIGIN entries must use https://',
+          });
+        }
+      } catch {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['CLIENT_ORIGIN'],
+          message: 'CLIENT_ORIGIN contains an invalid URL origin',
+        });
+      }
+    }
+
+    if (data.NODE_ENV !== 'production') return;
+
+    // 1. High-entropy secret checks (never echo raw secret values in issues)
+    const secretChecks: {
+      key: keyof typeof data;
+      minLength: number;
+      minUnique: number;
+    }[] = [
+      { key: 'JWT_ACCESS_SECRET', minLength: 32, minUnique: 10 },
+      { key: 'JWT_REFRESH_SECRET', minLength: 32, minUnique: 10 },
+      { key: 'QR_TOKEN_PEPPER', minLength: 24, minUnique: 8 },
+      { key: 'GUEST_TOKEN_SECRET', minLength: 24, minUnique: 8 },
+      { key: 'RAZORPAY_KEY_SECRET', minLength: 16, minUnique: 8 },
+      { key: 'RAZORPAY_WEBHOOK_SECRET', minLength: 16, minUnique: 8 },
+    ];
+
+    for (const { key, minLength, minUnique } of secretChecks) {
+      const val = String(data[key] ?? '');
+      if (
+        !val ||
+        val.length < minLength ||
+        containsPlaceholderMarker(val) ||
+        !hasSufficientEntropy(val, minUnique)
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [key],
+          message: `${String(key)} must be a non-placeholder high-entropy secret (>= ${minLength} chars, >= ${minUnique} unique chars) in production`,
+        });
+      }
+    }
+
+    if (data.JWT_ACCESS_SECRET === data.JWT_REFRESH_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['JWT_REFRESH_SECRET'],
+        message: 'JWT_REFRESH_SECRET must differ from JWT_ACCESS_SECRET in production',
+      });
+    }
+
+    if (data.QR_TOKEN_PEPPER === data.GUEST_TOKEN_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['GUEST_TOKEN_SECRET'],
+        message: 'GUEST_TOKEN_SECRET must differ from QR_TOKEN_PEPPER in production',
+      });
+    }
+
+    // 2. Razorpay Key ID validation in production
+    const rzpKeyId = String(data.RAZORPAY_KEY_ID ?? '');
+    if (
+      !rzpKeyId ||
+      rzpKeyId.length < 14 ||
+      containsPlaceholderMarker(rzpKeyId) ||
+      (!rzpKeyId.startsWith('rzp_live_') && !rzpKeyId.startsWith('rzp_test_'))
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['RAZORPAY_KEY_ID'],
+        message:
+          'RAZORPAY_KEY_ID must be a valid non-placeholder Razorpay key (rzp_live_* or staging rzp_test_*) in production',
+      });
+    }
+
+    // 3. Database credential & transport security in production
+    try {
+      const dbUrl = new URL(data.DATABASE_URL);
+      const decodedPass = decodeURIComponent(dbUrl.password || '');
+      if (!dbUrl.username || WEAK_DB_PASSWORDS.has(decodedPass.toLowerCase()) || decodedPass.length < 12) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['DATABASE_URL'],
+          message:
+            'DATABASE_URL must use non-default strong credentials (>= 12 chars) in production',
+        });
+      }
+      const isLocalHost =
+        dbUrl.hostname === 'localhost' ||
+        dbUrl.hostname === '127.0.0.1' ||
+        dbUrl.hostname === 'postgres';
+      const sslMode = dbUrl.searchParams.get('sslmode')?.toLowerCase();
+      const hasStrongSsl = sslMode === 'require' || sslMode === 'verify-ca' || sslMode === 'verify-full';
+      if (!hasStrongSsl && !(isLocalHost && data.ALLOW_INSECURE_LOCAL_DB === 'true')) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['DATABASE_URL'],
+          message:
+            'DATABASE_URL must enable sslmode=require (or verify-ca/verify-full) in production',
+        });
+      }
+    } catch {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['DATABASE_URL'],
+        message: 'DATABASE_URL must be a valid PostgreSQL connection URI',
+      });
+    }
+  });
+
+export function parseAndValidateEnv(rawEnv: NodeJS.ProcessEnv = process.env) {
+  return envSchema.safeParse(rawEnv);
+}
+
+export function assertSingleNodeRuntime(rawEnv: NodeJS.ProcessEnv = process.env): void {
+  const webConcurrency = Number(rawEnv.WEB_CONCURRENCY || '1');
+  const nodeAppInstance = rawEnv.NODE_APP_INSTANCE;
+  const replicas = Number(rawEnv.REPLICAS || rawEnv.INSTANCE_COUNT || '1');
+
+  const isClusterWorker =
+    (Number.isFinite(webConcurrency) && webConcurrency > 1) ||
+    (nodeAppInstance !== undefined && nodeAppInstance !== '' && nodeAppInstance !== '0') ||
+    (Number.isFinite(replicas) && replicas > 1);
+
+  if (isClusterWorker) {
+    throw new Error(
+      'ServeQR single-node guard blocked multi-instance startup: Socket.IO rooms, refresh-token revocation, menu cache, and rate limiters currently use in-process memory. Run exactly 1 instance until Redis is configured.'
+    );
+  }
+}
+
+const parsedEnv = parseAndValidateEnv(process.env);
 
 if (!parsedEnv.success) {
-  console.error('❌ Invalid environment configuration:', parsedEnv.error.format());
+  const issueSummary = parsedEnv.error.issues
+    .map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`)
+    .join('; ');
+  console.error(`❌ Invalid environment configuration: ${issueSummary}`);
   process.exit(1);
 }
 

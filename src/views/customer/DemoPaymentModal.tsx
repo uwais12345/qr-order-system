@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -33,6 +33,16 @@ export const DemoPaymentModal: React.FC<DemoPaymentModalProps> = ({
   const [selectedRail, setSelectedRail] = useState<'UPI' | 'Card' | 'NetBanking'>('UPI');
   const [status, setStatus] = useState<'ready' | 'processing' | 'failed'>('ready');
   const [failureReason, setFailureReason] = useState('');
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && status !== 'processing') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, status]);
 
   const handleSimulateSuccess = () => {
     setStatus('processing');

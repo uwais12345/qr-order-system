@@ -81,6 +81,8 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
   const [liveBackendMenu, setLiveBackendMenu] = useState<{
     categories: string[];
     menuItems: MenuItem[];
+    payAtRestaurantEnabled: boolean;
+    taxRatePercent: number | null;
   } | null>(null);
   const [liveSessionReady, setLiveSessionReady] = useState(false);
 
@@ -103,20 +105,48 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
 
     const bootGuestSession = async () => {
       try {
+        const expectedContext = `${restaurantSlug}::${tableNumber.toUpperCase()}::${qrToken}`;
+        let storedContext: string | null = null;
+        try {
+          storedContext = window.sessionStorage.getItem('serveqr_api_guest_context');
+        } catch {
+          storedContext = null;
+        }
+
         let accessToken = tokenStore.getGuestToken();
-        if (!accessToken) {
+        if (!accessToken || storedContext !== expectedContext) {
+          tokenStore.setGuestToken(null);
           const sessionRes = await serveqrApi.guest.createSession({
             token: qrToken,
             restaurantSlug,
             tableCode: tableNumber,
           });
           accessToken = sessionRes.accessToken;
+          try {
+            window.sessionStorage.setItem('serveqr_api_guest_context', expectedContext);
+          } catch {
+            // ignore storage errors
+          }
         }
         const menuDto = await serveqrApi.guest.getMenu();
         if (!active) return;
 
         const mapped = mapBackendMenuToUi(menuDto.restaurant.id, menuDto);
-        setLiveBackendMenu({ categories: mapped.categories, menuItems: mapped.menuItems });
+        const backendTaxRate = Array.isArray(menuDto.taxRules)
+          ? menuDto.taxRules
+              .filter((r: { calculationType?: string }) => r.calculationType !== 'FIXED')
+              .reduce((sum: number, r: { rate?: string | number }) => sum + (Number(r.rate) || 0), 0)
+          : null;
+        setLiveBackendMenu({
+          categories: mapped.categories,
+          menuItems: mapped.menuItems,
+          payAtRestaurantEnabled: Boolean(
+            menuDto.restaurant?.payAtRestaurantEnabled ||
+              (Array.isArray(menuDto.availablePaymentMethods) &&
+                menuDto.availablePaymentMethods.includes('PAY_AT_RESTAURANT'))
+          ),
+          taxRatePercent: backendTaxRate,
+        });
         setLiveSessionReady(true);
         await hydrateGuestOrders();
 
@@ -172,13 +202,18 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     useState<OrderCheckoutPaymentMethod>('Online Payment');
   const [showDemoPaymentModal, setShowDemoPaymentModal] = useState(false);
   const [confirmedOrderId, setConfirmedOrderId] = useState<string | null>(null);
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
+  const submittingOrderRef = useRef(false);
+  const checkoutIdempotencyKeyRef = useRef<string | null>(null);
 
   const availablePaymentMethods = useMemo(
     () =>
       getAvailableCustomerPaymentMethods(
-        Boolean(restaurant?.settings.payAtRestaurantEnabled)
+        backendMode && liveBackendMenu
+          ? liveBackendMenu.payAtRestaurantEnabled
+          : Boolean(restaurant?.settings.payAtRestaurantEnabled)
       ),
-    [restaurant?.settings.payAtRestaurantEnabled]
+    [backendMode, liveBackendMenu, restaurant?.settings.payAtRestaurantEnabled]
   );
 
   // If restaurant disables Pay at Restaurant, immediately reset selection to Online Payment
@@ -204,7 +239,10 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
   const cart = restaurant && table ? getGuestCart(restaurant.id, table.tableNumber) : [];
 
   const cur = restaurant?.settings.currencySymbol ?? '₹';
-  const taxRate = restaurant?.settings.taxRatePercent ?? 5;
+  const taxRate =
+    backendMode && liveBackendMenu && liveBackendMenu.taxRatePercent !== null
+      ? liveBackendMenu.taxRatePercent
+      : restaurant?.settings.taxRatePercent ?? 5;
   const pricing = calculateOrderTotals(
     cart,
     taxRate,
@@ -291,6 +329,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
   }
 
   const updateCart = (next: CartItem[]) => {
+    checkoutIdempotencyKeyRef.current = null;
     setGuestCart(restaurant.id, table.tableNumber, next);
   };
 
@@ -399,7 +438,24 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     paymentStatus: 'Paid' | 'Pending',
     onlinePaymentRef?: string
   ) => {
-    if (backendMode && liveSessionReady && tokenStore.getGuestToken()) {
+    if (backendMode) {
+      if (!liveSessionReady || !tokenStore.getGuestToken()) {
+        setCheckoutErrors({
+          customerName: 'Active table QR session is required. Please rescan your table QR code.',
+        });
+        return;
+      }
+      if (submittingOrderRef.current) return;
+      submittingOrderRef.current = true;
+      setIsSubmittingOrder(true);
+      if (!checkoutIdempotencyKeyRef.current) {
+        checkoutIdempotencyKeyRef.current =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? `ord_${crypto.randomUUID()}`
+            : `ord_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+      }
+      const idempotencyKey = checkoutIdempotencyKeyRef.current;
+
       void (async () => {
         try {
           await serveqrApi.guest.clearCart();
@@ -415,10 +471,15 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
             customerName,
             customerPhone,
             paymentMethod: method === 'Pay at Restaurant' ? 'PAY_AT_RESTAURANT' : 'ONLINE',
+            idempotencyKey,
             acceptPriceChanges: true,
           });
           const mappedOrder = mapBackendOrderToUi(res.order);
-          setLiveBackendOrders((prev) => [mappedOrder, ...(prev ?? [])]);
+          setLiveBackendOrders((prev) => {
+            const list = prev ?? [];
+            return list.some((o) => o.id === mappedOrder.id) ? list : [mappedOrder, ...list];
+          });
+          checkoutIdempotencyKeyRef.current = null;
           setGuestCart(restaurant.id, table.tableNumber, []);
           setCheckoutErrors({});
           setShowDemoPaymentModal(false);
@@ -430,6 +491,9 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
               err instanceof Error ? err.message : 'Unable to submit order. Please try again.',
           });
           setShowDemoPaymentModal(false);
+        } finally {
+          submittingOrderRef.current = false;
+          setIsSubmittingOrder(false);
         }
       })();
       return;
@@ -471,7 +535,24 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     setCheckoutErrors({});
 
     if (selectedPaymentMethod === 'Online Payment') {
-      if (backendMode && liveSessionReady && tokenStore.getGuestToken()) {
+      if (backendMode) {
+        if (!liveSessionReady || !tokenStore.getGuestToken()) {
+          setCheckoutErrors({
+            customerName: 'Active table QR session is required. Please rescan your table QR code.',
+          });
+          return;
+        }
+        if (submittingOrderRef.current) return;
+        submittingOrderRef.current = true;
+        setIsSubmittingOrder(true);
+        if (!checkoutIdempotencyKeyRef.current) {
+          checkoutIdempotencyKeyRef.current =
+            typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+              ? `ord_${crypto.randomUUID()}`
+              : `ord_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+        }
+        const idempotencyKey = checkoutIdempotencyKeyRef.current;
+
         void (async () => {
           try {
             await serveqrApi.guest.clearCart();
@@ -487,6 +568,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
               customerName,
               customerPhone,
               paymentMethod: 'ONLINE',
+              idempotencyKey,
               acceptPriceChanges: true,
             });
             const createdOrder = placedRes.order;
@@ -509,6 +591,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
             });
             const refreshedOrders = await serveqrApi.guest.listOrders();
             setLiveBackendOrders(refreshedOrders.map(mapBackendOrderToUi));
+            checkoutIdempotencyKeyRef.current = null;
             setGuestCart(restaurant.id, table.tableNumber, []);
             setConfirmedOrderId(createdOrder.id);
             setActiveTab('orders');
@@ -517,6 +600,9 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
               customerName:
                 err instanceof Error ? err.message : 'Online payment failed or was cancelled.',
             });
+          } finally {
+            submittingOrderRef.current = false;
+            setIsSubmittingOrder(false);
           }
         })();
         return;
@@ -1239,9 +1325,12 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
 
                 <button
                   type="submit"
-                  className="w-full min-h-[48px] px-5 text-sm font-bold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-xl transition-colors cursor-pointer"
+                  disabled={isSubmittingOrder}
+                  className="w-full min-h-[48px] px-5 text-sm font-bold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 disabled:cursor-not-allowed rounded-xl transition-colors cursor-pointer"
                 >
-                  {selectedPaymentMethod === 'Online Payment'
+                  {isSubmittingOrder
+                    ? 'Submitting Order...'
+                    : selectedPaymentMethod === 'Online Payment'
                     ? `Proceed to Online Payment · ${formatCurrency(pricing.totalAmount, cur)}`
                     : `Place Order (Pay at Restaurant) · ${formatCurrency(pricing.totalAmount, cur)}`}
                 </button>

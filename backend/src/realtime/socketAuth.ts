@@ -100,6 +100,9 @@ export async function authenticateSocketConnection(
       const session = await prisma.guestSession.findUnique({
         where: { accessTokenHash },
         include: {
+          qrToken: {
+            select: { status: true, revokedAt: true, expiresAt: true },
+          },
           diningTable: {
             include: {
               branch: {
@@ -112,6 +115,16 @@ export async function authenticateSocketConnection(
 
       if (!session || session.status !== GuestSessionStatus.ACTIVE || session.expiresAt <= new Date()) {
         next(new Error('Unauthorized: invalid or expired guest session'));
+        return;
+      }
+
+      if (
+        session.qrToken &&
+        (session.qrToken.status !== 'ACTIVE' ||
+          Boolean(session.qrToken.revokedAt) ||
+          (session.qrToken.expiresAt && session.qrToken.expiresAt <= new Date()))
+      ) {
+        next(new Error('Unauthorized: table QR code has been revoked or expired'));
         return;
       }
 

@@ -1,8 +1,24 @@
+import crypto from 'crypto';
 import { prisma } from '../../config/prisma.js';
 import { verifyPassword } from '../../utils/password.js';
 import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from '../../utils/jwt.js';
 import { UnauthorizedError } from '../../utils/errors.js';
 import { LoginInput } from './auth.schema.js';
+
+const revokedRefreshTokens = new Map<string, number>();
+
+function hashToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function pruneRevokedTokens(nowMs: number): void {
+  if (revokedRefreshTokens.size < 500) return;
+  for (const [key, expMs] of revokedRefreshTokens.entries()) {
+    if (expMs <= nowMs) {
+      revokedRefreshTokens.delete(key);
+    }
+  }
+}
 
 export class AuthService {
   async login(input: LoginInput) {
@@ -78,7 +94,31 @@ export class AuthService {
     };
   }
 
+  revokeRefreshToken(refreshToken?: string): void {
+    if (!refreshToken || typeof refreshToken !== 'string') return;
+    const trimmed = refreshToken.trim();
+    if (!trimmed) return;
+    const nowMs = Date.now();
+    pruneRevokedTokens(nowMs);
+    let expiresAtMs = nowMs + 7 * 24 * 60 * 60 * 1000;
+    try {
+      const payload = verifyRefreshToken(trimmed) as { exp?: number };
+      if (typeof payload.exp === 'number') {
+        expiresAtMs = payload.exp * 1000;
+      }
+    } catch {
+      // Still record hash briefly if token format was passed on logout
+    }
+    revokedRefreshTokens.set(hashToken(trimmed), expiresAtMs);
+  }
+
   async refreshToken(refreshToken: string) {
+    const tokenHash = hashToken(refreshToken);
+    const revokedUntil = revokedRefreshTokens.get(tokenHash);
+    if (revokedUntil && revokedUntil > Date.now()) {
+      throw new UnauthorizedError('Refresh token has been revoked');
+    }
+
     const payload = verifyRefreshToken(refreshToken);
 
     const user = await prisma.user.findUnique({
@@ -103,6 +143,7 @@ export class AuthService {
 
     const newAccessToken = generateAccessToken(tokenPayload);
     const newRefreshToken = generateRefreshToken(tokenPayload);
+    this.revokeRefreshToken(refreshToken);
 
     return {
       accessToken: newAccessToken,

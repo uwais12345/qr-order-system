@@ -96,27 +96,66 @@ export class PaymentService {
         p.status === PaymentStatus.INITIATED
     );
 
-    const payment = pendingOnlineWithoutRef
-      ? await prisma.payment.update({
+    let payment;
+    if (pendingOnlineWithoutRef) {
+      if (typeof prisma.payment.updateMany === 'function') {
+        const claimed = await prisma.payment.updateMany({
+          where: {
+            id: pendingOnlineWithoutRef.id,
+            providerOrderRef: null,
+            status: PaymentStatus.INITIATED,
+          },
+          data: {
+            provider: this.gateway.providerName,
+            providerOrderRef: gatewayOrder.providerOrderId,
+            status: PaymentStatus.PENDING,
+          },
+        });
+        if (claimed.count === 0) {
+          const winner = await prisma.payment.findUnique({
+            where: { id: pendingOnlineWithoutRef.id },
+          });
+          if (winner?.providerOrderRef) {
+            return {
+              paymentId: winner.id,
+              orderId: order.id,
+              orderNumber: order.orderNumber,
+              provider: winner.provider,
+              keyId: env.RAZORPAY_KEY_ID,
+              providerOrderId: winner.providerOrderRef,
+              amount: new Decimal(order.grandTotal).toFixed(2),
+              amountPaise,
+              currency: winner.currency,
+            };
+          }
+        }
+        payment = await prisma.payment.findUniqueOrThrow({
+          where: { id: pendingOnlineWithoutRef.id },
+        });
+      } else {
+        payment = await prisma.payment.update({
           where: { id: pendingOnlineWithoutRef.id },
           data: {
             provider: this.gateway.providerName,
             providerOrderRef: gatewayOrder.providerOrderId,
             status: PaymentStatus.PENDING,
           },
-        })
-      : await prisma.payment.create({
-          data: {
-            orderId: order.id,
-            provider: this.gateway.providerName,
-            method: PaymentMethod.ONLINE,
-            status: PaymentStatus.PENDING,
-            amount: order.grandTotal,
-            currency: gatewayOrder.currency,
-            providerOrderRef: gatewayOrder.providerOrderId,
-            idempotencyKey: input.idempotencyKey?.trim() || `pay_${crypto.randomUUID()}`,
-          },
         });
+      }
+    } else {
+      payment = await prisma.payment.create({
+        data: {
+          orderId: order.id,
+          provider: this.gateway.providerName,
+          method: PaymentMethod.ONLINE,
+          status: PaymentStatus.PENDING,
+          amount: order.grandTotal,
+          currency: gatewayOrder.currency,
+          providerOrderRef: gatewayOrder.providerOrderId,
+          idempotencyKey: input.idempotencyKey?.trim() || `pay_${crypto.randomUUID()}`,
+        },
+      });
+    }
 
     return {
       paymentId: payment.id,
@@ -144,6 +183,10 @@ export class PaymentService {
     const payment = order.payments.find((p) => p.providerOrderRef === input.razorpayOrderId);
     if (!payment) {
       throw new NotFoundError('No matching payment attempt found for this order');
+    }
+
+    if (payment.status === PaymentStatus.REFUNDED) {
+      throw new ConflictError('This payment has already been refunded');
     }
 
     if (payment.status === PaymentStatus.SUCCEEDED) {
@@ -316,10 +359,12 @@ export class PaymentService {
             });
           }
         } else if (eventType === 'refund.processed' || eventType === 'payment.refunded') {
-          updatedPayment = await tx.payment.update({
-            where: { id: payment.id },
-            data: { status: PaymentStatus.REFUNDED },
-          });
+          if (payment.status === PaymentStatus.SUCCEEDED) {
+            updatedPayment = await tx.payment.update({
+              where: { id: payment.id },
+              data: { status: PaymentStatus.REFUNDED },
+            });
+          }
         }
       }
 
