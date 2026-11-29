@@ -5,6 +5,7 @@ import { ServeQRLogo } from '../components/ServeQRLogo';
 import { QrCodeDisplay } from '../components/QrCodeDisplay';
 import { buildTableQrPath, buildTableQrUrl } from '../domain/serveqrLogic';
 import { useServeQR } from '../store/ServeQRStore';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 // Scroll-reveal helper: fades + slides up when in viewport
 const fadeUp = {
@@ -23,6 +24,7 @@ interface PortalLandingProps {
 export const PortalLanding: React.FC<PortalLandingProps> = ({ onNavigate }) => {
   const { state } = useServeQR();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  useBodyScrollLock(mobileNavOpen);
   const abcRestaurant =
     state.restaurants.find((r) => r.slug === 'abc-restaurant') ?? state.restaurants[0];
   const abcTables = state.tables.filter((t) => t.restaurantId === abcRestaurant?.id);

@@ -25,6 +25,7 @@ import { useServeQR } from '../../store/ServeQRStore';
 import { FoodImage } from '../../components/FoodImage';
 import { VegIndicator } from '../../components/StatusText';
 import { useConfirm } from '../../components/common/ConfirmDialog';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 interface MenuManagementViewProps {
   restaurant: Restaurant;
@@ -84,6 +85,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
   };
 
   const [modalOpen, setModalOpen] = useState(false);
+  useBodyScrollLock(modalOpen || showCategoryManager);
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
   const [formErrors, setFormErrors] = useState<ValidationErrors>({});
   const [form, setForm] = useState({

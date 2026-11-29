@@ -1,17 +1,17 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertCircle, Check, MessageSquare, Minus, Plus, Sparkles, Star, X } from 'lucide-react';
+import { Check, MessageSquare, Minus, Plus, Sparkles, Star, X } from 'lucide-react';
 import {
   calculateCartItemUnitPrice,
   formatCurrency,
   hasConfiguredCustomizations,
-  validateCustomizationSelections,
 } from '../../domain/serveqrLogic';
 import type { CartItem, MenuItem, SelectedCustomization } from '../../domain/types';
 import { FoodImage } from '../../components/FoodImage';
 import { VegIndicator } from '../../components/StatusText';
 import { AnimatedButton, AnimatedChip, AnimatedCounter } from '../../components/common/MotionComponents';
 import { bottomSheetVariants, modalBackdropVariants } from '../../components/common/motionTokens';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 interface FoodCustomizationSheetProps {
   item: MenuItem;
@@ -54,28 +54,19 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
     initialCartItem?.specialInstructions ?? ''
   );
   const [quantity, setQuantity] = useState(initialCartItem?.quantity ?? 1);
-  const [attemptedSubmit, setAttemptedSubmit] = useState(false);
 
-  const groupRefs = useRef<Record<string, HTMLFieldSetElement | null>>({});
+  useBodyScrollLock(true);
 
-  // Close cleanly on Escape key & lock background scroll while sheet is open
+  // Close cleanly on Escape key
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [onClose]);
-
-  const validation = useMemo(
-    () => validateCustomizationSelections(configuredGroups, selected),
-    [configuredGroups, selected]
-  );
 
   const unitPrice = calculateCartItemUnitPrice(item.price, selected);
   const totalPrice = unitPrice * quantity;
@@ -133,16 +124,6 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
   };
 
   const handleConfirm = () => {
-    if (!validation.valid) {
-      setAttemptedSubmit(true);
-      const firstMissingId = validation.missingGroupIds[0];
-      const targetEl = firstMissingId ? groupRefs.current[firstMissingId] : null;
-      if (targetEl) {
-        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-      return;
-    }
-
     onConfirm({
       selectedCustomizations: selected,
       specialInstructions: instructions.trim(),
@@ -160,7 +141,7 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
-        className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
+        className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4 overscroll-contain touch-none"
         role="dialog"
         aria-modal="true"
         aria-labelledby="custom-dish-title"
@@ -170,7 +151,7 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
           initial="initial"
           animate="animate"
           exit="exit"
-          className="w-full sm:max-w-lg bg-white rounded-t-[28px] sm:rounded-[24px] shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col border border-slate-200/80"
+          className="w-full sm:max-w-lg bg-white rounded-t-[28px] sm:rounded-[24px] shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col border border-slate-200/80 touch-auto overscroll-contain"
         >
           {/* Top grab handle */}
           <div className="pt-3 pb-1 flex justify-center shrink-0">
@@ -239,39 +220,14 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
 
           {/* Scrollable Body */}
           <div className="px-5 py-4 overflow-y-auto space-y-4 flex-1 overscroll-contain bg-white">
-            {/* Inline Mandatory Validation Banner if any */}
-            {attemptedSubmit && !validation.valid && (
-              <div
-                role="alert"
-                className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2"
-              >
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
-                <span>
-                  Please select a required option for{' '}
-                  <strong>{validation.missingGroupNames.join(', ')}</strong> before adding to cart.
-                </span>
-              </div>
-            )}
-
             {/* Customization Groups if present */}
             {hasOptions && (
               <div className="space-y-3.5">
                 {configuredGroups.map((group) => {
-                  const isMissing =
-                    attemptedSubmit && validation.missingGroupIds.includes(group.id);
-                  const selectedInGroup = selected.filter((s) => s.groupId === group.id).length;
-
                   return (
                     <fieldset
                       key={group.id}
-                      ref={(el) => {
-                        groupRefs.current[group.id] = el;
-                      }}
-                      className={`rounded-2xl border p-3.5 transition-colors ${
-                        isMissing
-                          ? 'border-red-300 bg-red-50/40'
-                          : 'border-slate-200/90 bg-white shadow-xs'
-                      }`}
+                      className="rounded-2xl border p-3.5 transition-colors border-slate-200/90 bg-white shadow-xs"
                     >
                       <legend className="sr-only">{group.name}</legend>
                       <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-100">
@@ -280,21 +236,9 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
                             {group.name}
                           </p>
                           <p className="text-[11px] text-slate-500 mt-0.5">
-                            {group.required ? 'Required' : 'Optional'} ·{' '}
-                            {group.type === 'single' ? 'Select 1' : 'Select multiple'}
+                            Optional · {group.type === 'single' ? 'Select 1' : 'Select multiple'}
                           </p>
                         </div>
-                        {group.required && (
-                          <span
-                            className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-                              selectedInGroup > 0
-                                ? 'bg-[#087F5B]/10 text-[#087F5B]'
-                                : 'bg-amber-100 text-amber-900'
-                            }`}
-                          >
-                            {selectedInGroup > 0 ? 'Selected' : 'Required'}
-                          </span>
-                        )}
                       </div>
 
                       <div className="divide-y divide-slate-100">

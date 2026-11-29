@@ -354,4 +354,96 @@ describe('Restaurant Catalog, Tables & QR API', () => {
     expect(okRes.status).toBe(200);
     expect(okRes.body.data.logoUrl).toBe(dataUri);
   });
+
+  it('cleans up cartItem references before deleting a menu item (BUG-A02)', async () => {
+    mockUser(RestaurantRole.OWNER);
+    (prisma.restaurant.findFirst as any).mockResolvedValue(restaurantARecord);
+    (prisma.menuItem.findFirst as any).mockResolvedValue({
+      id: itemAId,
+      name: 'Chicken Biryani',
+    });
+
+    const txMock = {
+      cartItem: { deleteMany: vi.fn().mockResolvedValue({ count: 2 }) },
+      menuItem: { delete: vi.fn().mockResolvedValue({ id: itemAId }) },
+      auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit-del-item' }) },
+    };
+    (prisma.$transaction as any).mockImplementation(async (cb: any) => cb(txMock));
+
+    const res = await request(app)
+      .delete(`/api/v1/restaurants/${rstAId}/menu/items/${itemAId}`)
+      .set('Authorization', `Bearer ${ownerAToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.deletedItemId).toBe(itemAId);
+    expect(txMock.cartItem.deleteMany).toHaveBeenCalledWith({ where: { menuItemId: itemAId } });
+    expect(txMock.menuItem.delete).toHaveBeenCalledWith({ where: { id: itemAId } });
+  });
+
+  it('cleans up cartItemModifier references before replacing modifier options (BUG-A02)', async () => {
+    const modGroupId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    mockUser(RestaurantRole.OWNER);
+    (prisma.restaurant.findFirst as any).mockResolvedValue(restaurantARecord);
+    (prisma.modifierGroup as any) = {
+      findFirst: vi.fn().mockResolvedValue({
+        id: modGroupId,
+        restaurantId: rstAId,
+        minSelect: 0,
+        maxSelect: 2,
+      }),
+    };
+
+    const txMock = {
+      cartItemModifier: { deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      modifierOption: {
+        deleteMany: vi.fn().mockResolvedValue({ count: 2 }),
+        createMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      modifierGroup: {
+        update: vi.fn().mockResolvedValue({
+          id: modGroupId,
+          name: 'Toppings',
+          options: [{ id: 'opt-1', name: 'Cheese', priceDelta: '30', isAvailable: true, sortOrder: 0 }],
+        }),
+      },
+      auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit-mod-upd' }) },
+    };
+    (prisma.$transaction as any).mockImplementation(async (cb: any) => cb(txMock));
+
+    const res = await request(app)
+      .patch(`/api/v1/restaurants/${rstAId}/menu/modifier-groups/${modGroupId}`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({
+        name: 'Toppings',
+        options: [{ name: 'Cheese', priceDelta: 30, isAvailable: true, sortOrder: 0 }],
+      });
+
+    expect(res.status).toBe(200);
+    expect(txMock.cartItemModifier.deleteMany).toHaveBeenCalledWith({
+      where: { modifierOption: { modifierGroupId: modGroupId } },
+    });
+    expect(txMock.modifierOption.deleteMany).toHaveBeenCalledWith({
+      where: { modifierGroupId: modGroupId },
+    });
+  });
+
+  it('maps Prisma P2003 foreign key errors to 409 Conflict instead of 500 (BUG-A02)', async () => {
+    const { Prisma } = await import('@prisma/client');
+    mockUser(RestaurantRole.OWNER);
+    (prisma.restaurant.findFirst as any).mockResolvedValue(restaurantARecord);
+    (prisma.menuItem.findFirst as any).mockResolvedValue({ id: itemAId, name: 'Test Item' });
+    (prisma.$transaction as any).mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('Foreign key constraint failed', {
+        code: 'P2003',
+        clientVersion: '5.22.0',
+      })
+    );
+
+    const res = await request(app)
+      .delete(`/api/v1/restaurants/${rstAId}/menu/items/${itemAId}`)
+      .set('Authorization', `Bearer ${ownerAToken}`);
+
+    expect(res.status).toBe(409);
+    expect(res.body.success).toBe(false);
+  });
 });

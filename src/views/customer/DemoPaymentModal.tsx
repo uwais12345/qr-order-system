@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CardsBadge, GPayBadge, RazorpayBadge, UpiLogo } from '../../components/PaymentLogos';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -63,14 +64,16 @@ export const DemoPaymentModal: React.FC<DemoPaymentModalProps> = ({
     }, 220);
   };
 
+  useBodyScrollLock(true);
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain touch-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="demo-pay-title"
     >
-      <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 overflow-hidden shadow-2xl max-h-[90dvh] flex flex-col">
+      <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 overflow-hidden shadow-2xl max-h-[90dvh] flex flex-col touch-auto overscroll-contain">
         {/* Header */}
         <div className="bg-[#172B4D] text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
           <div>

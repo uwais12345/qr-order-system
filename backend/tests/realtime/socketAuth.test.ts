@@ -97,6 +97,8 @@ describe('Socket.IO Authentication & Room Authorization (FR-RT-02)', () => {
     await authenticateSocketConnection(socket as any, next);
     expect(next).toHaveBeenCalledWith();
     expect(socket.join).toHaveBeenCalledWith(RealtimeRooms.guestSession('gs-1'));
+    expect(socket.join).toHaveBeenCalledWith(RealtimeRooms.restaurantGuests('rst-abc'));
+    expect(socket.join).toHaveBeenCalledWith(RealtimeRooms.branchGuests('br-1'));
 
     registerSocketHandlers(socket as any);
 
@@ -139,5 +141,27 @@ describe('Socket.IO Authentication & Room Authorization (FR-RT-02)', () => {
 
     expect(next).toHaveBeenCalledWith(expect.any(Error));
     expect(socket.join).not.toHaveBeenCalled();
+  });
+
+  it('joins SUPER_ADMIN sockets to platform superAdmin room for real-time updates', async () => {
+    const token = generateAccessToken({
+      userId: 'sa-1',
+      email: 'admin@serveqr.io',
+      platformRole: PlatformRole.SUPER_ADMIN,
+    });
+    (prisma.user.findUnique as any).mockResolvedValue({
+      id: 'sa-1',
+      platformRole: PlatformRole.SUPER_ADMIN,
+      status: 'ACTIVE',
+      memberships: [],
+    });
+
+    const socket = createMockSocket({ token });
+    const next = vi.fn();
+
+    await authenticateSocketConnection(socket as any, next);
+
+    expect(next).toHaveBeenCalledWith();
+    expect(socket.join).toHaveBeenCalledWith(RealtimeRooms.superAdmin());
   });
 });

@@ -1,13 +1,33 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertCircle, AlertTriangle, CheckCircle2, HelpCircle, Loader2, Trash2, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, HelpCircle, Loader2, X } from 'lucide-react';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
+import { FoodImage } from '../FoodImage';
+
+const MaterialDeleteIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    aria-hidden="true"
+    className={className}
+  >
+    <path d="M7 21q-.825 0-1.412-.587T5 19V6H4V4h5V3h6v1h5v2h-1v13q0 .825-.587 1.413T17 21H7ZM17 6H7v13h10V6ZM9 17h2V8H9v9Zm4 0h2V8h-2v9ZM7 6v13V6Z" />
+  </svg>
+);
 
 export type ConfirmVariant = 'destructive' | 'warning' | 'info' | 'custom';
+
+export interface ConfirmItemPreview {
+  imageUrl?: string;
+  title: string;
+  subtitle?: string;
+}
 
 export interface ConfirmOptions {
   title: string;
   description: string;
   details?: string;
+  preview?: ConfirmItemPreview;
   variant?: ConfirmVariant;
   confirmLabel?: string;
   cancelLabel?: string;
@@ -93,6 +113,9 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
+  // Lock background page scroll (including iOS Safari) while confirmation dialog is open
+  useBodyScrollLock(Boolean(dialogState?.isOpen));
+
   // Keyboard navigation & accessibility lock
   useEffect(() => {
     if (!dialogState?.isOpen) return;
@@ -123,8 +146,8 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
     switch (variant) {
       case 'destructive':
         return (
-          <div className="w-11 h-11 rounded-full bg-red-100 flex items-center justify-center text-red-600 mb-2">
-            <Trash2 className="w-5 h-5 stroke-[2.2]" />
+          <div className="w-12 h-12 rounded-2xl bg-red-50 border border-red-100 flex items-center justify-center text-red-600 mb-3">
+            <MaterialDeleteIcon className="w-6 h-6" />
           </div>
         );
       case 'warning':
@@ -155,7 +178,7 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
       <AnimatePresence>
         {dialogState?.isOpen && (
           <div
-            className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-3 sm:p-4 select-none"
+            className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 select-none overscroll-contain touch-none"
             role="dialog"
             aria-modal="true"
             aria-labelledby="confirm-dialog-title"
@@ -166,26 +189,29 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.15 }}
+              transition={{ duration: 0.18 }}
               onClick={() => handleClose(false)}
-              className="fixed inset-0 bg-slate-900/40 backdrop-blur-[4px]"
+              className="fixed inset-0 bg-slate-900/45 backdrop-blur-[4px]"
             />
 
-            {/* iOS Style Alert Card / Bottom Action Sheet */}
+            {/* iOS Style Bottom Sheet (Mobile) / Alert Card (Desktop) */}
             <motion.div
-              initial={{ scale: 0.94, opacity: 0, y: 15 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.96, opacity: 0, y: 10 }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="relative w-full max-w-[340px] sm:max-w-[360px] bg-white/95 backdrop-blur-xl border border-slate-200/90 rounded-[26px] shadow-2xl p-5 text-center z-10 flex flex-col items-center"
+              initial={{ y: '100%', opacity: 0.6 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: '100%', opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 34 }}
+              className="relative w-full sm:max-w-[390px] bg-white/98 backdrop-blur-2xl border-t sm:border border-slate-200/80 rounded-t-[28px] sm:rounded-[26px] shadow-[0_-10px_40px_rgba(15,23,42,0.18)] sm:shadow-2xl px-5 pt-3 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 text-center z-10 flex flex-col items-center touch-auto overscroll-contain max-h-[88dvh] overflow-y-auto"
             >
+              {/* Top Drag Handle */}
+              <div className="w-10 h-1 rounded-full bg-slate-300/80 mb-4 sm:hidden shrink-0" aria-hidden="true" />
+
               {/* Contextual Icon */}
               {renderIcon()}
 
               {/* Title */}
               <h2
                 id="confirm-dialog-title"
-                className="text-base sm:text-[17px] font-bold text-slate-900 leading-snug tracking-tight"
+                className="font-display text-[19px] sm:text-[20px] font-bold text-[#172B4D] leading-snug tracking-tight"
               >
                 {dialogState.options.title}
               </h2>
@@ -193,14 +219,39 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
               {/* Consequence Description */}
               <p
                 id="confirm-dialog-desc"
-                className="mt-1.5 text-xs sm:text-[13px] text-slate-600 leading-relaxed max-w-[280px]"
+                className="mt-1.5 text-[13px] text-slate-500 leading-relaxed max-w-[300px]"
               >
                 {dialogState.options.description}
               </p>
 
+              {/* Optional Item Preview Card */}
+              {dialogState.options.preview && (
+                <div className="mt-4 w-full bg-slate-50/90 border border-slate-200/80 rounded-2xl p-3 flex items-center gap-3 text-left">
+                  {dialogState.options.preview.imageUrl && (
+                    <div className="w-12 h-12 rounded-xl overflow-hidden bg-white border border-slate-200/60 shrink-0">
+                      <FoodImage
+                        src={dialogState.options.preview.imageUrl}
+                        alt={dialogState.options.preview.title}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="font-display font-bold text-[14px] text-[#172B4D] truncate">
+                      {dialogState.options.preview.title}
+                    </p>
+                    {dialogState.options.preview.subtitle && (
+                      <p className="text-[12px] text-slate-500 font-mono mt-0.5 truncate">
+                        {dialogState.options.preview.subtitle}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Optional highlighted entity details */}
-              {dialogState.options.details && (
-                <div className="mt-2.5 px-3 py-1.5 rounded-xl bg-slate-100/90 border border-slate-200/60 text-xs font-semibold text-slate-800 max-w-full truncate">
+              {!dialogState.options.preview && dialogState.options.details && (
+                <div className="mt-3 px-3 py-1.5 rounded-xl bg-slate-100/90 border border-slate-200/60 text-xs font-semibold text-slate-800 max-w-full truncate">
                   {dialogState.options.details}
                 </div>
               )}
@@ -216,13 +267,13 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
                 </div>
               )}
 
-              {/* iOS Style Action Buttons */}
-              <div className="mt-5 w-full flex flex-col sm:flex-row gap-2">
+              {/* Side-by-side Action Buttons */}
+              <div className="mt-5 w-full grid grid-cols-2 gap-3">
                 <button
                   type="button"
                   disabled={isProcessing}
                   onClick={() => handleClose(false)}
-                  className="w-full sm:flex-1 min-h-[44px] py-2.5 px-4 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200/80 active:scale-[0.98] rounded-xl transition-all cursor-pointer disabled:opacity-50"
+                  className="w-full min-h-[48px] py-2.5 px-4 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200/80 active:scale-[0.98] rounded-xl transition-all cursor-pointer disabled:opacity-50"
                 >
                   {dialogState.options.cancelLabel || 'Cancel'}
                 </button>
@@ -232,13 +283,13 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
                   type="button"
                   disabled={isProcessing}
                   onClick={handleConfirmAction}
-                  className={`w-full sm:flex-1 min-h-[44px] py-2.5 px-4 text-xs sm:text-sm font-semibold text-white rounded-xl transition-all active:scale-[0.98] cursor-pointer shadow-xs disabled:opacity-60 flex items-center justify-center gap-1.5 ${
+                  className={`w-full min-h-[48px] py-2.5 px-4 text-sm font-semibold rounded-xl transition-all active:scale-[0.98] cursor-pointer shadow-sm disabled:opacity-60 flex items-center justify-center gap-1.5 ${
                     dialogState.options.confirmButtonClassName ||
                     (variant === 'destructive'
-                      ? 'bg-red-600 hover:bg-red-700'
+                      ? 'bg-red-600 hover:bg-red-700 text-white'
                       : variant === 'warning'
-                      ? 'bg-amber-600 hover:bg-amber-700'
-                      : 'bg-[#087F5B] hover:bg-[#06674A]')
+                      ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                      : 'bg-[#087F5B] hover:bg-[#06674A] text-white')
                   }`}
                 >
                   {isProcessing ? (

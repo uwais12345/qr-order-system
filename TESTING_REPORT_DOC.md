@@ -223,3 +223,27 @@ Before launching to live commercial restaurant customers:
 4. **Cache Invalidation:** In-memory menu cache is explicitly purged per restaurant ID on any catalog mutation via `invalidateGuestMenuCache()`.
 5. **Multi-Tenant Isolation:** Complete cross-tenant isolation verified between Restaurant A and Restaurant B for categories, tables, items, and guest session contexts.
 
+---
+
+## 8. Complete Application Bug Hunt & QR Session Persistence Audit (Phase 17)
+
+**Execution Date:** November 29, 2026  
+**Dedicated Reports:** [`COMPLETE_BUG_AUDIT_AND_FIX_REPORT.md`](file:///c:/Users/Mohamed/Documents/Project/qr-order-system/COMPLETE_BUG_AUDIT_AND_FIX_REPORT.md), [`QR_SESSION_PERSISTENCE_FIX_REPORT.md`](file:///c:/Users/Mohamed/Documents/Project/qr-order-system/QR_SESSION_PERSISTENCE_FIX_REPORT.md)
+
+### Summary Metrics
+- **Files Inspected:** 111 source & schema files (62 backend, 48 frontend, 1 Prisma schema)
+- **New Bugs Discovered & Fixed:** 5 (`BUG-A01`..`BUG-A05`: 3 P1 High, 2 P2 Medium)
+- **Backend Suite:** 17 test files, **112 passed**, 0 failed
+- **Frontend Suite:** 3 test files, **24 passed**, 0 failed
+- **TypeScript (`tsc --noEmit`):** Backend 0 errors, Frontend 0 errors
+- **Production Build (`vite build`):** 2,559 modules built in 1.54s
+- **Prisma Schema Validation:** Passed (`prisma validate`)
+
+### Key Fixes Applied
+1. **`BUG-A01` (P1):** Fixed customer QR session, cart, and navigation persistence across refresh & browser close/reopen (`guestSessionPersistence.ts`, `apiClient.ts`, `ServeQRStore.tsx`, `CustomerOrderApp.tsx`).
+2. **`BUG-A02` (P1):** Fixed `P2003` foreign key crash on `deleteMenuItem` and `updateModifierGroup` when referenced by `CartItem`/`CartItemModifier`, and mapped `P2003` to `409 Conflict` in `errorHandler.ts`.
+3. **`BUG-A03` (P1):** Fixed backend-hydrated `customerSettings` key mismatch (`otpVerificationEnabled`) in `CustomerOrderApp.tsx`.
+4. **`BUG-A04` (P2):** Added `invalidateGuestMenuCache` calls to `RestaurantService` (`updateProfile`, `updateBranch`) and `SuperAdminService` (`updateRestaurant`, `assignSubscription`).
+5. **`BUG-A05` (P2):** Added `useConfirm` iOS confirmation dialogs to QR regeneration (`QrManagementView.tsx`), order rejection/cancellation (`OrdersView.tsx`), and logo removal (`ReportsAndSettingsViews.tsx`).
+
+

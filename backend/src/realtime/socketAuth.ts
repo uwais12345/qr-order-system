@@ -82,7 +82,10 @@ export async function authenticateSocketConnection(
       };
       socket.data.actor = actor;
 
-      // Join server-authorized restaurant rooms
+      // Join server-authorized platform or restaurant rooms
+      if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+        await socket.join(RealtimeRooms.superAdmin());
+      }
       for (const m of user.memberships) {
         await socket.join(RealtimeRooms.restaurantKitchen(m.restaurantId));
         if (m.role === RestaurantRole.OWNER) {
@@ -137,6 +140,8 @@ export async function authenticateSocketConnection(
       socket.data.actor = actor;
 
       await socket.join(RealtimeRooms.guestSession(session.id));
+      await socket.join(RealtimeRooms.restaurantGuests(actor.restaurantId));
+      await socket.join(RealtimeRooms.branchGuests(actor.branchId));
       next();
       return;
     }

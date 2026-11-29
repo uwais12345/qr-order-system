@@ -142,7 +142,7 @@ export const dropdownVariants = {
     y: -4,
     transition: {
       duration: MOTION_DURATIONS.instant,
-      ease: 'easeIn',
+      ease: MOTION_EASINGS.easeInQuad,
     },
   },
 };
@@ -164,7 +164,7 @@ export const toastVariants = {
     scale: 0.95,
     transition: {
       duration: MOTION_DURATIONS.fast,
-      ease: 'easeIn',
+      ease: MOTION_EASINGS.easeInQuad,
     },
   },
 };

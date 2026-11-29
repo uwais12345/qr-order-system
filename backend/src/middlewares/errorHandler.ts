@@ -78,6 +78,17 @@ export function errorHandler(
       return;
     }
 
+    if (err.code === 'P2003') {
+      res.status(409).json({
+        success: false,
+        error: {
+          message: 'Operation blocked because this record is referenced by active data',
+          statusCode: 409,
+        },
+      });
+      return;
+    }
+
     if (err.code === 'P2025') {
       res.status(404).json({
         success: false,
@@ -88,6 +99,19 @@ export function errorHandler(
       });
       return;
     }
+  }
+
+  // 3b. Prisma Initialization / Database Connectivity Errors
+  if (err instanceof Prisma.PrismaClientInitializationError) {
+    logger.error({ err }, 'Database connection error');
+    res.status(503).json({
+      success: false,
+      error: {
+        message: 'Database service is temporarily unavailable. Please ensure PostgreSQL is running.',
+        statusCode: 503,
+      },
+    });
+    return;
   }
 
   // 4. Unhandled / Unexpected Errors

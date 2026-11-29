@@ -22,6 +22,34 @@
     /* Better text sizing on mobile */
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    /* Native app feel: disable double-tap zoom, horizontal wobble & overscroll bounce */
+    touch-action: manipulation;
+    overscroll-behavior-y: contain;
+    overflow-x: clip;
+  }
+
+  body {
+    touch-action: manipulation;
+    overscroll-behavior-y: contain;
+    overflow-x: clip;
+  }
+
+  /* Native app feel: prevent accidental text selection/callout on interactive controls */
+  button,
+  [role="button"],
+  nav {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* Prevent iOS Safari auto-zoom when focusing form inputs (<16px) on mobile */
+  @media (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
   }
 
   h1, h2, h3, h4, .font-display {

@@ -18,6 +18,8 @@ import type { DiningTable, Restaurant } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
 import { downloadTableQrPng, QrCodeDisplay } from '../../components/QrCodeDisplay';
 import { ServeQRLogo } from '../../components/ServeQRLogo';
+import { useConfirm } from '../../components/common/ConfirmDialog';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 interface QrManagementViewProps {
   restaurant: Restaurant;
@@ -31,6 +33,7 @@ export const QrManagementView: React.FC<QrManagementViewProps> = ({
   onGoToTables,
 }) => {
   const { state, qrPathsByTableId, regenerateTableQr } = useServeQR();
+  const { confirm } = useConfirm();
   const tables = scopeTablesByRestaurant(state.tables, restaurant.id);
   const mainBranch = restaurant.branches[0];
   const origin =
@@ -38,6 +41,7 @@ export const QrManagementView: React.FC<QrManagementViewProps> = ({
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [previewTable, setPreviewTable] = useState<DiningTable | null>(null);
+  useBodyScrollLock(Boolean(previewTable));
   const [regenNoticeId, setRegenNoticeId] = useState<string | null>(null);
 
   const getPathForTable = (table: DiningTable) =>
@@ -65,7 +69,17 @@ export const QrManagementView: React.FC<QrManagementViewProps> = ({
     });
   };
 
-  const handleRegenerate = (table: DiningTable) => {
+  const handleRegenerate = async (table: DiningTable) => {
+    const confirmed = await confirm({
+      title: `Regenerate Table ${table.tableNumber} QR?`,
+      description:
+        'This will revoke the previous QR code and immediately close any active guest sessions on this table. Printed standees with the old QR code will stop working.',
+      details: `Table ${table.tableNumber} · Current Rev ${table.qrVersion}`,
+      variant: 'destructive',
+      confirmLabel: 'Regenerate QR',
+      cancelLabel: 'Keep Current QR',
+    });
+    if (!confirmed) return;
     regenerateTableQr(table.id);
     setRegenNoticeId(table.id);
     setTimeout(() => setRegenNoticeId((curr) => (curr === table.id ? null : curr)), 2200);

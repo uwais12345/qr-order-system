@@ -47,6 +47,21 @@ const ServeQRRouter: React.FC = () => {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
+  // Reset per-tab "View Menu" entry flag whenever the user leaves the customer QR route
+  useEffect(() => {
+    if (parseTableQrRoute(loc.pathname, loc.search)) return;
+    try {
+      for (let i = window.sessionStorage.length - 1; i >= 0; i -= 1) {
+        const key = window.sessionStorage.key(i);
+        if (key && key.startsWith('serveqr_tab_entered::')) {
+          window.sessionStorage.removeItem(key);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [loc.pathname, loc.search]);
+
   const navigate = useCallback((to: string) => {
     const url = new URL(to, window.location.origin);
     window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);

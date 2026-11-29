@@ -10,6 +10,7 @@ import type { DiningTable, Restaurant, TableStatus } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
 import { StatusLabel } from '../../components/StatusText';
 import { useConfirm } from '../../components/common/ConfirmDialog';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 interface TableManagementViewProps {
   restaurant: Restaurant;
@@ -27,6 +28,7 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
 
   const [sectionFilter, setSectionFilter] = useState<string>('All');
   const [modalOpen, setModalOpen] = useState(false);
+  useBodyScrollLock(modalOpen);
   const [editingTable, setEditingTable] = useState<DiningTable | null>(null);
   const [errors, setErrors] = useState<ValidationErrors>({});
   const [form, setForm] = useState({

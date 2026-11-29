@@ -372,10 +372,15 @@ function createGuestSessionToken(): string {
 
 function loadOrCreateGuestSessionId(): string {
   try {
-    const existing = window.sessionStorage.getItem(GUEST_SESSION_KEY);
-    if (existing) return existing;
+    const existing =
+      window.localStorage.getItem(GUEST_SESSION_KEY) ??
+      window.sessionStorage.getItem(GUEST_SESSION_KEY);
+    if (existing) {
+      window.localStorage.setItem(GUEST_SESSION_KEY, existing);
+      return existing;
+    }
     const created = createGuestSessionToken();
-    window.sessionStorage.setItem(GUEST_SESSION_KEY, created);
+    window.localStorage.setItem(GUEST_SESSION_KEY, created);
     return created;
   } catch {
     return createGuestSessionToken();
@@ -384,7 +389,9 @@ function loadOrCreateGuestSessionId(): string {
 
 function loadGuestCarts(): Record<string, CartItem[]> {
   try {
-    const raw = window.sessionStorage.getItem(GUEST_CART_KEY);
+    const raw =
+      window.localStorage.getItem(GUEST_CART_KEY) ??
+      window.sessionStorage.getItem(GUEST_CART_KEY);
     if (!raw) return {};
     return JSON.parse(raw) as Record<string, CartItem[]>;
   } catch {
@@ -439,7 +446,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   useEffect(() => {
     try {
-      window.sessionStorage.setItem(GUEST_CART_KEY, JSON.stringify(guestCarts));
+      window.localStorage.setItem(GUEST_CART_KEY, JSON.stringify(guestCarts));
     } catch {
       // ignore
     }
@@ -477,7 +484,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const fresh = createGuestSessionToken();
     setGuestSessionId(fresh);
     try {
-      window.sessionStorage.setItem(GUEST_SESSION_KEY, fresh);
+      window.localStorage.setItem(GUEST_SESSION_KEY, fresh);
     } catch {
       // ignore
     }
@@ -762,16 +769,32 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ),
       }));
     });
+    const unsubMenu = serveqrSocket.onMenuUpdated(() => {
+      void refreshFromBackend();
+    });
+    const unsubRestaurant = serveqrSocket.onRestaurantUpdated(() => {
+      void refreshFromBackend();
+    });
     const unsubReconnect = serveqrSocket.onReconnect(() => {
       void refreshFromBackend();
     });
+
+    // Safe API fallback polling when Socket.IO is temporarily disconnected
+    const fallbackPollId = window.setInterval(() => {
+      if (!serveqrSocket.isConnected()) {
+        void refreshFromBackend();
+      }
+    }, 20000);
 
     return () => {
       unsubCreated();
       unsubStatus();
       unsubEstimate();
       unsubPayment();
+      unsubMenu();
+      unsubRestaurant();
       unsubReconnect();
+      window.clearInterval(fallbackPollId);
     };
   }, [
     auth.restaurantId,

@@ -4,6 +4,8 @@ import { ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors
 import { hashPassword } from '../../utils/password.js';
 import { recordAuditLog } from '../../utils/audit.js';
 import { isSubscriptionCurrentlyActive } from '../../utils/subscription.js';
+import { invalidateGuestMenuCache } from '../guest/guestSession.service.js';
+import { realtimeEmitter } from '../../realtime/realtimeEmitter.js';
 import {
   CreateBranchInput,
   CreateStaffMemberInput,
@@ -57,7 +59,7 @@ export class RestaurantService {
       throw new NotFoundError('Restaurant not found');
     }
 
-    return prisma.$transaction(async (tx) => {
+    const updated = await prisma.$transaction(async (tx) => {
       const updated = await tx.restaurant.update({
         where: { id: restaurantId },
         data: {
@@ -76,8 +78,14 @@ export class RestaurantService {
         metadata: input as Prisma.InputJsonValue,
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return updated;
     });
+    realtimeEmitter.emitRestaurantUpdated(restaurantId, {
+      action: 'RESTAURANT_PROFILE_UPDATED',
+      payAtRestaurantEnabled: updated.payAtRestaurantEnabled,
+    });
+    return updated;
   }
 
   async listBranches(restaurantId: string) {
@@ -147,7 +155,7 @@ export class RestaurantService {
       throw new NotFoundError('Branch not found for this restaurant');
     }
 
-    return prisma.$transaction(async (tx) => {
+    const updated = await prisma.$transaction(async (tx) => {
       const updated = await tx.branch.update({
         where: { id: branchId },
         data: {
@@ -170,8 +178,14 @@ export class RestaurantService {
         metadata: input as Prisma.InputJsonValue,
       });
 
+      invalidateGuestMenuCache(restaurantId);
       return updated;
     });
+    realtimeEmitter.emitRestaurantUpdated(restaurantId, {
+      action: 'BRANCH_UPDATED',
+      branchId,
+    });
+    return updated;
   }
 
   async listStaff(restaurantId: string) {
