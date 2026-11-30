@@ -26,6 +26,7 @@ import { FoodImage } from '../../components/FoodImage';
 import { VegIndicator } from '../../components/StatusText';
 import { useConfirm } from '../../components/common/ConfirmDialog';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
+import { uploadRestaurantMedia } from '../../services/mediaUpload';
 
 interface MenuManagementViewProps {
   restaurant: Restaurant;
@@ -88,6 +89,8 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
   useBodyScrollLock(modalOpen || showCategoryManager);
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
   const [formErrors, setFormErrors] = useState<ValidationErrors>({});
+  const [imageUploading, setImageUploading] = useState(false);
+  const [imageUploadError, setImageUploadError] = useState('');
   const [form, setForm] = useState({
     name: '',
     description: '',
@@ -252,16 +255,21 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
     }));
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setForm((prev) => ({ ...prev, imageUrl: reader.result as string }));
-      }
-    };
-    reader.readAsDataURL(file);
+
+    setImageUploadError('');
+    setImageUploading(true);
+    try {
+      const uploaded = await uploadRestaurantMedia(restaurant.id, file, 'menu-item');
+      setForm((prev) => ({ ...prev, imageUrl: uploaded.url }));
+    } catch (err) {
+      setImageUploadError(err instanceof Error ? err.message : 'Failed to upload food photo.');
+    } finally {
+      setImageUploading(false);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -853,13 +861,26 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                         </option>
                       ))}
                     </select>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleImageUpload}
-                      aria-label="Upload custom food photo"
-                      className="text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border file:border-slate-300 file:bg-slate-50 file:text-xs file:font-semibold"
-                    />
+                    <div className="space-y-1.5">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={imageUploading}
+                        onChange={handleImageUpload}
+                        aria-label="Upload custom food photo"
+                        className="w-full text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border file:border-slate-300 file:bg-slate-50 file:text-xs file:font-semibold disabled:opacity-60"
+                      />
+                      {imageUploading && (
+                        <p className="text-xs text-[#087F5B] font-medium">
+                          Uploading photo...
+                        </p>
+                      )}
+                      {imageUploadError && (
+                        <p role="alert" className="text-xs text-red-600">
+                          {imageUploadError}
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </div>
 

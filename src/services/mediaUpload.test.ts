@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { getOptimizedMediaUrl, validateImageFile } from './mediaUpload.ts';
+
+test('getOptimizedMediaUrl injects Cloudinary WebP/sizing transforms cleanly and preserves other sources', () => {
+  const rawCloudinary =
+    'https://res.cloudinary.com/serveqr/image/upload/v1730000/serveqr/restaurants/r1/menu/biryani.jpg';
+
+  assert.equal(
+    getOptimizedMediaUrl(rawCloudinary, 'card'),
+    'https://res.cloudinary.com/serveqr/image/upload/f_auto,q_auto,w_480,h_360,c_fill/v1730000/serveqr/restaurants/r1/menu/biryani.jpg'
+  );
+  assert.equal(
+    getOptimizedMediaUrl(rawCloudinary, 'avatar'),
+    'https://res.cloudinary.com/serveqr/image/upload/f_auto,q_auto,w_256,h_256,c_fill/v1730000/serveqr/restaurants/r1/menu/biryani.jpg'
+  );
+  assert.equal(
+    getOptimizedMediaUrl(rawCloudinary, 'sheet'),
+    'https://res.cloudinary.com/serveqr/image/upload/f_auto,q_auto,w_900,c_limit/v1730000/serveqr/restaurants/r1/menu/biryani.jpg'
+  );
+
+  // Idempotent if already transformed
+  const alreadyOptimized = getOptimizedMediaUrl(rawCloudinary, 'card');
+  assert.equal(getOptimizedMediaUrl(alreadyOptimized, 'card'), alreadyOptimized);
+
+  // Non-Cloudinary URLs are preserved verbatim
+  assert.equal(
+    getOptimizedMediaUrl('/src/assets/images/food_biryani.jpg', 'card'),
+    '/src/assets/images/food_biryani.jpg'
+  );
+  assert.equal(
+    getOptimizedMediaUrl('data:image/png;base64,AAA', 'avatar'),
+    'data:image/png;base64,AAA'
+  );
+});
+
+test('validateImageFile enforces MIME image types and 5 MB max limit', () => {
+  assert.equal(
+    validateImageFile({ type: 'application/pdf', size: 1000 } as unknown as File),
+    'Please upload a PNG, JPG, SVG, or WebP image file.'
+  );
+  assert.equal(
+    validateImageFile({ type: 'image/jpeg', size: 6 * 1024 * 1024 } as unknown as File, 5),
+    'Image file must be smaller than 5 MB.'
+  );
+  assert.equal(
+    validateImageFile({ type: 'image/webp', size: 512 * 1024 } as unknown as File, 5),
+    null
+  );
+});

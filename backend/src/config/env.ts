@@ -70,6 +70,10 @@ const envSchema = z
     RAZORPAY_KEY_ID: z.string().optional().default('rzp_test_placeholder'),
     RAZORPAY_KEY_SECRET: z.string().optional().default('placeholder_secret'),
     RAZORPAY_WEBHOOK_SECRET: z.string().optional().default('placeholder_webhook_secret'),
+
+    CLOUDINARY_CLOUD_NAME: z.string().trim().optional().default(''),
+    CLOUDINARY_API_KEY: z.string().trim().optional().default(''),
+    CLOUDINARY_API_SECRET: z.string().trim().optional().default(''),
   })
   .transform((data) => ({
     ...data,
@@ -78,6 +82,9 @@ const envSchema = z
       data.ENFORCE_HTTPS !== undefined
         ? data.ENFORCE_HTTPS === 'true'
         : data.NODE_ENV === 'production',
+    IS_CLOUDINARY_CONFIGURED: Boolean(
+      data.CLOUDINARY_CLOUD_NAME && data.CLOUDINARY_API_KEY && data.CLOUDINARY_API_SECRET
+    ),
   }))
   .superRefine((data, ctx) => {
     // CORS origin hygiene applies across all environments
@@ -127,7 +134,34 @@ const envSchema = z
       }
     }
 
+    const cloudinaryValues = [
+      data.CLOUDINARY_CLOUD_NAME,
+      data.CLOUDINARY_API_KEY,
+      data.CLOUDINARY_API_SECRET,
+    ];
+    const setCloudinaryCount = cloudinaryValues.filter(Boolean).length;
+    if (setCloudinaryCount > 0 && setCloudinaryCount < 3) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['CLOUDINARY_CLOUD_NAME'],
+        message:
+          'CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET must all be configured together',
+      });
+    }
+
     if (data.NODE_ENV !== 'production') return;
+
+    if (
+      data.IS_CLOUDINARY_CONFIGURED &&
+      (containsPlaceholderMarker(data.CLOUDINARY_CLOUD_NAME) ||
+        containsPlaceholderMarker(data.CLOUDINARY_API_SECRET))
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['CLOUDINARY_API_SECRET'],
+        message: 'Production Cloudinary credentials cannot use placeholder values',
+      });
+    }
 
     // 1. High-entropy secret checks (never echo raw secret values in issues)
     const secretChecks: {

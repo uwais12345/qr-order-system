@@ -21,6 +21,7 @@ import {
 import type { Restaurant } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
 import { useConfirm } from '../../components/common/ConfirmDialog';
+import { getOptimizedMediaUrl, uploadRestaurantMedia } from '../../services/mediaUpload';
 
 interface RestaurantProps {
   restaurant: Restaurant;
@@ -266,80 +267,29 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
 
   const [logoPreview, setLogoPreview] = useState<string | undefined>(restaurant.logoImageUrl);
   const [logoError, setLogoError] = useState('');
+  const [logoUploading, setLogoUploading] = useState(false);
   const [settings, setSettings] = useState(restaurant.settings);
   const [savedBanner, setSavedBanner] = useState(false);
   const { confirm } = useConfirm();
 
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setLogoError('Please upload a PNG, JPG, SVG, or WebP image file.');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setLogoError('Logo image must be smaller than 5 MB.');
-      return;
-    }
-    setLogoError('');
-    const reader = new FileReader();
-    reader.onload = () => {
-      const rawDataUrl = typeof reader.result === 'string' ? reader.result : undefined;
-      if (!rawDataUrl) return;
-
-      // For vector SVG, store directly
-      if (file.type === 'image/svg+xml') {
-        setLogoPreview(rawDataUrl);
-        updateRestaurantBranding(restaurant.id, { logoImageUrl: rawDataUrl });
-        setSavedBanner(true);
-        window.setTimeout(() => setSavedBanner(false), 2500);
-        return;
-      }
-
-      // For bitmap images, resize using offscreen canvas to max 256x256 px (~15-30KB)
-      // This protects localStorage from quota overflow while ensuring razor-sharp avatar display
-      const img = new Image();
-      img.onload = () => {
-        const maxDim = 256;
-        let w = img.width;
-        let h = img.height;
-        if (w > maxDim || h > maxDim) {
-          if (w > h) {
-            h = Math.round((h * maxDim) / w);
-            w = maxDim;
-          } else {
-            w = Math.round((w * maxDim) / h);
-            h = maxDim;
-          }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, w, h);
-          const optimizedUrl = canvas.toDataURL('image/jpeg', 0.85);
-          setLogoPreview(optimizedUrl);
-          updateRestaurantBranding(restaurant.id, { logoImageUrl: optimizedUrl });
-          setSavedBanner(true);
-          window.setTimeout(() => setSavedBanner(false), 2500);
-        } else {
-          setLogoPreview(rawDataUrl);
-          updateRestaurantBranding(restaurant.id, { logoImageUrl: rawDataUrl });
-          setSavedBanner(true);
-          window.setTimeout(() => setSavedBanner(false), 2500);
-        }
-      };
-      img.onerror = () => {
-        setLogoPreview(rawDataUrl);
-        updateRestaurantBranding(restaurant.id, { logoImageUrl: rawDataUrl });
-        setSavedBanner(true);
-        window.setTimeout(() => setSavedBanner(false), 2500);
-      };
-      img.src = rawDataUrl;
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
+    if (!file) return;
+
+    setLogoError('');
+    setLogoUploading(true);
+    try {
+      const uploaded = await uploadRestaurantMedia(restaurant.id, file, 'restaurant-logo');
+      setLogoPreview(uploaded.url);
+      updateRestaurantBranding(restaurant.id, { logoImageUrl: uploaded.url });
+      setSavedBanner(true);
+      window.setTimeout(() => setSavedBanner(false), 2500);
+    } catch (err) {
+      setLogoError(err instanceof Error ? err.message : 'Failed to upload logo image.');
+    } finally {
+      setLogoUploading(false);
+    }
   };
 
   const handleRemoveLogo = async () => {
@@ -424,7 +374,7 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
             <div className="w-16 h-16 rounded-2xl overflow-hidden border border-slate-200 flex items-center justify-center bg-slate-50 shrink-0">
               {logoPreview ? (
                 <img
-                  src={logoPreview}
+                  src={getOptimizedMediaUrl(logoPreview, 'avatar')}
                   alt={`${profile.name} logo preview`}
                   className="w-full h-full object-cover"
                 />
@@ -442,7 +392,7 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
                 {logoPreview ? 'Custom Logo Active' : 'Using Initials Monogram'}
               </p>
               <p className="text-xs text-slate-500 mt-0.5">
-                PNG, JPG, WebP, or SVG · Recommended square (256×256px, max 2 MB)
+                PNG, JPG, WebP, or SVG · Recommended square (max 5 MB)
               </p>
               {logoError && (
                 <p role="alert" className="text-xs text-red-600 mt-1">
@@ -458,16 +408,18 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
               id="brand-logo-upload"
               type="file"
               accept="image/*"
+              disabled={logoUploading}
               onChange={handleLogoUpload}
               className="sr-only"
               aria-label="Upload restaurant logo"
             />
             <button
               type="button"
+              disabled={logoUploading}
               onClick={() => fileInputRef.current?.click()}
-              className="px-3.5 py-2 text-xs font-semibold text-white bg-[#172B4D] hover:bg-[#10203A] rounded-lg cursor-pointer"
+              className="px-3.5 py-2 text-xs font-semibold text-white bg-[#172B4D] hover:bg-[#10203A] disabled:opacity-60 rounded-lg cursor-pointer"
             >
-              {logoPreview ? 'Replace Logo' : 'Upload Logo'}
+              {logoUploading ? 'Uploading...' : logoPreview ? 'Replace Logo' : 'Upload Logo'}
             </button>
             {logoPreview && (
               <button

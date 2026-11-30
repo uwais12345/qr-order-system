@@ -181,4 +181,31 @@ describe('Production Secret Readiness & Single-Node Guard (Tasks 2 & 3)', () => 
       },
     });
   });
+
+  it('rejects partial or placeholder Cloudinary credentials while keeping optional full omit valid', () => {
+    const partial = parseAndValidateEnv({
+      ...VALID_PROD_ENV,
+      CLOUDINARY_CLOUD_NAME: 'serveqr-prod',
+    });
+    expect(partial.success).toBe(false);
+
+    const placeholderSecret = parseAndValidateEnv({
+      ...VALID_PROD_ENV,
+      CLOUDINARY_CLOUD_NAME: 'serveqr-prod',
+      CLOUDINARY_API_KEY: '1234567890',
+      CLOUDINARY_API_SECRET: 'placeholder_secret_value',
+    });
+    expect(placeholderSecret.success).toBe(false);
+
+    const validFull = parseAndValidateEnv({
+      ...VALID_PROD_ENV,
+      CLOUDINARY_CLOUD_NAME: 'serveqr-prod',
+      CLOUDINARY_API_KEY: '1234567890',
+      CLOUDINARY_API_SECRET: 'AbCdEfGhIjKlMnOpQrStUvWx',
+    });
+    expect(validFull.success).toBe(true);
+    if (validFull.success) {
+      expect(validFull.data.IS_CLOUDINARY_CONFIGURED).toBe(true);
+    }
+  });
 });

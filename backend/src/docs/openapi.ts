@@ -178,6 +178,9 @@ export const openApiSpec = {
     '/restaurants/{restaurantId}/menu': {
       get: { tags: ['Menu & Taxes'], security: [{ BearerAuth: [] }], summary: 'Get full menu categories, items, modifier groups & tax rules', responses: { '200': { description: 'Catalog' } } },
     },
+    '/restaurants/{restaurantId}/media/sign-upload': {
+      post: { tags: ['Media'], security: [{ BearerAuth: [] }], summary: 'Generate a short-lived Cloudinary signed upload ticket scoped to the tenant folder (Owner only)', responses: { '200': { description: 'Signed upload parameters or configured=false fallback signal' } } },
+    },
     '/restaurants/{restaurantId}/orders': {
       get: { tags: ['Orders & KDS'], security: [{ BearerAuth: [] }], summary: 'List KDS queue or restaurant order history', responses: { '200': { description: 'Orders' } } },
     },

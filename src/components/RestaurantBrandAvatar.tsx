@@ -1,5 +1,6 @@
 import React from 'react';
 import type { Restaurant } from '../domain/types';
+import { getOptimizedMediaUrl } from '../services/mediaUpload';
 
 interface RestaurantBrandAvatarProps {
   restaurant: Pick<Restaurant, 'name' | 'logoText' | 'logoColor' | 'logoImageUrl'>;
@@ -21,14 +22,15 @@ export const RestaurantBrandAvatar: React.FC<RestaurantBrandAvatarProps> = ({
   className = '',
 }) => {
   const sizeCls = SIZE_CLASSES[size];
+  const optimizedLogoUrl = getOptimizedMediaUrl(restaurant.logoImageUrl, 'avatar');
 
-  if (restaurant.logoImageUrl) {
+  if (optimizedLogoUrl) {
     return (
       <span
         className={`inline-flex items-center justify-center overflow-hidden bg-white border border-slate-200/90 shrink-0 ${sizeCls} ${className}`}
       >
         <img
-          src={restaurant.logoImageUrl}
+          src={optimizedLogoUrl}
           alt={`${restaurant.name} logo`}
           className="w-full h-full object-cover"
           loading="eager"

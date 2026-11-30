@@ -15,6 +15,7 @@ import tableRoutes from './modules/table/table.routes.js';
 import menuRoutes from './modules/menu/menu.routes.js';
 import orderRoutes from './modules/order/order.routes.js';
 import guestRoutes from './modules/guest/guest.routes.js';
+import mediaRoutes from './modules/media/media.routes.js';
 import {
   guestPaymentRouter,
   restaurantPaymentRouter,
@@ -129,6 +130,7 @@ export function createApp() {
   app.use(`${env.API_PREFIX}/restaurants/:restaurantId/menu`, menuRoutes);
   app.use(`${env.API_PREFIX}/restaurants/:restaurantId/orders`, orderRoutes);
   app.use(`${env.API_PREFIX}/restaurants/:restaurantId/payments`, restaurantPaymentRouter);
+  app.use(`${env.API_PREFIX}/restaurants/:restaurantId/media`, mediaRoutes);
   app.use(`${env.API_PREFIX}/restaurants/:restaurantId`, restaurantRoutes);
   app.use(`${env.API_PREFIX}/guest/payments`, guestPaymentRouter);
   app.use(`${env.API_PREFIX}/guest`, guestRoutes);

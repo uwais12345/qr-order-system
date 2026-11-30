@@ -1,20 +1,28 @@
 import React, { useEffect, useState } from 'react';
 import { UtensilsCrossed } from 'lucide-react';
+import { getOptimizedMediaUrl, type MediaImagePreset } from '../services/mediaUpload';
 
 interface FoodImageProps {
   src?: string;
   alt: string;
   className?: string;
+  preset?: Exclude<MediaImagePreset, 'avatar'>;
 }
 
-export const FoodImage: React.FC<FoodImageProps> = ({ src, alt, className = '' }) => {
+export const FoodImage: React.FC<FoodImageProps> = ({
+  src,
+  alt,
+  className = '',
+  preset = 'card',
+}) => {
+  const optimizedSrc = getOptimizedMediaUrl(src, preset);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setFailed(false);
-  }, [src]);
+  }, [optimizedSrc]);
 
-  if (!src || failed) {
+  if (!optimizedSrc || failed) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-gradient-to-br from-slate-100 to-emerald-50 text-slate-500 ${className}`}
@@ -31,7 +39,7 @@ export const FoodImage: React.FC<FoodImageProps> = ({ src, alt, className = '' }
 
   return (
     <img
-      src={src}
+      src={optimizedSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       loading="eager"

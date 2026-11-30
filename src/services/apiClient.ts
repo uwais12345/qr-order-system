@@ -417,6 +417,23 @@ export const serveqrApi = {
       requestJson<any>(
         `/restaurants/${restaurantId}/payments/summary${branchId ? `?branchId=${branchId}` : ''}`
       ),
+    signMediaUpload: (
+      restaurantId: string,
+      purpose: 'menu-item' | 'restaurant-logo'
+    ) =>
+      requestJson<{
+        configured: boolean;
+        provider: 'cloudinary';
+        uploadUrl?: string;
+        cloudName?: string;
+        apiKey?: string;
+        timestamp?: number;
+        folder?: string;
+        signature?: string;
+      }>(`/restaurants/${restaurantId}/media/sign-upload`, {
+        method: 'POST',
+        body: JSON.stringify({ purpose }),
+      }),
   },
 
   guest: {
