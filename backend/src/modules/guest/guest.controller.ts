@@ -1,7 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
+import { OtpPurpose } from '@prisma/client';
 import { guestSessionService } from './guestSession.service.js';
 import { cartService } from './cart.service.js';
 import { checkoutService } from './checkout.service.js';
+import { otpService } from '../otp/otp.service.js';
 
 export async function createGuestSessionHandler(req: Request, res: Response, next: NextFunction) {
   try {
@@ -98,6 +100,34 @@ export async function getGuestOrderHandler(req: Request, res: Response, next: Ne
       req.params.orderId
     );
     res.json({ success: true, data: order });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function sendGuestOtpHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await otpService.issueChallenge({
+      purpose: OtpPurpose.CUSTOMER_PHONE_CHECKOUT,
+      channel: 'SMS',
+      rawTarget: req.body.phone,
+      guestSessionId: req.guestSession!.id,
+    });
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function verifyGuestOtpHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await otpService.verifyChallenge({
+      purpose: OtpPurpose.CUSTOMER_PHONE_CHECKOUT,
+      rawTarget: req.body.phone,
+      code: req.body.code,
+      guestSessionId: req.guestSession!.id,
+    });
+    res.json({ success: true, data: result });
   } catch (error) {
     next(error);
   }

@@ -10,8 +10,10 @@ import {
   createPlanSchema,
   createRestaurantSchema,
   listRestaurantsQuerySchema,
+  sendOnboardingEmailOtpSchema,
   updatePlanSchema,
   updateRestaurantSchema,
+  verifyOnboardingEmailOtpSchema,
 } from './superAdmin.schema.js';
 import {
   assignSubscriptionHandler,
@@ -22,8 +24,10 @@ import {
   listAuditLogsHandler,
   listPlansHandler,
   listRestaurantsHandler,
+  sendOnboardingEmailOtpHandler,
   updatePlanHandler,
   updateRestaurantHandler,
+  verifyOnboardingEmailOtpHandler,
 } from './superAdmin.controller.js';
 
 const router = Router();
@@ -66,6 +70,17 @@ router.patch(
   '/plans/:planId',
   validateRequest({ params: planParams, body: updatePlanSchema }),
   updatePlanHandler
+);
+
+router.post(
+  '/otp/email/send',
+  validateRequest({ body: sendOnboardingEmailOtpSchema }),
+  sendOnboardingEmailOtpHandler
+);
+router.post(
+  '/otp/email/verify',
+  validateRequest({ body: verifyOnboardingEmailOtpSchema }),
+  verifyOnboardingEmailOtpHandler
 );
 
 router.get(

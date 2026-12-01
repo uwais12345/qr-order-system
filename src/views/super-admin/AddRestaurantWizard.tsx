@@ -16,6 +16,7 @@ import type {
   SubscriptionStatus,
 } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
+import { serveqrApi } from '../../services/apiClient';
 
 interface AddRestaurantWizardProps {
   onClose: () => void;
@@ -29,16 +30,19 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
   onClose,
   onCreated,
 }) => {
-  const { state, createRestaurant } = useServeQR();
+  const { state, backendMode, createRestaurant } = useServeQR();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [errors, setErrors] = useState<ValidationErrors>({});
   const [createdRestaurant, setCreatedRestaurant] = useState<Restaurant | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
 
-  // Prototype Email OTP Verification state
+  // Email OTP Verification state (real backend API when backendMode is enabled, prototype demo otherwise)
   const [emailOtpSent, setEmailOtpSent] = useState(false);
   const [emailOtpInput, setEmailOtpInput] = useState('');
   const [emailVerified, setEmailVerified] = useState(false);
+  const [emailVerificationId, setEmailVerificationId] = useState<string | null>(null);
+  const [emailOtpDevHint, setEmailOtpDevHint] = useState<string | null>(null);
+  const [emailOtpLoading, setEmailOtpLoading] = useState(false);
 
   const defaultStart = new Date().toISOString().slice(0, 10);
   const defaultPro = getPlanConfig('Professional', state.planCatalog);
@@ -68,18 +72,72 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
     subscriptionStatus: 'ACTIVE' as SubscriptionStatus,
   });
 
-  const handleSendEmailOtp = () => {
+  const handleSendEmailOtp = async () => {
     const emailToVerify = form.ownerEmail.trim() || form.email.trim();
     if (!emailToVerify || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailToVerify)) {
       setErrors({ ownerEmail: 'Enter a valid owner email address before sending OTP.' });
       return;
     }
     setErrors({});
+
+    if (backendMode) {
+      setEmailOtpLoading(true);
+      try {
+        const res = await serveqrApi.superAdmin.sendOnboardingEmailOtp(emailToVerify);
+        setEmailOtpSent(true);
+        setEmailVerified(false);
+        setEmailVerificationId(null);
+        setEmailOtpInput('');
+        setEmailOtpDevHint(res.devOtp ?? null);
+      } catch (err) {
+        setErrors({
+          emailOtp: err instanceof Error ? err.message : 'Unable to send email verification OTP.',
+        });
+      } finally {
+        setEmailOtpLoading(false);
+      }
+      return;
+    }
+
     setEmailOtpSent(true);
     setEmailVerified(false);
+    setEmailVerificationId(null);
+    setEmailOtpDevHint(null);
   };
 
-  const handleVerifyEmailOtp = () => {
+  const handleVerifyEmailOtp = async () => {
+    const emailToVerify = form.ownerEmail.trim() || form.email.trim();
+    if (backendMode) {
+      const trimmed = emailOtpInput.trim();
+      if (!/^\d{6}$/.test(trimmed)) {
+        setErrors((prev) => ({
+          ...prev,
+          emailOtp: 'Enter the 6-digit verification code sent to the owner email.',
+        }));
+        return;
+      }
+      setEmailOtpLoading(true);
+      try {
+        const res = await serveqrApi.superAdmin.verifyOnboardingEmailOtp(emailToVerify, trimmed);
+        setEmailVerified(true);
+        setEmailVerificationId(res.verificationId);
+        setEmailOtpDevHint(null);
+        setErrors((prev) => {
+          const next = { ...prev };
+          delete next.emailOtp;
+          return next;
+        });
+      } catch (err) {
+        setErrors((prev) => ({
+          ...prev,
+          emailOtp: err instanceof Error ? err.message : 'Invalid verification OTP.',
+        }));
+      } finally {
+        setEmailOtpLoading(false);
+      }
+      return;
+    }
+
     if (emailOtpInput.trim() === DEMO_EMAIL_OTP) {
       setEmailVerified(true);
       setErrors((prev) => {
@@ -128,6 +186,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
     const rest = createRestaurant({
       ...form,
       emailVerified,
+      ...(emailVerificationId ? { emailVerificationId } : {}),
     });
     setCreatedRestaurant(rest);
   };
@@ -528,6 +587,8 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                       setForm({ ...form, ownerEmail: e.target.value });
                       setEmailVerified(false);
                       setEmailOtpSent(false);
+                      setEmailVerificationId(null);
+                      setEmailOtpDevHint(null);
                     }}
                     placeholder="priya@greenleaf.in"
                     className={`w-full px-3 py-2 text-sm border rounded-lg ${
@@ -558,13 +619,13 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                 </div>
               </div>
 
-              {/* Prototype Email OTP Verification Step */}
+              {/* Email OTP Verification Step */}
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
                     <p className="text-xs font-bold text-[#172B4D] flex items-center gap-1.5">
                       <MailCheck className="w-4 h-4 text-[#087F5B]" />
-                      Email OTP Verification (Prototype Demo)
+                      Email OTP Verification{!backendMode ? ' (Prototype Demo)' : ''}
                     </p>
                     <p className="text-[11px] text-slate-500 mt-0.5">
                       Verify the restaurant owner email before creating the account.
@@ -572,20 +633,39 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                   </div>
                   <button
                     type="button"
+                    disabled={emailOtpLoading}
                     onClick={handleSendEmailOtp}
-                    className="px-3 py-1.5 text-xs font-semibold text-white bg-[#172B4D] hover:bg-[#10203A] rounded-lg cursor-pointer self-start sm:self-auto whitespace-nowrap"
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-[#172B4D] hover:bg-[#10203A] disabled:opacity-60 rounded-lg cursor-pointer self-start sm:self-auto whitespace-nowrap"
                   >
-                    {emailOtpSent ? 'Resend Verification OTP' : 'Send Verification OTP'}
+                    {emailOtpLoading
+                      ? 'Sending...'
+                      : emailOtpSent
+                      ? 'Resend Verification OTP'
+                      : 'Send Verification OTP'}
                   </button>
                 </div>
 
                 {emailOtpSent && !emailVerified && (
                   <div className="space-y-2.5 pt-2 border-t border-slate-200">
-                    <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                      Prototype Mode: Demo OTP sent to{' '}
-                      <span className="font-mono font-semibold">{form.ownerEmail}</span> — use code{' '}
-                      <strong className="font-mono">{DEMO_EMAIL_OTP}</strong>
-                    </div>
+                    {backendMode ? (
+                      <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-[#172B4D]">
+                        Verification OTP sent to{' '}
+                        <span className="font-mono font-semibold">{form.ownerEmail || form.email}</span>
+                        {emailOtpDevHint ? (
+                          <>
+                            {' '}— Dev code: <strong className="font-mono">{emailOtpDevHint}</strong>
+                          </>
+                        ) : (
+                          '. Enter the 6-digit code from your email.'
+                        )}
+                      </div>
+                    ) : (
+                      <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                        Prototype Mode: Demo OTP sent to{' '}
+                        <span className="font-mono font-semibold">{form.ownerEmail}</span> — use code{' '}
+                        <strong className="font-mono">{DEMO_EMAIL_OTP}</strong>
+                      </div>
+                    )}
                     <div className="flex gap-2">
                       <input
                         id="wiz-email-otp"
@@ -599,10 +679,11 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                       />
                       <button
                         type="button"
+                        disabled={emailOtpLoading}
                         onClick={handleVerifyEmailOtp}
-                        className="px-4 py-2 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer"
+                        className="px-4 py-2 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
                       >
-                        Verify Email
+                        {emailOtpLoading ? 'Verifying...' : 'Verify Email'}
                       </button>
                     </div>
                   </div>

@@ -24,6 +24,7 @@ export const createRestaurantSchema = z.object({
   planCode: z.string().min(1).default('BASIC'),
   subscriptionStatus: z.nativeEnum(SubscriptionStatus).optional().default(SubscriptionStatus.ACTIVE),
   subscriptionEndsAt: z.string().datetime().optional(),
+  emailVerificationId: z.string().uuid('Valid emailVerificationId is required').optional(),
 });
 
 export const updateRestaurantSchema = z.object({
@@ -31,6 +32,19 @@ export const updateRestaurantSchema = z.object({
   logoUrl: safeMediaUrlSchema('logo URL').optional().nullable(),
   status: z.nativeEnum(RestaurantStatus).optional(),
   payAtRestaurantEnabled: z.boolean().optional(),
+  otpVerificationEnabled: z.boolean().optional(),
+});
+
+export const sendOnboardingEmailOtpSchema = z.object({
+  email: z.string().email('Valid email address is required'),
+});
+
+export const verifyOnboardingEmailOtpSchema = z.object({
+  email: z.string().email('Valid email address is required'),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Verification OTP must be a 6-digit numeric code'),
 });
 
 export const createPlanSchema = z.object({

@@ -1,4 +1,5 @@
 import {
+  OtpPurpose,
   PlatformRole,
   Prisma,
   RestaurantRole,
@@ -6,11 +7,13 @@ import {
   SubscriptionStatus,
   TaxCalculationType,
 } from '@prisma/client';
+import { env } from '../../config/env.js';
 import { prisma } from '../../config/prisma.js';
 import { hashPassword } from '../../utils/password.js';
-import { ConflictError, NotFoundError } from '../../utils/errors.js';
+import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors.js';
 import { recordAuditLog } from '../../utils/audit.js';
 import { invalidateGuestMenuCache } from '../guest/guestSession.service.js';
+import { otpService } from '../otp/otp.service.js';
 import { realtimeEmitter } from '../../realtime/realtimeEmitter.js';
 import {
   AssignSubscriptionInput,
@@ -163,6 +166,10 @@ export class SuperAdminService {
       throw new NotFoundError(`Subscription plan "${input.planCode}" not found`);
     }
 
+    if (!input.emailVerificationId && env.REQUIRE_ONBOARDING_EMAIL_OTP === 'true') {
+      throw new BadRequestError('Owner email OTP verification is required before onboarding');
+    }
+
     const passwordHash = await hashPassword(input.ownerPassword);
     const startsAt = new Date();
     const endsAt = input.subscriptionEndsAt
@@ -170,6 +177,15 @@ export class SuperAdminService {
       : new Date(new Date().setMonth(startsAt.getMonth() + (plan.billingPeriod === 'ANNUAL' ? 12 : 1)));
 
     return prisma.$transaction(async (tx) => {
+      if (input.emailVerificationId) {
+        await otpService.consumeVerifiedChallengeById(
+          tx,
+          input.emailVerificationId,
+          OtpPurpose.OWNER_ONBOARDING_EMAIL,
+          normalizedEmail
+        );
+      }
+
       const tenant = await tx.tenant.create({
         data: {
           name: input.tenantName || input.name,
@@ -256,6 +272,7 @@ export class SuperAdminService {
           slug: restaurant.slug,
           planCode: plan.code,
           ownerEmail: ownerUser.email,
+          emailVerified: Boolean(input.emailVerificationId),
         },
       });
 
@@ -290,6 +307,7 @@ export class SuperAdminService {
           logoUrl: input.logoUrl,
           status: input.status,
           payAtRestaurantEnabled: input.payAtRestaurantEnabled,
+          otpVerificationEnabled: input.otpVerificationEnabled,
         },
       });
 

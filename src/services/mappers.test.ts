@@ -133,6 +133,7 @@ test('mapBackendMenuToUi, mapBackendTableToUi, and mapBackendRestaurantToUi tran
     name: 'ABC Restaurant',
     status: 'ACTIVE',
     payAtRestaurantEnabled: true,
+    otpVerificationEnabled: true,
     branches: [{ id: 'br-1', name: 'Main Branch', city: 'Bengaluru' }],
     taxRules: [
       { rate: '2.50', calculationType: 'PERCENTAGE', isActive: true },
@@ -140,8 +141,23 @@ test('mapBackendMenuToUi, mapBackendTableToUi, and mapBackendRestaurantToUi tran
     ],
   });
   assert.equal(rest.settings.payAtRestaurantEnabled, true);
+  assert.equal(rest.settings.customerSettings.otpVerificationEnabled, true);
   assert.equal(rest.settings.taxRatePercent, 5);
   assert.equal(rest.branches[0].isMain, true);
+
+  const updatedRest = mapBackendRestaurantToUi(
+    {
+      id: 'rst-1',
+      slug: 'abc-restaurant',
+      name: 'ABC Restaurant',
+      status: 'ACTIVE',
+      payAtRestaurantEnabled: false,
+      otpVerificationEnabled: false,
+      branches: [{ id: 'br-1', name: 'Main Branch', city: 'Bengaluru' }],
+    },
+    rest
+  );
+  assert.equal(updatedRest.settings.customerSettings.otpVerificationEnabled, false);
 });
 
 test('mapUiSubscriptionStatusToBackend, mapBackendPlansToUi, and mapBackendAuditLogsToUiActivities sync Super Admin state', () => {

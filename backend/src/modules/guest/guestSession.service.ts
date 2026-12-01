@@ -189,6 +189,7 @@ export class GuestSessionService {
         slug: restaurant.slug,
         logoUrl: restaurant.logoUrl,
         payAtRestaurantEnabled: restaurant.payAtRestaurantEnabled,
+        otpVerificationEnabled: Boolean(restaurant.otpVerificationEnabled),
       },
       branch: {
         id: branch.id,
@@ -254,6 +255,7 @@ export class GuestSessionService {
         slug: guestSession.restaurantSlug,
         logoUrl: guestSession.restaurantLogoUrl,
         payAtRestaurantEnabled: guestSession.payAtRestaurantEnabled,
+        otpVerificationEnabled: Boolean(guestSession.otpVerificationEnabled),
       },
       branch: {
         id: guestSession.branchId,

@@ -32,7 +32,27 @@ export const placeOrderSchema = z.object({
   acceptPriceChanges: z.boolean().optional().default(false),
 });
 
+export const sendGuestOtpSchema = z.object({
+  phone: z
+    .string()
+    .trim()
+    .refine((val) => isValidIndianMobile(val), 'Please enter a valid 10-digit Indian mobile number'),
+});
+
+export const verifyGuestOtpSchema = z.object({
+  phone: z
+    .string()
+    .trim()
+    .refine((val) => isValidIndianMobile(val), 'Please enter a valid 10-digit Indian mobile number'),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Verification OTP must be a 6-digit numeric code'),
+});
+
 export type CreateGuestSessionInput = z.infer<typeof createGuestSessionSchema>;
 export type AddCartItemInput = z.infer<typeof addCartItemSchema>;
 export type UpdateCartItemInput = z.infer<typeof updateCartItemSchema>;
 export type PlaceOrderInput = z.infer<typeof placeOrderSchema>;
+export type SendGuestOtpInput = z.infer<typeof sendGuestOtpSchema>;
+export type VerifyGuestOtpInput = z.infer<typeof verifyGuestOtpSchema>;

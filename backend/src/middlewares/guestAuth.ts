@@ -114,6 +114,7 @@ export function requireGuestSession(options: RequireGuestSessionOptions = {}) {
         restaurantSlug: restaurant.slug,
         restaurantLogoUrl: restaurant.logoUrl,
         payAtRestaurantEnabled: restaurant.payAtRestaurantEnabled,
+        otpVerificationEnabled: Boolean(restaurant.otpVerificationEnabled),
         customerName: session.customerName,
         customerPhone: session.customerPhone,
         isOperational,

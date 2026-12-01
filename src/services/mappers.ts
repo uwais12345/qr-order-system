@@ -310,12 +310,17 @@ export function mapBackendRestaurantToUi(dto: any, existing?: Restaurant): Resta
       estimatedPrepBufferMin: existing?.settings.estimatedPrepBufferMin ?? 3,
       welcomeMessage: existing?.settings.welcomeMessage ?? `Welcome to ${dto.name}.`,
       payAtRestaurantEnabled: Boolean(dto.payAtRestaurantEnabled),
-      customerSettings: existing?.settings.customerSettings ?? {
-        guestOrderingEnabled: true,
-        customerNameRequirement: 'Mandatory',
-        mobileNumberRequirement: 'Mandatory',
-        otpVerificationEnabled: false,
-        waiterApprovalRequired: false,
+      customerSettings: {
+        guestOrderingEnabled: existing?.settings.customerSettings?.guestOrderingEnabled ?? true,
+        customerNameRequirement:
+          existing?.settings.customerSettings?.customerNameRequirement ?? 'Mandatory',
+        mobileNumberRequirement:
+          existing?.settings.customerSettings?.mobileNumberRequirement ?? 'Mandatory',
+        otpVerificationEnabled:
+          typeof dto.otpVerificationEnabled === 'boolean'
+            ? dto.otpVerificationEnabled
+            : existing?.settings.customerSettings?.otpVerificationEnabled ?? false,
+        waiterApprovalRequired: existing?.settings.customerSettings?.waiterApprovalRequired ?? false,
       },
     },
   };

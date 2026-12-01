@@ -189,6 +189,23 @@ export const serveqrApi = {
         tokenStore.setStaffTokens(null, null);
       }
     },
+    requestPasswordReset: (email: string) =>
+      requestJson<{ sent: boolean; message: string }>('/auth/password-reset/request', {
+        method: 'POST',
+        authMode: 'none',
+        body: JSON.stringify({ email }),
+      }),
+    confirmPasswordReset: (payload: { email: string; code: string; newPassword: string }) =>
+      requestJson<{ reset: boolean }>('/auth/password-reset/confirm', {
+        method: 'POST',
+        authMode: 'none',
+        body: JSON.stringify(payload),
+      }),
+    changePassword: (payload: { currentPassword: string; newPassword: string }) =>
+      requestJson<{ changed: boolean }>('/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
   },
 
   superAdmin: {
@@ -222,6 +239,28 @@ export const serveqrApi = {
       }),
     listAuditLogs: (restaurantId?: string) =>
       requestJson<any>(`/super-admin/audit-logs${restaurantId ? `?restaurantId=${restaurantId}` : ''}`),
+    sendOnboardingEmailOtp: (email: string) =>
+      requestJson<{
+        challengeId: string;
+        channel: 'EMAIL';
+        expiresInSeconds: number;
+        resendCooldownSeconds: number;
+        deliveryProvider: string;
+        devOtp?: string;
+      }>('/super-admin/otp/email/send', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      }),
+    verifyOnboardingEmailOtp: (email: string, code: string) =>
+      requestJson<{
+        verified: boolean;
+        verificationId: string;
+        target: string;
+        verifiedAt: string;
+      }>('/super-admin/otp/email/verify', {
+        method: 'POST',
+        body: JSON.stringify({ email, code }),
+      }),
   },
 
   restaurant: {
@@ -494,6 +533,30 @@ export const serveqrApi = {
     listOrders: () => requestJson<any[]>('/guest/orders', { authMode: 'guest' }),
     getOrder: (orderId: string) =>
       requestJson<any>(`/guest/orders/${orderId}`, { authMode: 'guest' }),
+    sendOtp: (phone: string) =>
+      requestJson<{
+        challengeId: string;
+        channel: 'SMS';
+        expiresInSeconds: number;
+        resendCooldownSeconds: number;
+        deliveryProvider: string;
+        devOtp?: string;
+      }>('/guest/otp/send', {
+        method: 'POST',
+        authMode: 'guest',
+        body: JSON.stringify({ phone }),
+      }),
+    verifyOtp: (phone: string, code: string) =>
+      requestJson<{
+        verified: boolean;
+        verificationId: string;
+        target: string;
+        verifiedAt: string;
+      }>('/guest/otp/verify', {
+        method: 'POST',
+        authMode: 'guest',
+        body: JSON.stringify({ phone, code }),
+      }),
     createRazorpayOrder: (orderId: string) =>
       requestJson<any>('/guest/payments/create-order', {
         method: 'POST',

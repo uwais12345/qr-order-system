@@ -1,9 +1,16 @@
 import crypto from 'crypto';
+import { OtpPurpose } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
-import { verifyPassword } from '../../utils/password.js';
+import { hashPassword, verifyPassword } from '../../utils/password.js';
 import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from '../../utils/jwt.js';
-import { UnauthorizedError } from '../../utils/errors.js';
-import { LoginInput } from './auth.schema.js';
+import { BadRequestError, TooManyRequestsError, UnauthorizedError } from '../../utils/errors.js';
+import { recordAuditLog } from '../../utils/audit.js';
+import { otpService } from '../otp/otp.service.js';
+import {
+  ChangePasswordInput,
+  ConfirmPasswordResetInput,
+  LoginInput,
+} from './auth.schema.js';
 
 const revokedRefreshTokens = new Map<string, number>();
 
@@ -194,6 +201,114 @@ export class AuthService {
     }
 
     return user;
+  }
+
+  async requestPasswordReset(rawEmail: string) {
+    const normalizedEmail = rawEmail.toLowerCase().trim();
+    const user = await prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true, status: true },
+    });
+
+    if (user && user.status === 'ACTIVE') {
+      try {
+        await otpService.issueChallenge({
+          purpose: OtpPurpose.AUTH_PASSWORD_RESET,
+          channel: 'EMAIL',
+          rawTarget: normalizedEmail,
+          userId: user.id,
+          subject: 'ServeQR Password Reset Verification Code',
+          allowDevOtp: false,
+        });
+      } catch (error) {
+        if (!(error instanceof TooManyRequestsError)) {
+          throw error;
+        }
+      }
+    }
+
+    return {
+      sent: true,
+      message: 'If an active account exists for that email, a password reset OTP has been sent.',
+    };
+  }
+
+  async confirmPasswordReset(input: ConfirmPasswordResetInput) {
+    const normalizedEmail = input.email.toLowerCase().trim();
+    const user = await prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true, status: true },
+    });
+
+    if (!user || user.status !== 'ACTIVE') {
+      throw new BadRequestError('No active verification OTP found. Please request a new OTP.');
+    }
+
+    const verified = await otpService.verifyChallenge({
+      purpose: OtpPurpose.AUTH_PASSWORD_RESET,
+      rawTarget: normalizedEmail,
+      code: input.code,
+    });
+
+    const passwordHash = await hashPassword(input.newPassword);
+    await prisma.$transaction(async (tx) => {
+      await otpService.consumeVerifiedChallengeById(
+        tx,
+        verified.verificationId,
+        OtpPurpose.AUTH_PASSWORD_RESET,
+        normalizedEmail
+      );
+      await tx.user.update({
+        where: { id: user.id },
+        data: { passwordHash },
+      });
+      await recordAuditLog(tx, {
+        actorUserId: user.id,
+        action: 'PASSWORD_RESET_COMPLETED',
+        entityType: 'User',
+        entityId: user.id,
+        metadata: { email: normalizedEmail },
+      });
+    });
+
+    return { reset: true };
+  }
+
+  async changePassword(userId: string, input: ChangePasswordInput) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, passwordHash: true, status: true },
+    });
+
+    if (!user || user.status !== 'ACTIVE') {
+      throw new UnauthorizedError('Account not found or deactivated');
+    }
+
+    const matches = await verifyPassword(input.currentPassword, user.passwordHash);
+    if (!matches) {
+      throw new UnauthorizedError('Current password is incorrect');
+    }
+
+    if (input.currentPassword === input.newPassword) {
+      throw new BadRequestError('New password must be different from your current password');
+    }
+
+    const passwordHash = await hashPassword(input.newPassword);
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: { passwordHash },
+      });
+      await recordAuditLog(tx, {
+        actorUserId: user.id,
+        action: 'PASSWORD_CHANGED',
+        entityType: 'User',
+        entityId: user.id,
+        metadata: { email: user.email },
+      });
+    });
+
+    return { changed: true };
   }
 }
 

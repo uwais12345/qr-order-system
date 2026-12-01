@@ -66,6 +66,7 @@ export class RestaurantService {
           name: input.name,
           logoUrl: input.logoUrl,
           payAtRestaurantEnabled: input.payAtRestaurantEnabled,
+          otpVerificationEnabled: input.otpVerificationEnabled,
         },
       });
 
