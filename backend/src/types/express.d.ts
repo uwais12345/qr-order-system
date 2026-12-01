@@ -49,6 +49,7 @@ export interface GuestSessionContext {
   restaurantSlug: string;
   restaurantLogoUrl: string | null;
   payAtRestaurantEnabled: boolean;
+  otpVerificationEnabled?: boolean;
   customerName: string | null;
   customerPhone: string | null;
   isOperational: boolean;

@@ -7,7 +7,9 @@ import {
   addCartItemSchema,
   createGuestSessionSchema,
   placeOrderSchema,
+  sendGuestOtpSchema,
   updateCartItemSchema,
+  verifyGuestOtpSchema,
 } from './guest.schema.js';
 import {
   addCartItemHandler,
@@ -19,7 +21,9 @@ import {
   listGuestOrdersHandler,
   placeOrderHandler,
   removeCartItemHandler,
+  sendGuestOtpHandler,
   updateCartItemHandler,
+  verifyGuestOtpHandler,
 } from './guest.controller.js';
 
 const router = Router();
@@ -40,12 +44,42 @@ const guestActionLimiter = rateLimit({
   },
 });
 
+const guestOtpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: {
+      message: 'Too many OTP verification attempts from this device, please wait.',
+      statusCode: 429,
+    },
+  },
+});
+
 // QR validation & guest session creation (public, rate-limited)
 router.post(
   '/sessions',
   guestActionLimiter,
   validateRequest({ body: createGuestSessionSchema }),
   createGuestSessionHandler
+);
+
+// Guest mobile OTP send/verify before checkout
+router.post(
+  '/otp/send',
+  guestOtpLimiter,
+  requireGuestSession({ enforceOperational: true }),
+  validateRequest({ body: sendGuestOtpSchema }),
+  sendGuestOtpHandler
+);
+router.post(
+  '/otp/verify',
+  guestOtpLimiter,
+  requireGuestSession({ enforceOperational: true }),
+  validateRequest({ body: verifyGuestOtpSchema }),
+  verifyGuestOtpHandler
 );
 
 // Menu browsing (requires active guest session + operational restaurant/subscription)

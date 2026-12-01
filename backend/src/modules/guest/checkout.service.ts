@@ -136,6 +136,21 @@ export class CheckoutService {
             throw new BadRequestError('Pay at Restaurant is not enabled for this restaurant');
           }
 
+          if (restaurant.otpVerificationEnabled) {
+            const sessionVerification = await tx.guestSession.findUnique({
+              where: { id: guestSession.id },
+              select: { verifiedPhone: true, phoneVerifiedAt: true },
+            });
+            if (
+              !sessionVerification?.phoneVerifiedAt ||
+              sessionVerification.verifiedPhone !== normalizedPhone
+            ) {
+              throw new BadRequestError(
+                'Mobile OTP verification is required for this phone number before checkout'
+              );
+            }
+          }
+
           const activeCart = await tx.cart.findFirst({
             where: { guestSessionId: guestSession.id, status: CartStatus.ACTIVE },
             orderBy: { createdAt: 'desc' },

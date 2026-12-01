@@ -107,6 +107,7 @@ export interface CreateRestaurantInput {
   ownerPhone: string;
   accountStatus?: RestaurantStatus;
   emailVerified?: boolean;
+  emailVerificationId?: string;
   subscriptionPlan: SubscriptionPlan;
   billingCycle: BillingCycle;
   customMonthlyPriceInr?: number;
@@ -972,6 +973,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
             state: newRestaurant.state,
             pincode: newRestaurant.postalCode,
             planCode: newRestaurant.subscriptionPlan.toUpperCase(),
+            ...(input.emailVerificationId ? { emailVerificationId: input.emailVerificationId } : {}),
           })
           .then(() => refreshFromBackend())
           .catch((err) => setBackendError(err instanceof Error ? err.message : 'Failed to create restaurant'));
@@ -1357,6 +1359,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         void Promise.all([
           serveqrApi.restaurant.updateProfile(restaurantId, {
             payAtRestaurantEnabled: settings.payAtRestaurantEnabled,
+            otpVerificationEnabled: settings.customerSettings.otpVerificationEnabled,
           }),
           syncBackendTaxRules(
             restaurantId,

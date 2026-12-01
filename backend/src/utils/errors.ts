@@ -42,6 +42,12 @@ export class ConflictError extends AppError {
   }
 }
 
+export class TooManyRequestsError extends AppError {
+  constructor(message = 'Too many requests. Please wait before trying again.', details?: unknown) {
+    super(message, 429, details);
+  }
+}
+
 export class SubscriptionInactiveError extends AppError {
   constructor(message = 'Restaurant subscription is inactive or expired. Ordering is restricted.') {
     super(message, 402);

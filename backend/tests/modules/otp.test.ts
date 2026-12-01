@@ -1,0 +1,579 @@
+import crypto from 'crypto';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import request from 'supertest';
+import {
+  GuestSessionStatus,
+  OtpPurpose,
+  OtpStatus,
+  PlatformRole,
+  RestaurantStatus,
+  SubscriptionStatus,
+  TableStatus,
+} from '@prisma/client';
+import { createApp } from '../../src/app.js';
+import { prisma } from '../../src/config/prisma.js';
+import { generateAccessToken } from '../../src/utils/jwt.js';
+import { hashPassword, verifyPassword } from '../../src/utils/password.js';
+import { hashGuestToken } from '../../src/utils/token.js';
+import { otpNotifier } from '../../src/modules/otp/otp.notifier.js';
+import {
+  generateNumericOtp,
+  hashOtpCode,
+  verifyOtpHash,
+} from '../../src/modules/otp/otp.service.js';
+
+const {
+  challenges,
+  users,
+  guestSessions,
+  auditLogs,
+  rstId,
+  branchId,
+  tableId,
+  sessionId,
+  rawGuestToken,
+  superAdminId,
+  ownerUserId,
+  txClient,
+} = vi.hoisted(() => {
+  const challengeRows: any[] = [];
+  const userMap = new Map<string, any>();
+  const guestSessionMap = new Map<string, any>();
+  const auditLogRows: any[] = [];
+
+  const mockRstId = '11111111-1111-4111-8111-111111111111';
+  const mockBranchId = '22222222-2222-4222-8222-222222222222';
+  const mockTableId = '33333333-3333-4333-8333-333333333333';
+  const mockSessionId = '44444444-4444-4444-8444-444444444444';
+  const mockGuestToken = 'guest-otp-capability-token-999';
+  const mockSuperAdminId = '55555555-5555-4555-8555-555555555555';
+  const mockOwnerUserId = '66666666-6666-4666-8666-666666666666';
+
+  let seq = 0;
+  const nextUuid = () => {
+    seq += 1;
+    const hex = seq.toString(16).padStart(12, '0');
+    return `99999999-9999-4999-8999-${hex}`;
+  };
+
+  const matchChallengeWhere = (row: any, where: Record<string, any> | undefined): boolean => {
+    if (!where) return true;
+    if (where.id && row.id !== where.id) return false;
+    if (where.purpose && row.purpose !== where.purpose) return false;
+    if (where.target && row.target !== where.target) return false;
+    if (where.status && row.status !== where.status) return false;
+    if (where.guestSessionId && row.guestSessionId !== where.guestSessionId) return false;
+    if (Object.prototype.hasOwnProperty.call(where, 'consumedAt') && where.consumedAt === null) {
+      if (row.consumedAt !== null) return false;
+    }
+    return true;
+  };
+
+  const client: any = {
+    otpChallenge: {
+      findFirst: vi.fn(async ({ where }: any) => {
+        const matches = challengeRows
+          .filter((c) => matchChallengeWhere(c, where))
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        return matches[0] ?? null;
+      }),
+      findUnique: vi.fn(async ({ where }: any) => {
+        return challengeRows.find((c) => c.id === where.id) ?? null;
+      }),
+      create: vi.fn(async ({ data }: any) => {
+        const row = {
+          id: nextUuid(),
+          purpose: data.purpose,
+          channel: data.channel,
+          target: data.target,
+          codeHash: data.codeHash,
+          status: data.status,
+          attempts: data.attempts ?? 0,
+          maxAttempts: data.maxAttempts ?? 5,
+          expiresAt: data.expiresAt,
+          lastSentAt: data.lastSentAt,
+          verifiedAt: null,
+          consumedAt: null,
+          guestSessionId: data.guestSessionId ?? null,
+          userId: data.userId ?? null,
+          createdAt: new Date(),
+        };
+        challengeRows.push(row);
+        return row;
+      }),
+      update: vi.fn(async ({ where, data }: any) => {
+        const row = challengeRows.find((c) => c.id === where.id);
+        if (!row) throw new Error('Challenge not found');
+        Object.assign(row, data);
+        return row;
+      }),
+      updateMany: vi.fn(async ({ where, data }: any) => {
+        let count = 0;
+        for (const row of challengeRows) {
+          if (matchChallengeWhere(row, where)) {
+            Object.assign(row, data);
+            count += 1;
+          }
+        }
+        return { count };
+      }),
+    },
+    guestSession: {
+      findUnique: vi.fn(async ({ where }: any) => {
+        if (where.id) return guestSessionMap.get(where.id) ?? null;
+        if (where.accessTokenHash) {
+          for (const s of guestSessionMap.values()) {
+            if (s.accessTokenHash === where.accessTokenHash) return s;
+          }
+        }
+        return null;
+      }),
+      update: vi.fn(async ({ where, data }: any) => {
+        const session = guestSessionMap.get(where.id);
+        if (!session) throw new Error('Guest session not found');
+        Object.assign(session, data);
+        return session;
+      }),
+    },
+    user: {
+      findUnique: vi.fn(async ({ where }: any) => {
+        if (where.id) return userMap.get(where.id) ?? null;
+        if (where.email) {
+          for (const u of userMap.values()) {
+            if (u.email === where.email) return u;
+          }
+        }
+        return null;
+      }),
+      create: vi.fn(async ({ data }: any) => {
+        const row = {
+          id: nextUuid(),
+          email: data.email,
+          displayName: data.displayName,
+          passwordHash: data.passwordHash,
+          platformRole: data.platformRole,
+          status: 'ACTIVE',
+          memberships: [],
+        };
+        userMap.set(row.id, row);
+        return row;
+      }),
+      update: vi.fn(async ({ where, data }: any) => {
+        const user = userMap.get(where.id);
+        if (!user) throw new Error('User not found');
+        Object.assign(user, data);
+        return user;
+      }),
+    },
+    restaurant: {
+      findUnique: vi.fn(async ({ where }: any) => {
+        if (where.id === mockRstId) {
+          return {
+            id: mockRstId,
+            name: 'ABC Restaurant',
+            slug: 'abc-restaurant',
+            status: 'ACTIVE',
+            payAtRestaurantEnabled: false,
+            otpVerificationEnabled: true,
+            subscriptions: [
+              {
+                status: 'ACTIVE',
+                endsAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+              },
+            ],
+          };
+        }
+        return null;
+      }),
+      create: vi.fn(async ({ data }: any) => ({
+        id: nextUuid(),
+        ...data,
+      })),
+    },
+    tenant: {
+      create: vi.fn(async ({ data }: any) => ({ id: nextUuid(), ...data })),
+    },
+    branch: {
+      create: vi.fn(async ({ data }: any) => ({ id: nextUuid(), ...data })),
+    },
+    restaurantMembership: {
+      create: vi.fn(async ({ data }: any) => ({ id: nextUuid(), ...data })),
+    },
+    restaurantSubscription: {
+      create: vi.fn(async ({ data }: any) => ({ id: nextUuid(), ...data })),
+    },
+    taxRule: {
+      createMany: vi.fn(async () => ({ count: 2 })),
+    },
+    subscriptionPlan: {
+      findUnique: vi.fn(async ({ where }: any) => ({
+        id: 'plan-pro',
+        code: where.code,
+        billingPeriod: 'MONTHLY',
+      })),
+    },
+    cart: {
+      findFirst: vi.fn(async () => null),
+    },
+    auditLog: {
+      create: vi.fn(async ({ data }: any) => {
+        auditLogRows.push(data);
+        return { id: nextUuid(), ...data };
+      }),
+    },
+  };
+
+  return {
+    challenges: challengeRows,
+    users: userMap,
+    guestSessions: guestSessionMap,
+    auditLogs: auditLogRows,
+    rstId: mockRstId,
+    branchId: mockBranchId,
+    tableId: mockTableId,
+    sessionId: mockSessionId,
+    rawGuestToken: mockGuestToken,
+    superAdminId: mockSuperAdminId,
+    ownerUserId: mockOwnerUserId,
+    txClient: client,
+  };
+});
+
+vi.mock('../../src/config/prisma.js', () => ({
+  prisma: {
+    otpChallenge: txClient.otpChallenge,
+    guestSession: txClient.guestSession,
+    user: txClient.user,
+    restaurant: txClient.restaurant,
+    subscriptionPlan: txClient.subscriptionPlan,
+    auditLog: txClient.auditLog,
+    $transaction: vi.fn(async (cb: any) => cb(txClient)),
+    $queryRaw: vi.fn(async () => [{ '?column?': 1 }]),
+  },
+}));
+
+describe('OTP Verification End-to-End Scenarios', () => {
+  const app = createApp();
+
+  const superAdminToken = generateAccessToken({
+    userId: superAdminId,
+    email: 'admin@serveqr.io',
+    platformRole: PlatformRole.SUPER_ADMIN,
+  });
+
+  const staffToken = generateAccessToken({
+    userId: ownerUserId,
+    email: 'owner@abc.in',
+    platformRole: PlatformRole.RESTAURANT_USER,
+  });
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    challenges.length = 0;
+    users.clear();
+    guestSessions.clear();
+    auditLogs.length = 0;
+
+    users.set(superAdminId, {
+      id: superAdminId,
+      email: 'admin@serveqr.io',
+      displayName: 'Super Admin',
+      passwordHash: await hashPassword('serveqr2026'),
+      platformRole: PlatformRole.SUPER_ADMIN,
+      status: 'ACTIVE',
+      memberships: [],
+    });
+
+    users.set(ownerUserId, {
+      id: ownerUserId,
+      email: 'owner@abc.in',
+      displayName: 'Owner ABC',
+      passwordHash: await hashPassword('InitialPass#1'),
+      platformRole: PlatformRole.RESTAURANT_USER,
+      status: 'ACTIVE',
+      memberships: [],
+    });
+
+    guestSessions.set(sessionId, {
+      id: sessionId,
+      qrTokenId: 'qr-1',
+      diningTableId: tableId,
+      accessTokenHash: hashGuestToken(rawGuestToken),
+      customerName: null,
+      customerPhone: null,
+      verifiedPhone: null,
+      phoneVerifiedAt: null,
+      status: GuestSessionStatus.ACTIVE,
+      startedAt: new Date(),
+      expiresAt: new Date(Date.now() + 6 * 60 * 60 * 1000),
+      diningTable: {
+        id: tableId,
+        tableCode: 'T01',
+        displayName: 'Table T01',
+        status: TableStatus.ACTIVE,
+        branch: {
+          id: branchId,
+          name: 'Main Branch',
+          status: 'ACTIVE',
+          restaurant: {
+            id: rstId,
+            name: 'ABC Restaurant',
+            slug: 'abc-restaurant',
+            logoUrl: null,
+            status: RestaurantStatus.ACTIVE,
+            payAtRestaurantEnabled: false,
+            otpVerificationEnabled: true,
+            subscriptions: [
+              {
+                status: SubscriptionStatus.ACTIVE,
+                endsAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+              },
+            ],
+          },
+        },
+      },
+    });
+  });
+
+  it('generates 6-digit OTPs and validates HMAC-SHA256 hashes with timing-safe comparison', () => {
+    const code = generateNumericOtp();
+    expect(code).toMatch(/^\d{6}$/);
+
+    const digest = hashOtpCode(OtpPurpose.CUSTOMER_PHONE_CHECKOUT, '9876543210', code);
+    expect(digest).not.toBe(code);
+    expect(digest).toHaveLength(64);
+
+    expect(
+      verifyOtpHash(OtpPurpose.CUSTOMER_PHONE_CHECKOUT, '9876543210', code, digest)
+    ).toBe(true);
+    expect(
+      verifyOtpHash(OtpPurpose.CUSTOMER_PHONE_CHECKOUT, '9876543210', '000000', digest)
+    ).toBe(false);
+    expect(
+      verifyOtpHash(OtpPurpose.OWNER_ONBOARDING_EMAIL, '9876543210', code, digest)
+    ).toBe(false);
+  });
+
+  it('enforces guest SMS OTP cooldown, 5-attempt lockout, and server-side checkout phone gate', async () => {
+    // 1. Send SMS OTP for customer mobile
+    const sendRes = await request(app)
+      .post('/api/v1/guest/otp/send')
+      .set('x-guest-token', rawGuestToken)
+      .send({ phone: '+91 9876543210' });
+
+    expect(sendRes.status).toBe(200);
+    expect(sendRes.body.data.channel).toBe('SMS');
+    expect(sendRes.body.data.devOtp).toMatch(/^\d{6}$/);
+
+    // 2. Immediate resend within 30s cooldown fails with 429
+    const resendTooFast = await request(app)
+      .post('/api/v1/guest/otp/send')
+      .set('x-guest-token', rawGuestToken)
+      .send({ phone: '9876543210' });
+    expect(resendTooFast.status).toBe(429);
+
+    // 3. Checkout blocked before phone OTP verification
+    const blockedCheckout = await request(app)
+      .post('/api/v1/guest/orders')
+      .set('x-guest-token', rawGuestToken)
+      .send({
+        customerName: 'Aarav',
+        customerPhone: '9876543210',
+        paymentMethod: 'ONLINE',
+      });
+    expect(blockedCheckout.status).toBe(400);
+    expect(blockedCheckout.body.error.message).toMatch(/Mobile OTP verification is required/i);
+
+    // 4. Five incorrect attempts lock out challenge with 429
+    const wrongOtp = sendRes.body.data.devOtp === '111111' ? '222222' : '111111';
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      const badVerify = await request(app)
+        .post('/api/v1/guest/otp/verify')
+        .set('x-guest-token', rawGuestToken)
+        .send({ phone: '9876543210', code: wrongOtp });
+      expect(badVerify.status).toBe(400);
+    }
+    const fifthVerify = await request(app)
+      .post('/api/v1/guest/otp/verify')
+      .set('x-guest-token', rawGuestToken)
+      .send({ phone: '9876543210', code: wrongOtp });
+    expect(fifthVerify.status).toBe(429);
+    expect(challenges[0].status).toBe(OtpStatus.LOCKED);
+
+    // 5. Re-issue fresh SMS OTP and verify successfully
+    const freshSend = await request(app)
+      .post('/api/v1/guest/otp/send')
+      .set('x-guest-token', rawGuestToken)
+      .send({ phone: '9876543210' });
+    expect(freshSend.status).toBe(200);
+
+    const verifyOk = await request(app)
+      .post('/api/v1/guest/otp/verify')
+      .set('x-guest-token', rawGuestToken)
+      .send({ phone: '9876543210', code: freshSend.body.data.devOtp });
+    expect(verifyOk.status).toBe(200);
+    expect(verifyOk.body.data.verified).toBe(true);
+    expect(guestSessions.get(sessionId).verifiedPhone).toBe('9876543210');
+
+    // 6. Mismatched phone still blocked; verified phone passes OTP gate onto cart validation
+    const mismatchedPhoneOrder = await request(app)
+      .post('/api/v1/guest/orders')
+      .set('x-guest-token', rawGuestToken)
+      .send({
+        customerName: 'Aarav',
+        customerPhone: '9876500000',
+        paymentMethod: 'ONLINE',
+      });
+    expect(mismatchedPhoneOrder.status).toBe(400);
+    expect(mismatchedPhoneOrder.body.error.message).toMatch(/Mobile OTP verification is required/i);
+
+    const verifiedPhoneOrder = await request(app)
+      .post('/api/v1/guest/orders')
+      .set('x-guest-token', rawGuestToken)
+      .send({
+        customerName: 'Aarav',
+        customerPhone: '9876543210',
+        paymentMethod: 'ONLINE',
+      });
+    expect(verifiedPhoneOrder.body.error.message).not.toMatch(/Mobile OTP verification/i);
+  });
+
+  it('requires Super Admin auth for onboarding email OTP and atomically prevents verificationId replay', async () => {
+    const unauthorized = await request(app)
+      .post('/api/v1/super-admin/otp/email/send')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({ email: 'priya@greenleaf.in' });
+    expect(unauthorized.status).toBe(403);
+
+    const sendRes = await request(app)
+      .post('/api/v1/super-admin/otp/email/send')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ email: 'Priya@GreenLeaf.in' });
+    expect(sendRes.status).toBe(200);
+    expect(sendRes.body.data.devOtp).toMatch(/^\d{6}$/);
+
+    const verifyRes = await request(app)
+      .post('/api/v1/super-admin/otp/email/verify')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ email: 'priya@greenleaf.in', code: sendRes.body.data.devOtp });
+    expect(verifyRes.status).toBe(200);
+    const verificationId = verifyRes.body.data.verificationId;
+    expect(verificationId).toBeTruthy();
+
+    const basePayload = {
+      name: 'GreenLeaf Bistro',
+      ownerName: 'Priya Nair',
+      ownerEmail: 'priya@greenleaf.in',
+      ownerPassword: 'Password#123',
+      branchName: 'Main Branch',
+      addressLine1: '12 MG Road',
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      pincode: '560001',
+      planCode: 'PROFESSIONAL',
+      emailVerificationId: verificationId,
+    };
+
+    // Mismatched email cannot consume another address's verificationId
+    const mismatchRes = await request(app)
+      .post('/api/v1/super-admin/restaurants')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ ...basePayload, ownerEmail: 'other@greenleaf.in' });
+    expect(mismatchRes.status).toBe(400);
+
+    // Valid email consumes verificationId
+    const createdRes = await request(app)
+      .post('/api/v1/super-admin/restaurants')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send(basePayload);
+    expect(createdRes.status).toBe(201);
+    expect(auditLogs.at(-1)?.metadata?.emailVerified).toBe(true);
+
+    // Clear newly created user so duplicate-email 409 doesn't mask verificationId replay guard
+    users.delete(createdRes.body.data.owner.id);
+
+    // Replaying the same verificationId is blocked with 400
+    const replayRes = await request(app)
+      .post('/api/v1/super-admin/restaurants')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ ...basePayload, name: 'GreenLeaf Two' });
+    expect(replayRes.status).toBe(400);
+    expect(replayRes.body.error.message).toMatch(/verified email OTP confirmation/i);
+  });
+
+  it('keeps password-reset requests enumeration-safe, resets password via email OTP, and supports authenticated change-password', async () => {
+    const emailSpy = vi.spyOn(otpNotifier, 'sendEmailOtp');
+
+    const unknownRes = await request(app)
+      .post('/api/v1/auth/password-reset/request')
+      .send({ email: 'nobody@serveqr.in' });
+    const knownRes = await request(app)
+      .post('/api/v1/auth/password-reset/request')
+      .send({ email: 'owner@abc.in' });
+
+    expect(unknownRes.status).toBe(200);
+    expect(knownRes.status).toBe(200);
+    expect(knownRes.body.data).toEqual(unknownRes.body.data);
+    expect(knownRes.body.data.devOtp).toBeUndefined();
+
+    expect(emailSpy).toHaveBeenCalledTimes(1);
+    const issuedCode = emailSpy.mock.calls[0][1];
+    expect(issuedCode).toMatch(/^\d{6}$/);
+    expect(JSON.stringify(knownRes.body)).not.toContain(issuedCode);
+
+    // Confirm reset updates password hash and writes audit log
+    const confirmRes = await request(app)
+      .post('/api/v1/auth/password-reset/confirm')
+      .send({
+        email: 'owner@abc.in',
+        code: issuedCode,
+        newPassword: 'UpdatedPassword#99',
+      });
+    expect(confirmRes.status).toBe(200);
+    expect(confirmRes.body.data.reset).toBe(true);
+
+    const updatedUser = users.get(ownerUserId)!;
+    expect(await verifyPassword('UpdatedPassword#99', updatedUser.passwordHash)).toBe(true);
+    expect(auditLogs.some((l) => l.action === 'PASSWORD_RESET_COMPLETED')).toBe(true);
+
+    // OTP replay fails
+    const replayConfirm = await request(app)
+      .post('/api/v1/auth/password-reset/confirm')
+      .send({
+        email: 'owner@abc.in',
+        code: issuedCode,
+        newPassword: 'AnotherPassword#99',
+      });
+    expect(replayConfirm.status).toBe(400);
+
+    // Change password checks current password and uniqueness
+    const wrongCurrent = await request(app)
+      .post('/api/v1/auth/change-password')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        currentPassword: 'WrongPassword',
+        newPassword: 'FinalPassword#22',
+      });
+    expect(wrongCurrent.status).toBe(401);
+
+    const samePassword = await request(app)
+      .post('/api/v1/auth/change-password')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        currentPassword: 'UpdatedPassword#99',
+        newPassword: 'UpdatedPassword#99',
+      });
+    expect(samePassword.status).toBe(400);
+
+    const changedOk = await request(app)
+      .post('/api/v1/auth/change-password')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        currentPassword: 'UpdatedPassword#99',
+        newPassword: 'FinalPassword#22',
+      });
+    expect(changedOk.status).toBe(200);
+    expect(await verifyPassword('FinalPassword#22', updatedUser.passwordHash)).toBe(true);
+    expect(auditLogs.some((l) => l.action === 'PASSWORD_CHANGED')).toBe(true);
+  });
+});

@@ -6,6 +6,7 @@ export const updateRestaurantProfileSchema = z.object({
   name: z.string().min(2).max(120).optional(),
   logoUrl: safeMediaUrlSchema('logo URL').optional().nullable(),
   payAtRestaurantEnabled: z.boolean().optional(),
+  otpVerificationEnabled: z.boolean().optional(),
 });
 
 export const createBranchSchema = z.object({

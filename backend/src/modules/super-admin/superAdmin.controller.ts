@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
-import { RestaurantStatus } from '@prisma/client';
+import { OtpPurpose, RestaurantStatus } from '@prisma/client';
 import { superAdminService } from './superAdmin.service.js';
+import { otpService } from '../otp/otp.service.js';
 
 export async function getDashboardHandler(_req: Request, res: Response, next: NextFunction) {
   try {
@@ -97,6 +98,38 @@ export async function listAuditLogsHandler(req: Request, res: Response, next: Ne
     const query = req.query as unknown as { restaurantId?: string; limit: number; offset: number };
     const logs = await superAdminService.listAuditLogs(query);
     res.json({ success: true, data: logs });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function sendOnboardingEmailOtpHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await otpService.issueChallenge({
+      purpose: OtpPurpose.OWNER_ONBOARDING_EMAIL,
+      channel: 'EMAIL',
+      rawTarget: req.body.email,
+      userId: req.user?.id,
+      subject: 'ServeQR Owner Onboarding Email Verification',
+    });
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function verifyOnboardingEmailOtpHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const result = await otpService.verifyChallenge({
+      purpose: OtpPurpose.OWNER_ONBOARDING_EMAIL,
+      rawTarget: req.body.email,
+      code: req.body.code,
+    });
+    res.json({ success: true, data: result });
   } catch (error) {
     next(error);
   }

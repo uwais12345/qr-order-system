@@ -3,6 +3,7 @@ import { ArrowLeft, CheckCircle2, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { ServeQRLogo } from '../components/ServeQRLogo';
 import { validateLoginForm } from '../domain/serveqrLogic';
 import { useServeQR } from '../store/ServeQRStore';
+import { serveqrApi } from '../services/apiClient';
 
 interface AuthLoginViewProps {
   role: 'super-admin' | 'restaurant-owner';
@@ -34,6 +35,11 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
   const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string }>({});
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
+  const [resetOtp, setResetOtp] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetError, setResetError] = useState('');
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetOtpRequested, setResetOtpRequested] = useState(false);
   const [resetSent, setResetSent] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -73,10 +79,55 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
     onSuccess();
   };
 
-  const handleForgotSubmit = (e: React.FormEvent) => {
+  const handleForgotSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resetEmail.trim() || !resetEmail.includes('@')) return;
-    setResetSent(true);
+    setResetError('');
+
+    if (!backendMode) {
+      setResetSent(true);
+      return;
+    }
+
+    setResetLoading(true);
+    try {
+      if (!resetOtpRequested) {
+        await serveqrApi.auth.requestPasswordReset(resetEmail.trim());
+        setResetOtpRequested(true);
+      } else {
+        if (!/^\d{6}$/.test(resetOtp.trim())) {
+          setResetError('Enter the 6-digit OTP sent to your email.');
+          return;
+        }
+        if (resetNewPassword.length < 8) {
+          setResetError('New password must be at least 8 characters long.');
+          return;
+        }
+        await serveqrApi.auth.confirmPasswordReset({
+          email: resetEmail.trim(),
+          code: resetOtp.trim(),
+          newPassword: resetNewPassword,
+        });
+        setResetSent(true);
+      }
+    } catch (err) {
+      setResetError(err instanceof Error ? err.message : 'Unable to process password reset.');
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  const handleResendResetOtp = async () => {
+    if (!backendMode || !resetEmail.trim() || !resetEmail.includes('@')) return;
+    setResetError('');
+    setResetLoading(true);
+    try {
+      await serveqrApi.auth.requestPasswordReset(resetEmail.trim());
+    } catch (err) {
+      setResetError(err instanceof Error ? err.message : 'Unable to resend reset OTP.');
+    } finally {
+      setResetLoading(false);
+    }
   };
 
   return (
@@ -195,6 +246,10 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                 type="button"
                 onClick={() => {
                   setResetEmail(email);
+                  setResetOtp('');
+                  setResetNewPassword('');
+                  setResetError('');
+                  setResetOtpRequested(false);
                   setResetSent(false);
                   setShowForgotModal(true);
                 }}
@@ -287,8 +342,17 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                 <div className="flex items-start gap-2.5 text-sm text-[#087F5B]">
                   <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
                   <p>
-                    A secure password setup link has been queued for{' '}
-                    <span className="font-mono font-medium">{resetEmail}</span>.
+                    {backendMode ? (
+                      <>
+                        Password updated for <span className="font-mono font-medium">{resetEmail}</span>.
+                        You can now sign in with your new password.
+                      </>
+                    ) : (
+                      <>
+                        A secure password setup link has been queued for{' '}
+                        <span className="font-mono font-medium">{resetEmail}</span>.
+                      </>
+                    )}
                   </p>
                 </div>
                 <button
@@ -302,7 +366,11 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
             ) : (
               <form onSubmit={handleForgotSubmit} className="mt-3 space-y-4">
                 <p className="text-xs sm:text-sm text-slate-600">
-                  Enter your account email and we will generate a secure password reset invitation.
+                  {backendMode
+                    ? resetOtpRequested
+                      ? 'Enter the 6-digit verification OTP sent to your email along with your new password.'
+                      : 'Enter your registered email address to receive a 6-digit password reset OTP.'
+                    : 'Enter your account email and we will generate a secure password reset invitation.'}
                 </p>
                 <div>
                   <label htmlFor="reset-email" className="block text-xs sm:text-sm font-medium text-[#202938] mb-1">
@@ -312,11 +380,67 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                     id="reset-email"
                     type="email"
                     required
+                    disabled={backendMode && resetOtpRequested}
                     value={resetEmail}
                     onChange={(e) => setResetEmail(e.target.value)}
-                    className="w-full px-3.5 py-2 min-h-[42px] text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
+                    className="w-full px-3.5 py-2 min-h-[42px] text-sm border border-slate-300 rounded-lg disabled:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
                   />
                 </div>
+                {backendMode && resetOtpRequested && (
+                  <>
+                    <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-[#172B4D]">
+                      If an active account exists for{' '}
+                      <span className="font-mono font-semibold">{resetEmail}</span>, a 6-digit OTP has
+                      been dispatched.
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label htmlFor="reset-otp" className="block text-xs sm:text-sm font-medium text-[#202938]">
+                          6-digit Verification OTP
+                        </label>
+                        <button
+                          type="button"
+                          disabled={resetLoading}
+                          onClick={handleResendResetOtp}
+                          className="text-xs font-semibold text-[#087F5B] hover:text-[#06674A] disabled:opacity-60 cursor-pointer"
+                        >
+                          Resend OTP
+                        </button>
+                      </div>
+                      <input
+                        id="reset-otp"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        value={resetOtp}
+                        onChange={(e) => setResetOtp(e.target.value)}
+                        placeholder="Enter 6-digit OTP"
+                        className="w-full px-3.5 py-2 min-h-[42px] text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="reset-new-password" className="block text-xs sm:text-sm font-medium text-[#202938] mb-1">
+                        New Password (min 8 chars)
+                      </label>
+                      <input
+                        id="reset-new-password"
+                        type="password"
+                        minLength={8}
+                        required
+                        value={resetNewPassword}
+                        onChange={(e) => setResetNewPassword(e.target.value)}
+                        placeholder="Enter new password"
+                        className="w-full px-3.5 py-2 min-h-[42px] text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
+                      />
+                    </div>
+                  </>
+                )}
+                {resetError && (
+                  <p role="alert" className="text-xs text-red-600">
+                    {resetError}
+                  </p>
+                )}
                 <div className="flex items-center justify-end gap-2.5 pt-2">
                   <button
                     type="button"
@@ -327,9 +451,16 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer"
+                    disabled={resetLoading}
+                    className="px-4 py-2 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
                   >
-                    Send Reset Link
+                    {resetLoading
+                      ? 'Please wait...'
+                      : backendMode
+                      ? resetOtpRequested
+                        ? 'Verify & Reset Password'
+                        : 'Send Reset OTP'
+                      : 'Send Reset Link'}
                   </button>
                 </div>
               </form>

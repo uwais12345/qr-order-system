@@ -74,6 +74,14 @@ const envSchema = z
     CLOUDINARY_CLOUD_NAME: z.string().trim().optional().default(''),
     CLOUDINARY_API_KEY: z.string().trim().optional().default(''),
     CLOUDINARY_API_SECRET: z.string().trim().optional().default(''),
+
+    OTP_PEPPER: z.string().trim().optional().default(''),
+    REQUIRE_ONBOARDING_EMAIL_OTP: z.enum(['true', 'false']).optional().default('false'),
+    TWILIO_ACCOUNT_SID: z.string().trim().optional().default(''),
+    TWILIO_AUTH_TOKEN: z.string().trim().optional().default(''),
+    TWILIO_FROM_NUMBER: z.string().trim().optional().default(''),
+    RESEND_API_KEY: z.string().trim().optional().default(''),
+    OTP_EMAIL_FROM: z.string().trim().optional().default('ServeQR <noreply@serveqr.app>'),
   })
   .transform((data) => ({
     ...data,
@@ -85,6 +93,11 @@ const envSchema = z
     IS_CLOUDINARY_CONFIGURED: Boolean(
       data.CLOUDINARY_CLOUD_NAME && data.CLOUDINARY_API_KEY && data.CLOUDINARY_API_SECRET
     ),
+    EFFECTIVE_OTP_PEPPER: data.OTP_PEPPER || data.QR_TOKEN_PEPPER,
+    IS_SMS_OTP_CONFIGURED: Boolean(
+      data.TWILIO_ACCOUNT_SID && data.TWILIO_AUTH_TOKEN && data.TWILIO_FROM_NUMBER
+    ),
+    IS_EMAIL_OTP_CONFIGURED: Boolean(data.RESEND_API_KEY && data.OTP_EMAIL_FROM),
   }))
   .superRefine((data, ctx) => {
     // CORS origin hygiene applies across all environments
@@ -149,7 +162,35 @@ const envSchema = z
       });
     }
 
+    const twilioSetCount = [
+      data.TWILIO_ACCOUNT_SID,
+      data.TWILIO_AUTH_TOKEN,
+      data.TWILIO_FROM_NUMBER,
+    ].filter(Boolean).length;
+    if (twilioSetCount > 0 && twilioSetCount < 3) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['TWILIO_ACCOUNT_SID'],
+        message:
+          'TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER must all be set together',
+      });
+    }
+
     if (data.NODE_ENV !== 'production') return;
+
+    if (
+      data.OTP_PEPPER &&
+      (data.OTP_PEPPER.length < 24 ||
+        containsPlaceholderMarker(data.OTP_PEPPER) ||
+        !hasSufficientEntropy(data.OTP_PEPPER, 8))
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['OTP_PEPPER'],
+        message:
+          'OTP_PEPPER must be a non-placeholder high-entropy secret (>= 24 chars, >= 8 unique chars) in production',
+      });
+    }
 
     if (
       data.IS_CLOUDINARY_CONFIGURED &&

@@ -125,6 +125,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     categories: string[];
     menuItems: MenuItem[];
     payAtRestaurantEnabled: boolean;
+    otpVerificationEnabled: boolean;
     taxRatePercent: number | null;
     restaurantId: string;
     restaurantName: string;
@@ -147,6 +148,35 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     return 'idle';
   });
   const [sessionErrorMessage, setSessionErrorMessage] = useState<string | null>(null);
+
+  const applyMenuDto = (menuDto: any) => {
+    const mapped = mapBackendMenuToUi(menuDto.restaurant.id, menuDto);
+    const backendTaxRate = Array.isArray(menuDto.taxRules)
+      ? menuDto.taxRules
+          .filter((r: { calculationType?: string }) => r.calculationType !== 'FIXED')
+          .reduce((sum: number, r: { rate?: string | number }) => sum + (Number(r.rate) || 0), 0)
+      : null;
+    setLiveBackendMenu({
+      categories: mapped.categories,
+      menuItems: mapped.menuItems,
+      payAtRestaurantEnabled: Boolean(
+        menuDto.restaurant?.payAtRestaurantEnabled ||
+          (Array.isArray(menuDto.availablePaymentMethods) &&
+            menuDto.availablePaymentMethods.includes('PAY_AT_RESTAURANT'))
+      ),
+      otpVerificationEnabled: Boolean(menuDto.restaurant?.otpVerificationEnabled),
+      taxRatePercent: backendTaxRate,
+      restaurantId: menuDto.restaurant.id,
+      restaurantName: menuDto.restaurant.name,
+      restaurantSlug: menuDto.restaurant.slug,
+      restaurantLogoUrl: menuDto.restaurant.logoUrl ?? null,
+      branchId: menuDto.branch.id,
+      branchName: menuDto.branch.name,
+      tableId: menuDto.table.id,
+      tableCode: menuDto.table.tableCode,
+      tableDisplayName: menuDto.table.displayName,
+    });
+  };
 
   // Initialize or restore authenticated Guest Session & Socket.IO when backendMode is active
   useEffect(() => {
@@ -188,34 +218,6 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
       } catch {
         // Ignore transient network errors
       }
-    };
-
-    const applyMenuDto = (menuDto: any) => {
-      const mapped = mapBackendMenuToUi(menuDto.restaurant.id, menuDto);
-      const backendTaxRate = Array.isArray(menuDto.taxRules)
-        ? menuDto.taxRules
-            .filter((r: { calculationType?: string }) => r.calculationType !== 'FIXED')
-            .reduce((sum: number, r: { rate?: string | number }) => sum + (Number(r.rate) || 0), 0)
-        : null;
-      setLiveBackendMenu({
-        categories: mapped.categories,
-        menuItems: mapped.menuItems,
-        payAtRestaurantEnabled: Boolean(
-          menuDto.restaurant?.payAtRestaurantEnabled ||
-            (Array.isArray(menuDto.availablePaymentMethods) &&
-              menuDto.availablePaymentMethods.includes('PAY_AT_RESTAURANT'))
-        ),
-        taxRatePercent: backendTaxRate,
-        restaurantId: menuDto.restaurant.id,
-        restaurantName: menuDto.restaurant.name,
-        restaurantSlug: menuDto.restaurant.slug,
-        restaurantLogoUrl: menuDto.restaurant.logoUrl ?? null,
-        branchId: menuDto.branch.id,
-        branchName: menuDto.branch.name,
-        tableId: menuDto.table.id,
-        tableCode: menuDto.table.tableCode,
-        tableDisplayName: menuDto.table.displayName,
-      });
     };
 
     const hydrateGuestMenu = async () => {
@@ -376,7 +378,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
             customerSettings: {
               customerNameRequirement: 'Mandatory',
               mobileNumberRequirement: 'Mandatory',
-              otpVerificationEnabled: false,
+              otpVerificationEnabled: liveBackendMenu.otpVerificationEnabled,
             },
           },
         } as any)
@@ -421,6 +423,9 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
   const [otpSent, setOtpSent] = useState(false);
   const [otpInput, setOtpInput] = useState('');
   const [otpVerified, setOtpVerified] = useState(false);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+  const [otpDevHint, setOtpDevHint] = useState<string | null>(null);
   const [checkoutErrors, setCheckoutErrors] = useState<ValidationErrors>({});
   const [selectedPaymentMethod, setSelectedPaymentMethod] =
     useState<OrderCheckoutPaymentMethod>('Online Payment');
@@ -790,18 +795,76 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     updateCart(cart.filter((ci) => ci.cartItemId !== cartItemId));
   };
 
-  const handleSendOtp = () => {
+  const handleSendOtp = async () => {
     if (!isValidIndianMobile(customerPhone)) {
       setCheckoutErrors({
         customerPhone: 'Enter a valid 10-digit Indian mobile number (starts with 6–9).',
       });
       return;
     }
-    setCheckoutErrors({});
+    setCheckoutErrors((prev) => {
+      const copy = { ...prev };
+      delete copy.customerPhone;
+      delete copy.otp;
+      return copy;
+    });
+
+    if (backendMode) {
+      if (!liveSessionReady || !tokenStore.getGuestToken()) {
+        setCheckoutErrors({
+          otp: 'Active table QR session is required. Please rescan your table QR code.',
+        });
+        return;
+      }
+      setOtpSending(true);
+      try {
+        const res = await serveqrApi.guest.sendOtp(customerPhone.trim());
+        setOtpSent(true);
+        setOtpVerified(false);
+        setOtpInput('');
+        setOtpDevHint(res.devOtp ?? null);
+      } catch (err) {
+        setCheckoutErrors({
+          otp: err instanceof Error ? err.message : 'Unable to send OTP. Please try again.',
+        });
+      } finally {
+        setOtpSending(false);
+      }
+      return;
+    }
+
     setOtpSent(true);
+    setOtpVerified(false);
+    setOtpDevHint(null);
   };
 
-  const handleVerifyOtp = () => {
+  const handleVerifyOtp = async () => {
+    if (backendMode) {
+      const trimmed = otpInput.trim();
+      if (!/^\d{6}$/.test(trimmed)) {
+        setCheckoutErrors({ otp: 'Enter the 6-digit SMS verification OTP.' });
+        return;
+      }
+      setOtpVerifying(true);
+      try {
+        await serveqrApi.guest.verifyOtp(customerPhone.trim(), trimmed);
+        setOtpVerified(true);
+        setOtpDevHint(null);
+        setCheckoutErrors((prev) => {
+          const copy = { ...prev };
+          delete copy.otp;
+          return copy;
+        });
+      } catch (err) {
+        setCheckoutErrors({
+          otp: err instanceof Error ? err.message : 'Invalid verification OTP.',
+        });
+      } finally {
+        setOtpVerifying(false);
+      }
+      return;
+    }
+
     if (otpInput.trim().length >= 4) {
       setOtpVerified(true);
       setCheckoutErrors({});
@@ -904,31 +967,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
           serveqrApi.guest.getMenu(),
           serveqrApi.guest.listOrders().catch(() => null),
         ]);
-        const mapped = mapBackendMenuToUi(menuDto.restaurant.id, menuDto);
-        const backendTaxRate = Array.isArray(menuDto.taxRules)
-          ? menuDto.taxRules
-              .filter((r: { calculationType?: string }) => r.calculationType !== 'FIXED')
-              .reduce((sum: number, r: { rate?: string | number }) => sum + (Number(r.rate) || 0), 0)
-          : null;
-        setLiveBackendMenu({
-          categories: mapped.categories,
-          menuItems: mapped.menuItems,
-          payAtRestaurantEnabled: Boolean(
-            menuDto.restaurant?.payAtRestaurantEnabled ||
-              (Array.isArray(menuDto.availablePaymentMethods) &&
-                menuDto.availablePaymentMethods.includes('PAY_AT_RESTAURANT'))
-          ),
-          taxRatePercent: backendTaxRate,
-          restaurantId: menuDto.restaurant.id,
-          restaurantName: menuDto.restaurant.name,
-          restaurantSlug: menuDto.restaurant.slug,
-          restaurantLogoUrl: menuDto.restaurant.logoUrl ?? null,
-          branchId: menuDto.branch.id,
-          branchName: menuDto.branch.name,
-          tableId: menuDto.table.id,
-          tableCode: menuDto.table.tableCode,
-          tableDisplayName: menuDto.table.displayName,
-        });
+        applyMenuDto(menuDto);
         if (ordersDto) {
           setLiveBackendOrders(ordersDto.map(mapBackendOrderToUi));
         }
@@ -1814,10 +1853,14 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                         onChange={(e) => {
                           setCustomerPhone(e.target.value);
                           setOtpVerified(false);
-                          if (checkoutErrors.customerPhone) {
+                          setOtpSent(false);
+                          setOtpInput('');
+                          setOtpDevHint(null);
+                          if (checkoutErrors.customerPhone || checkoutErrors.otp) {
                             setCheckoutErrors((prev) => {
                               const copy = { ...prev };
                               delete copy.customerPhone;
+                              delete copy.otp;
                               return copy;
                             });
                           }
@@ -1832,10 +1875,11 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                       {restaurant.settings.customerSettings.otpVerificationEnabled && (
                         <button
                           type="button"
+                          disabled={otpSending}
                           onClick={handleSendOtp}
-                          className="px-3 min-h-[42px] text-xs font-semibold text-[#087F5B] bg-white border border-slate-300 rounded-xl hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                          className="px-3 min-h-[42px] text-xs font-semibold text-[#087F5B] bg-white border border-slate-300 rounded-xl hover:bg-slate-50 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                         >
-                          {otpSent ? 'Resend' : 'Send OTP'}
+                          {otpSending ? 'Sending...' : otpSent ? 'Resend' : 'Send OTP'}
                         </button>
                       )}
                     </div>
@@ -1844,33 +1888,49 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                         {checkoutErrors.customerPhone}
                       </p>
                     )}
+                    {restaurant.settings.customerSettings.otpVerificationEnabled &&
+                      !otpSent &&
+                      checkoutErrors.otp && (
+                        <p role="alert" className="text-xs text-red-600 mt-1">
+                          {checkoutErrors.otp}
+                        </p>
+                      )}
                   </div>
 
                   {restaurant.settings.customerSettings.otpVerificationEnabled && otpSent && (
                     <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-2">
                       <label htmlFor="guest-otp" className="block text-xs font-semibold text-slate-700">
-                        Enter OTP (demo: 1234)
+                        {backendMode
+                          ? otpDevHint
+                            ? `Enter 6-digit SMS OTP (Dev code: ${otpDevHint})`
+                            : 'Enter 6-digit SMS verification OTP'
+                          : 'Enter OTP (demo: 1234)'}
                       </label>
                       <div className="flex gap-2">
                         <input
                           id="guest-otp"
                           type="text"
+                          inputMode="numeric"
                           maxLength={6}
+                          disabled={otpVerified}
                           value={otpInput}
                           onChange={(e) => setOtpInput(e.target.value)}
-                          placeholder="1234"
-                          className="flex-1 min-h-[38px] px-3 text-sm border border-slate-300 rounded-lg bg-white"
+                          placeholder={backendMode ? '6-digit OTP' : '1234'}
+                          className="flex-1 min-h-[38px] px-3 text-sm font-mono border border-slate-300 rounded-lg bg-white disabled:bg-slate-50"
                         />
                         <button
                           type="button"
+                          disabled={otpVerifying || otpVerified}
                           onClick={handleVerifyOtp}
-                          className="px-3 text-xs font-semibold text-white bg-slate-900 rounded-lg cursor-pointer"
+                          className={`px-3 text-xs font-semibold text-white rounded-lg cursor-pointer disabled:opacity-75 ${
+                            otpVerified ? 'bg-[#087F5B]' : 'bg-slate-900'
+                          }`}
                         >
-                          {otpVerified ? 'Verified' : 'Verify'}
+                          {otpVerifying ? 'Verifying...' : otpVerified ? 'Verified' : 'Verify'}
                         </button>
                       </div>
                       {checkoutErrors.otp && (
-                        <p className="text-xs text-red-600">{checkoutErrors.otp}</p>
+                        <p role="alert" className="text-xs text-red-600">{checkoutErrors.otp}</p>
                       )}
                     </div>
                   )}

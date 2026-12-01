@@ -73,6 +73,28 @@ export const openApiSpec = {
         responses: { '200': { description: 'Authenticated user profile' } },
       },
     },
+    '/auth/password-reset/request': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Request an email OTP challenge for staff/admin password reset',
+        responses: { '200': { description: 'Generic reset dispatch confirmation' } },
+      },
+    },
+    '/auth/password-reset/confirm': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Verify email OTP and update password cleanly with Argon2id hashing',
+        responses: { '200': { description: 'Password reset succeeded' }, '400': { description: 'Invalid or expired OTP' } },
+      },
+    },
+    '/auth/change-password': {
+      post: {
+        tags: ['Auth'],
+        security: [{ BearerAuth: [] }],
+        summary: 'Change authenticated user password cleanly',
+        responses: { '200': { description: 'Password updated' }, '401': { description: 'Current password incorrect' } },
+      },
+    },
     '/super-admin/dashboard': {
       get: {
         tags: ['Super Admin'],
@@ -137,6 +159,22 @@ export const openApiSpec = {
         security: [{ BearerAuth: [] }],
         summary: 'Paginated platform audit log feed',
         responses: { '200': { description: 'Audit logs' } },
+      },
+    },
+    '/super-admin/otp/email/send': {
+      post: {
+        tags: ['Super Admin'],
+        security: [{ BearerAuth: [] }],
+        summary: 'Send 6-digit email verification OTP to owner email before restaurant onboarding',
+        responses: { '200': { description: 'OTP challenge issued' }, '429': { description: 'Resend cooldown active' } },
+      },
+    },
+    '/super-admin/otp/email/verify': {
+      post: {
+        tags: ['Super Admin'],
+        security: [{ BearerAuth: [] }],
+        summary: 'Verify owner onboarding email OTP and obtain one-time verificationId',
+        responses: { '200': { description: 'Email verified' }, '400': { description: 'Invalid or expired OTP' } },
       },
     },
     '/restaurants/{restaurantId}': {
@@ -215,6 +253,12 @@ export const openApiSpec = {
     },
     '/guest/orders/{orderId}': {
       get: { tags: ['Guest Ordering'], security: [{ GuestTokenAuth: [] }], summary: 'Track a single order scoped to current guest session', responses: { '200': { description: 'Order tracking detail' } } },
+    },
+    '/guest/otp/send': {
+      post: { tags: ['Guest Ordering'], security: [{ GuestTokenAuth: [] }], summary: 'Send SMS verification OTP for guest checkout mobile number', responses: { '200': { description: 'OTP challenge issued' }, '429': { description: 'Resend cooldown active' } } },
+    },
+    '/guest/otp/verify': {
+      post: { tags: ['Guest Ordering'], security: [{ GuestTokenAuth: [] }], summary: 'Verify 6-digit SMS OTP for guest checkout session', responses: { '200': { description: 'Phone verified for guest session' }, '400': { description: 'Invalid or expired OTP' } } },
     },
     '/guest/payments/create-order': {
       post: { tags: ['Payments'], security: [{ GuestTokenAuth: [] }], summary: 'Create or reuse Razorpay gateway order for an unpaid guest order', responses: { '201': { description: 'Razorpay order parameters' } } },
