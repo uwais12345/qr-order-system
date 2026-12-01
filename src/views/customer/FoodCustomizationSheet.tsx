@@ -5,6 +5,7 @@ import {
   calculateCartItemUnitPrice,
   formatCurrency,
   hasConfiguredCustomizations,
+  validateCustomizationSelections,
 } from '../../domain/serveqrLogic';
 import type { CartItem, MenuItem, SelectedCustomization } from '../../domain/types';
 import { FoodImage } from '../../components/FoodImage';
@@ -54,6 +55,8 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
     initialCartItem?.specialInstructions ?? ''
   );
   const [quantity, setQuantity] = useState(initialCartItem?.quantity ?? 1);
+  const [missingGroupIds, setMissingGroupIds] = useState<string[]>([]);
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   useBodyScrollLock(true);
 
@@ -82,9 +85,10 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
   ) => {
     setSelected((prev) => {
       const exists = prev.some((s) => s.groupId === groupId && s.choiceId === choice.id);
+      let next: SelectedCustomization[];
       if (type === 'single') {
         const withoutGroup = prev.filter((s) => s.groupId !== groupId);
-        return [
+        next = [
           ...withoutGroup,
           {
             groupId,
@@ -94,20 +98,27 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
             priceDelta: choice.priceDelta,
           },
         ];
+      } else if (exists) {
+        next = prev.filter((s) => !(s.groupId === groupId && s.choiceId === choice.id));
+      } else {
+        next = [
+          ...prev,
+          {
+            groupId,
+            groupName,
+            choiceId: choice.id,
+            choiceLabel: choice.label,
+            priceDelta: choice.priceDelta,
+          },
+        ];
       }
-      if (exists) {
-        return prev.filter((s) => !(s.groupId === groupId && s.choiceId === choice.id));
+
+      const validation = validateCustomizationSelections(configuredGroups, next);
+      setMissingGroupIds(validation.missingGroupIds);
+      if (validation.valid) {
+        setValidationError(null);
       }
-      return [
-        ...prev,
-        {
-          groupId,
-          groupName,
-          choiceId: choice.id,
-          choiceLabel: choice.label,
-          priceDelta: choice.priceDelta,
-        },
-      ];
+      return next;
     });
   };
 
@@ -124,6 +135,15 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
   };
 
   const handleConfirm = () => {
+    const validation = validateCustomizationSelections(configuredGroups, selected);
+    if (!validation.valid) {
+      setMissingGroupIds(validation.missingGroupIds);
+      setValidationError(
+        `Please select ${validation.missingGroupNames.join(', ')} to continue.`
+      );
+      return;
+    }
+
     onConfirm({
       selectedCustomizations: selected,
       specialInstructions: instructions.trim(),
@@ -224,10 +244,15 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
             {hasOptions && (
               <div className="space-y-3.5">
                 {configuredGroups.map((group) => {
+                  const isMissing = missingGroupIds.includes(group.id);
                   return (
                     <fieldset
                       key={group.id}
-                      className="rounded-2xl border p-3.5 transition-colors border-slate-200/90 bg-white shadow-xs"
+                      className={`rounded-2xl border p-3.5 transition-colors shadow-xs ${
+                        isMissing
+                          ? 'border-rose-300 bg-rose-50/40'
+                          : 'border-slate-200/90 bg-white'
+                      }`}
                     >
                       <legend className="sr-only">{group.name}</legend>
                       <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-100">
@@ -236,9 +261,21 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
                             {group.name}
                           </p>
                           <p className="text-[11px] text-slate-500 mt-0.5">
-                            Optional · {group.type === 'single' ? 'Select 1' : 'Select multiple'}
+                            {group.required ? 'Required' : 'Optional'} ·{' '}
+                            {group.type === 'single' ? 'Select 1' : 'Select multiple'}
                           </p>
                         </div>
+                        {group.required && (
+                          <span
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0 ${
+                              isMissing
+                                ? 'bg-rose-100 text-rose-700 border-rose-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                            }`}
+                          >
+                            Required
+                          </span>
+                        )}
                       </div>
 
                       <div className="divide-y divide-slate-100">
@@ -350,6 +387,15 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
               </div>
             </div>
           </div>
+
+          {validationError && (
+            <div
+              role="alert"
+              className="mx-5 mb-2 px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 shrink-0"
+            >
+              {validationError}
+            </div>
+          )}
 
           {/* Bottom Fixed Action Bar */}
           <div className="px-5 py-3.5 bg-white border-t border-slate-200/80 flex items-center gap-3 shrink-0 pb-[max(0.875rem,env(safe-area-inset-bottom))]">

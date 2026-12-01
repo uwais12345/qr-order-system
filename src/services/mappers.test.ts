@@ -104,6 +104,16 @@ test('mapBackendMenuToUi, mapBackendTableToUi, and mapBackendRestaurantToUi tran
                   options: [{ id: 'opt-1', name: 'Regular', priceDelta: '0.00' }],
                 },
               },
+              {
+                modifierGroup: {
+                  id: 'grp-2',
+                  name: 'Spice Level',
+                  minSelect: 1,
+                  maxSelect: 1,
+                  isRequired: false,
+                  options: [{ id: 'opt-2', name: 'Medium', priceDelta: '0.00' }],
+                },
+              },
             ],
           },
         ],
@@ -114,7 +124,9 @@ test('mapBackendMenuToUi, mapBackendTableToUi, and mapBackendRestaurantToUi tran
   assert.deepEqual(categories, ['Biryani & Rice']);
   assert.equal(menuItems[0].price, 320);
   assert.equal(menuItems[0].available, true);
+  assert.equal(menuItems[0].customizations[0].required, true);
   assert.equal(menuItems[0].customizations[0].choices[0].label, 'Regular');
+  assert.equal(menuItems[0].customizations[1].required, true);
 
   const table = mapBackendTableToUi('rst-1', {
     id: 'tbl-1',

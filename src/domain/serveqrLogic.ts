@@ -330,6 +330,10 @@ export function hasConfiguredCustomizations(item: Pick<MenuItem, 'customizations
   return item.customizations.some((group) => group.choices.length > 0);
 }
 
+export function hasRequiredCustomizations(item: Pick<MenuItem, 'customizations'>): boolean {
+  return item.customizations.some((group) => group.required && group.choices.length > 0);
+}
+
 export interface CustomizationValidationResult {
   valid: boolean;
   missingGroupIds: string[];
@@ -357,6 +361,34 @@ export function validateCustomizationSelections(
     missingGroupIds,
     missingGroupNames,
   };
+}
+
+export interface CartMissingCustomizationIssue {
+  item: CartItem;
+  menuItem: MenuItem;
+  missingGroupNames: string[];
+}
+
+export function findCartItemMissingRequiredCustomizations(
+  cart: CartItem[],
+  menuItems: MenuItem[]
+): CartMissingCustomizationIssue | null {
+  for (const cartItem of cart) {
+    const menuItem = menuItems.find((m) => m.id === cartItem.menuItemId);
+    if (!menuItem) continue;
+    const validation = validateCustomizationSelections(
+      menuItem.customizations,
+      cartItem.selectedCustomizations
+    );
+    if (!validation.valid) {
+      return {
+        item: cartItem,
+        menuItem,
+        missingGroupNames: validation.missingGroupNames,
+      };
+    }
+  }
+  return null;
 }
 
 function getCustomizationSignature(

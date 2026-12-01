@@ -17,6 +17,8 @@ import {
   getEffectiveSubscriptionAmount,
   getNextOrderStatus,
   hasConfiguredCustomizations,
+  hasRequiredCustomizations,
+  findCartItemMissingRequiredCustomizations,
   isRestaurantOrderingAvailable,
   isValidIndianMobile,
   parseTableQrRoute,
@@ -891,6 +893,96 @@ test('Regression & Acceptance Suite: multi-tenant isolation, KDS state machine, 
   assert.notEqual(cartKey1, cartKey2);
   assert.notEqual(cartKey1, cartKey3);
   assert.equal(cartKey1, 'RST-1001::T01::guest-abc');
+});
+
+test('hasRequiredCustomizations and findCartItemMissingRequiredCustomizations enforce required modifier groups', () => {
+  const optionalOnlyItem: MenuItem = {
+    id: 'item-opt',
+    restaurantId: 'RST-1001',
+    name: 'Lime Soda',
+    description: 'Fresh lime',
+    imageUrl: '',
+    price: 90,
+    category: 'Beverages',
+    isVeg: true,
+    available: true,
+    prepTimeMinutes: 5,
+    customizations: [
+      {
+        id: 'grp-ice',
+        name: 'Ice Preference',
+        type: 'single',
+        required: false,
+        choices: [{ id: 'c-no-ice', label: 'No Ice', priceDelta: 0 }],
+      },
+    ],
+  };
+
+  const requiredItem: MenuItem = {
+    id: 'item-biryani',
+    restaurantId: 'RST-1001',
+    name: 'Royal Dum Chicken Biryani',
+    description: 'Aromatic basmati rice',
+    imageUrl: '',
+    price: 320,
+    category: 'Biryani & Rice',
+    isVeg: false,
+    available: true,
+    prepTimeMinutes: 18,
+    customizations: [
+      {
+        id: 'grp-portion',
+        name: 'Portion Size',
+        type: 'single',
+        required: true,
+        choices: [{ id: 'c-reg', label: 'Regular', priceDelta: 0 }],
+      },
+    ],
+  };
+
+  assert.equal(hasRequiredCustomizations(optionalOnlyItem), false);
+  assert.equal(hasRequiredCustomizations(requiredItem), true);
+
+  const invalidCart: CartItem[] = [
+    {
+      cartItemId: 'ci-1',
+      menuItemId: 'item-biryani',
+      name: 'Royal Dum Chicken Biryani',
+      imageUrl: '',
+      basePrice: 320,
+      isVeg: false,
+      prepTimeMinutes: 18,
+      quantity: 1,
+      selectedCustomizations: [],
+      specialInstructions: '',
+    },
+  ];
+
+  const missing = findCartItemMissingRequiredCustomizations(invalidCart, [
+    optionalOnlyItem,
+    requiredItem,
+  ]);
+  assert.ok(missing);
+  assert.deepEqual(missing.missingGroupNames, ['Portion Size']);
+
+  const validCart: CartItem[] = [
+    {
+      ...invalidCart[0],
+      selectedCustomizations: [
+        {
+          groupId: 'grp-portion',
+          groupName: 'Portion Size',
+          choiceId: 'c-reg',
+          choiceLabel: 'Regular',
+          priceDelta: 0,
+        },
+      ],
+    },
+  ];
+  assert.equal(
+    findCartItemMissingRequiredCustomizations(validCart, [optionalOnlyItem, requiredItem]),
+    null
+  );
 });
 
 

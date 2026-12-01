@@ -19,10 +19,12 @@ import {
 import {
   calculateCartItemUnitPrice,
   calculateOrderTotals,
+  findCartItemMissingRequiredCustomizations,
   formatCurrency,
   getAvailableCustomerPaymentMethods,
   getCustomerTrackingStepIndex,
   hasConfiguredCustomizations,
+  hasRequiredCustomizations,
   isRestaurantOrderingAvailable,
   isValidIndianMobile,
   scopeMenuItemsByRestaurant,
@@ -30,6 +32,7 @@ import {
   scopeTablesByRestaurant,
   upsertCustomizedCartItem,
   validateCustomerCheckout,
+  validateCustomizationSelections,
   type ValidationErrors,
 } from '../../domain/serveqrLogic';
 import type {
@@ -684,7 +687,11 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
   const handlePrimaryAddClick = (item: MenuItem) => {
     if (!item.available) return;
 
-    // Customization is optional — + Add adds directly; users can tap Customise if needed
+    if (hasRequiredCustomizations(item)) {
+      openCustomizationSheet(item, null);
+      return;
+    }
+
     const next = upsertCustomizedCartItem(cart, item, {
       selectedCustomizations: [],
       specialInstructions: '',
@@ -1003,6 +1010,15 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
         customerName:
           'Menu prices were updated. Please review and accept the updated prices below before placing your order.',
       });
+      return;
+    }
+
+    const missingCustomization = findCartItemMissingRequiredCustomizations(cart, menuItems);
+    if (missingCustomization) {
+      setCheckoutErrors({
+        customerName: `Please select ${missingCustomization.missingGroupNames.join(', ')} for "${missingCustomization.item.name}".`,
+      });
+      openCustomizationSheet(missingCustomization.menuItem, missingCustomization.item);
       return;
     }
 
@@ -1693,15 +1709,25 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                             )}
 
                             {fullMenuItem && (
-                              <button
-                                type="button"
-                                onClick={() => openCustomizationSheet(fullMenuItem, ci)}
-                                className="text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:underline mt-1 cursor-pointer block"
-                              >
-                                {hasConfiguredCustomizations(fullMenuItem)
-                                  ? 'Customise'
-                                  : 'Edit note'}
-                              </button>
+                              <div className="mt-1 flex items-center gap-2 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() => openCustomizationSheet(fullMenuItem, ci)}
+                                  className="text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:underline cursor-pointer"
+                                >
+                                  {hasConfiguredCustomizations(fullMenuItem)
+                                    ? 'Customise'
+                                    : 'Edit note'}
+                                </button>
+                                {!validateCustomizationSelections(
+                                  fullMenuItem.customizations,
+                                  ci.selectedCustomizations
+                                ).valid && (
+                                  <span className="text-[10px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-full">
+                                    Required option needed
+                                  </span>
+                                )}
+                              </div>
                             )}
                           </div>
                         </div>

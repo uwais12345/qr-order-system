@@ -184,7 +184,7 @@ export function mapBackendMenuToUi(
           id: group.id,
           name: group.name,
           type: Number(group.maxSelect ?? 1) > 1 ? 'multiple' : 'single',
-          required: Boolean(group.isRequired),
+          required: Boolean(group.isRequired || Number(group.minSelect ?? 0) >= 1),
           choices: (group.options ?? []).map((opt: any) => ({
             id: opt.id,
             label: opt.name,
