@@ -21,6 +21,7 @@
 - `QR_TOKEN_PEPPER`
 - `GUEST_TOKEN_SECRET`
 - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`
+- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` *(optional; required together for direct signed Cloudinary uploads)*
 
 ### Frontend (Build-time / Compose)
 - `VITE_USE_BACKEND_API`
