@@ -175,6 +175,7 @@ export interface OrderItem {
 
 export interface Order {
   id: string;
+  orderNumber?: string;
   restaurantId: string;
   branchId: string;
   tableId: string;
@@ -189,6 +190,7 @@ export interface Order {
   taxAmount: number;
   totalAmount: number;
   status: OrderStatus;
+  cancellationReason?: string;
   paymentStatus: PaymentStatus;
   orderPaymentMethod?: OrderCheckoutPaymentMethod;
   onlinePaymentRef?: string;

@@ -2,9 +2,12 @@ import React, { useMemo, useState } from 'react';
 import { CheckCircle2, Printer, Receipt, X } from 'lucide-react';
 import {
   calculateBillTotals,
+  formatBillingTableHeading,
   formatCurrency,
+  formatOrderDisplayId,
   scopeBillsByRestaurant,
   scopeOrdersByRestaurant,
+  selectOrdersForBilling,
 } from '../../domain/serveqrLogic';
 import type { Bill, PaymentMethod, PaymentStatus, Restaurant } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
@@ -29,6 +32,14 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
     [orders]
   );
 
+  const orderDisplayById = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const order of orders) {
+      map[order.id] = formatOrderDisplayId(order);
+    }
+    return map;
+  }, [orders]);
+
   const tablesWithUnpaid = useMemo(() => {
     const map = new Map<string, typeof unpaidOrders>();
     for (const order of unpaidOrders) {
@@ -39,9 +50,9 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   }, [unpaidOrders]);
 
-  const [billingMode, setBillingMode] = useState<'combined' | 'individual'>('combined');
-  const [selectedTableNumber, setSelectedTableNumber] = useState<string>(
-    () => tablesWithUnpaid[0]?.[0] ?? ''
+  const [billingMode, setBillingMode] = useState<'individual' | 'combined'>('individual');
+  const [selectedTableNumbers, setSelectedTableNumbers] = useState<string[]>(() =>
+    tablesWithUnpaid[0]?.[0] ? [tablesWithUnpaid[0][0]] : []
   );
   const [selectedIndividualOrderId, setSelectedIndividualOrderId] = useState<string>(
     () => unpaidOrders[0]?.id ?? ''
@@ -52,19 +63,47 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
   const [partialAmount, setPartialAmount] = useState<string>('');
   const [activeReceipt, setActiveReceipt] = useState<Bill | null>(null);
 
-  const effectiveTable = tablesWithUnpaid.some(([tn]) => tn === selectedTableNumber)
-    ? selectedTableNumber
-    : tablesWithUnpaid[0]?.[0] ?? '';
+  const openTableNumbers = useMemo(
+    () => tablesWithUnpaid.map(([tn]) => tn),
+    [tablesWithUnpaid]
+  );
+
+  const effectiveSelectedTables = useMemo(() => {
+    const selectedSet = new Set(selectedTableNumbers);
+    return openTableNumbers.filter((tn) => selectedSet.has(tn));
+  }, [openTableNumbers, selectedTableNumbers]);
 
   const effectiveIndividualOrder =
     unpaidOrders.find((o) => o.id === selectedIndividualOrderId) ?? unpaidOrders[0] ?? null;
 
-  const selectedOrdersForBill = useMemo(() => {
-    if (billingMode === 'combined') {
-      return unpaidOrders.filter((o) => o.tableNumber === effectiveTable);
+  const selectedOrdersForBill = useMemo(
+    () =>
+      selectOrdersForBilling(
+        unpaidOrders,
+        billingMode,
+        effectiveSelectedTables,
+        selectedIndividualOrderId
+      ),
+    [billingMode, effectiveSelectedTables, selectedIndividualOrderId, unpaidOrders]
+  );
+
+  const activeTableLabel =
+    billingMode === 'combined'
+      ? effectiveSelectedTables.join(', ')
+      : selectedOrdersForBill[0]?.tableNumber ?? '';
+
+  const handleSelectCombinedMode = () => {
+    setBillingMode('combined');
+    if (effectiveSelectedTables.length === 0 && openTableNumbers.length > 0) {
+      setSelectedTableNumbers([openTableNumbers[0]]);
     }
-    return effectiveIndividualOrder ? [effectiveIndividualOrder] : [];
-  }, [billingMode, effectiveIndividualOrder, effectiveTable, unpaidOrders]);
+  };
+
+  const toggleTableSelection = (tableNumber: string) => {
+    setSelectedTableNumbers((prev) =>
+      prev.includes(tableNumber) ? prev.filter((tn) => tn !== tableNumber) : [...prev, tableNumber]
+    );
+  };
 
   const parsedDiscount = Math.min(100, Math.max(0, Number(discountPercent) || 0));
   const calc = calculateBillTotals(selectedOrdersForBill, taxRate, parsedDiscount);
@@ -81,7 +120,7 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
     const bill = createBillAndRecordPayment({
       restaurantId: restaurant.id,
       branchId: restaurant.branches[0]?.id ?? selectedOrdersForBill[0].branchId,
-      tableNumber: selectedOrdersForBill[0].tableNumber,
+      tableNumber: activeTableLabel || selectedOrdersForBill[0].tableNumber,
       mode: billingMode,
       orderIds: selectedOrdersForBill.map((o) => o.id),
       discountPercent: parsedDiscount,
@@ -103,23 +142,12 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
         <div>
           <h2 className="font-display text-2xl font-bold text-[#172B4D]">Billing &amp; Cashier</h2>
           <p className="text-sm text-slate-600 mt-0.5">
-            Generate individual guest bills or combined table bills for multiple diners at the same
-            table.
+            Generate individual order bills by default, or switch to Combined Table Bill to check
+            and combine multiple tables for family or group seating.
           </p>
         </div>
 
         <div className="w-full sm:w-auto grid grid-cols-2 sm:flex p-1 bg-slate-200/70 rounded-lg self-start">
-          <button
-            type="button"
-            onClick={() => setBillingMode('combined')}
-            className={`px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap text-center transition-all ${
-              billingMode === 'combined'
-                ? 'bg-white text-[#172B4D] shadow-xs'
-                : 'text-slate-600 hover:text-[#172B4D]'
-            }`}
-          >
-            Combined Table Bill
-          </button>
           <button
             type="button"
             onClick={() => setBillingMode('individual')}
@@ -131,6 +159,17 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
           >
             Individual Order Bill
           </button>
+          <button
+            type="button"
+            onClick={handleSelectCombinedMode}
+            className={`px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap text-center transition-all ${
+              billingMode === 'combined'
+                ? 'bg-white text-[#172B4D] shadow-xs'
+                : 'text-slate-600 hover:text-[#172B4D]'
+            }`}
+          >
+            Combined Table Bill
+          </button>
         </div>
       </div>
 
@@ -138,11 +177,42 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 no-print">
         {/* Left Selection List */}
         <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5">
-          <h3 className="font-display text-base font-bold text-[#172B4D] mb-4">
-            {billingMode === 'combined'
-              ? `Open Tables (${tablesWithUnpaid.length})`
-              : `Open Individual Orders (${unpaidOrders.length})`}
-          </h3>
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <div>
+              <h3 className="font-display text-base font-bold text-[#172B4D]">
+                {billingMode === 'combined'
+                  ? `Open Tables (${tablesWithUnpaid.length})`
+                  : `Open Individual Orders (${unpaidOrders.length})`}
+              </h3>
+              {billingMode === 'combined' && tablesWithUnpaid.length > 0 && (
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Check one or more tables to combine into one bill ({effectiveSelectedTables.length} selected)
+                </p>
+              )}
+            </div>
+            {billingMode === 'combined' && tablesWithUnpaid.length > 1 && (
+              <div className="flex items-center gap-2 shrink-0">
+                {effectiveSelectedTables.length < openTableNumbers.length && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTableNumbers(openTableNumbers)}
+                    className="text-xs font-semibold text-[#087F5B] hover:text-[#06674A] cursor-pointer"
+                  >
+                    Select All
+                  </button>
+                )}
+                {effectiveSelectedTables.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTableNumbers([])}
+                    className="text-xs font-semibold text-slate-500 hover:text-slate-700 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
           {unpaidOrders.length === 0 ? (
             <div className="py-12 text-center">
@@ -155,32 +225,39 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
           ) : billingMode === 'combined' ? (
             <div className="space-y-2.5">
               {tablesWithUnpaid.map(([tableNum, tableOrders]) => {
-                const selected = tableNum === effectiveTable;
+                const selected = effectiveSelectedTables.includes(tableNum);
                 const combinedTotal = tableOrders.reduce((s, o) => s + o.totalAmount, 0);
                 return (
-                  <button
+                  <label
                     key={tableNum}
-                    type="button"
-                    onClick={() => setSelectedTableNumber(tableNum)}
-                    className={`w-full text-left p-4 rounded-xl border transition-colors cursor-pointer ${
+                    className={`flex items-start gap-3 w-full text-left p-4 rounded-xl border transition-colors cursor-pointer ${
                       selected
                         ? 'border-[#087F5B] bg-emerald-50/40 ring-1 ring-[#087F5B]'
                         : 'border-slate-200 hover:border-slate-300 bg-white'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-display font-bold text-[#172B4D]">
-                        Table {tableNum}
-                      </span>
-                      <span className="font-mono font-bold text-[#087F5B] tabular-nums">
-                        {formatCurrency(combinedTotal, cur)}
-                      </span>
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      onChange={() => toggleTableSelection(tableNum)}
+                      aria-label={`Combine Table ${tableNum}`}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-[#087F5B] cursor-pointer shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display font-bold text-[#172B4D]">
+                          Table {tableNum}
+                        </span>
+                        <span className="font-mono font-bold text-[#087F5B] tabular-nums">
+                          {formatCurrency(combinedTotal, cur)}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 mt-1">
+                        {tableOrders.length} independent order{tableOrders.length > 1 ? 's' : ''} ·{' '}
+                        {tableOrders.map((o) => o.customerName || 'Guest').join(', ')}
+                      </p>
                     </div>
-                    <p className="text-xs text-slate-600 mt-1">
-                      {tableOrders.length} independent order{tableOrders.length > 1 ? 's' : ''} ·{' '}
-                      {tableOrders.map((o) => o.customerName || 'Guest').join(', ')}
-                    </p>
-                  </button>
+                  </label>
                 );
               })}
             </div>
@@ -201,7 +278,7 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-mono font-bold text-sm text-[#172B4D]">
-                        {order.id} · Table {order.tableNumber}
+                        {formatOrderDisplayId(order)} · Table {order.tableNumber}
                       </span>
                       <span className="font-mono font-bold text-[#087F5B] tabular-nums">
                         {formatCurrency(order.totalAmount, cur)}
@@ -222,7 +299,9 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
         <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6">
           {selectedOrdersForBill.length === 0 ? (
             <div className="py-16 text-center text-sm text-slate-500">
-              Select an open table or individual order on the left to generate a bill.
+              {billingMode === 'combined'
+                ? 'Check one or more open tables on the left to generate a combined bill.'
+                : 'Select an open individual order on the left to generate a bill.'}
             </div>
           ) : (
             <div className="space-y-5">
@@ -230,14 +309,16 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
                 <div>
                   <p className="text-xs font-semibold text-[#087F5B]">
                     {billingMode === 'combined'
-                      ? 'Combined Table Bill'
+                      ? effectiveSelectedTables.length > 1
+                        ? `Combined Multi-Table Bill (${effectiveSelectedTables.length} tables)`
+                        : 'Combined Table Bill'
                       : 'Individual Guest Bill'}
                   </p>
                   <h3 className="font-display text-xl font-bold text-[#172B4D] mt-0.5">
-                    Table {selectedOrdersForBill[0].tableNumber}
+                    {formatBillingTableHeading(activeTableLabel)}
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5 font-mono">
-                    Orders: {selectedOrdersForBill.map((o) => o.id).join(', ')}
+                    Orders: {selectedOrdersForBill.map(formatOrderDisplayId).join(', ')}
                   </p>
                 </div>
                 <span className="text-xs text-slate-500">
@@ -250,7 +331,8 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
                 {selectedOrdersForBill.map((order) => (
                   <div key={order.id} className="py-3 first:pt-0">
                     <p className="text-xs font-semibold text-slate-500 mb-2">
-                      {order.id} · {order.customerName || 'Walk-in Guest'}
+                      {formatOrderDisplayId(order)} · Table {order.tableNumber} ·{' '}
+                      {order.customerName || 'Walk-in Guest'}
                     </p>
                     <div className="space-y-1.5">
                       {order.items.map((item) => (
@@ -442,7 +524,7 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-600 capitalize">{bill.mode}</td>
                     <td className="py-3 px-4 font-mono text-xs text-slate-600">
-                      {bill.orderIds.join(', ')}
+                      {bill.orderIds.map((id) => orderDisplayById[id] ?? id).join(', ')}
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-700">{bill.paymentMethod}</td>
                     <td className="py-3 px-4">
@@ -483,7 +565,7 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
                       {bill.receiptNumber}
                     </span>
                     <span className="text-[11px] font-mono text-[#087F5B] bg-emerald-50 px-2 py-0.5 rounded font-semibold">
-                      Table {bill.tableNumber}
+                      {formatBillingTableHeading(bill.tableNumber)}
                     </span>
                   </div>
                   <StatusLabel status={bill.paymentStatus} />
@@ -548,14 +630,18 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
                   </dd>
                 </div>
                 <div className="text-right">
-                  <dt className="text-slate-500">Table</dt>
+                  <dt className="text-slate-500">
+                    {activeReceipt.tableNumber.includes(',') ? 'Tables' : 'Table'}
+                  </dt>
                   <dd className="font-mono font-semibold text-[#172B4D]">
                     {activeReceipt.tableNumber} ({activeReceipt.mode})
                   </dd>
                 </div>
                 <div>
                   <dt className="text-slate-500">Orders</dt>
-                  <dd className="font-mono text-slate-700">{activeReceipt.orderIds.join(', ')}</dd>
+                  <dd className="font-mono text-slate-700">
+                    {activeReceipt.orderIds.map((id) => orderDisplayById[id] ?? id).join(', ')}
+                  </dd>
                 </div>
                 <div className="text-right">
                   <dt className="text-slate-500">Payment</dt>

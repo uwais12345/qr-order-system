@@ -14,7 +14,12 @@ import {
   SubscriptionInactiveError,
 } from '../../utils/errors.js';
 import { canRestaurantReceiveOrders } from '../../utils/subscription.js';
-import { generateSecureToken, hashGuestToken, hashQrToken } from '../../utils/token.js';
+import {
+  generateSecureToken,
+  hashGuestToken,
+  hashQrToken,
+  verifySignedTableQrToken,
+} from '../../utils/token.js';
 import { GuestSessionContext } from '../../types/express.js';
 import { CreateGuestSessionInput } from './guest.schema.js';
 
@@ -91,11 +96,13 @@ export function invalidateGuestMenuCache(restaurantId: string): void {
 
 export class GuestSessionService {
   async createSessionFromQr(input: CreateGuestSessionInput) {
-    const tokenHash = hashQrToken(input.token.trim());
+    const trimmedToken = input.token.trim();
+    const signedQrId = verifySignedTableQrToken(trimmedToken);
+    const tokenHash = hashQrToken(trimmedToken);
     const now = new Date();
 
     const qrToken = await prisma.qRToken.findUnique({
-      where: { tokenHash },
+      where: signedQrId ? { id: signedQrId } : { tokenHash },
       include: {
         diningTable: {
           include: {

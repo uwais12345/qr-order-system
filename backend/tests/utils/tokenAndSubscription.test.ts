@@ -5,6 +5,8 @@ import {
   generateSecureToken,
   hashGuestToken,
   hashQrToken,
+  signTableQrToken,
+  verifySignedTableQrToken,
 } from '../../src/utils/token.js';
 import {
   canRestaurantReceiveOrders,
@@ -27,6 +29,14 @@ describe('Token & QR Helpers', () => {
   it('builds valid QR menu URL paths with slug, table, branch, and token', () => {
     const path = buildQrMenuPath('abc-restaurant', 'T01', 'raw-secret-token', 'branch-1');
     expect(path).toBe('/menu/abc-restaurant?table=T01&token=raw-secret-token&branch=branch-1');
+  });
+
+  it('signs and verifies deterministic QR token IDs and rejects tampered signatures', () => {
+    const signed = signTableQrToken('qr-token-uuid-123');
+    expect(signed.startsWith('sq1.qr-token-uuid-123.')).toBe(true);
+    expect(verifySignedTableQrToken(signed)).toBe('qr-token-uuid-123');
+    expect(verifySignedTableQrToken(`${signed}tampered`)).toBeNull();
+    expect(verifySignedTableQrToken('legacy-random-token')).toBeNull();
   });
 });
 

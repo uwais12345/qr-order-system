@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowLeft, ShieldAlert } from 'lucide-react';
 import {
   formatCurrency,
+  formatOrderDisplayId,
   scopeBillsByRestaurant,
   scopeMenuItemsByRestaurant,
   scopeOrdersByRestaurant,
@@ -299,7 +300,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
                   orders.slice(0, 6).map((order) => (
                     <tr key={order.id}>
                       <td className="py-3 px-5 font-mono text-xs font-semibold text-[#172B4D]">
-                        {order.id}
+                        {formatOrderDisplayId(order)}
                       </td>
                       <td className="py-3 px-4 font-mono text-xs text-slate-700">
                         {order.tableNumber}
@@ -330,7 +331,9 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
               orders.slice(0, 6).map((order) => (
                 <div key={order.id} className="p-4 space-y-2 bg-white">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-semibold text-[#172B4D]">{order.id}</span>
+                    <span className="font-mono text-xs font-semibold text-[#172B4D]">
+                      {formatOrderDisplayId(order)}
+                    </span>
                     <StatusLabel status={order.status} badge />
                   </div>
                   <div className="flex items-center justify-between text-xs text-slate-600">

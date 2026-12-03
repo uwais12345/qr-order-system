@@ -43,6 +43,7 @@ test('mapBackendOrderToUi maps decimal strings, modifiers, and customer details 
   const uiOrder = mapBackendOrderToUi({
     id: 'ord-1',
     restaurantId: 'rst-1',
+    orderNumber: 'SQ-1002',
     branchId: 'br-1',
     diningTableId: 'tbl-1',
     guestSessionId: 'gs-1',
@@ -70,6 +71,7 @@ test('mapBackendOrderToUi maps decimal strings, modifiers, and customer details 
   });
 
   assert.equal(uiOrder.id, 'ord-1');
+  assert.equal(uiOrder.orderNumber, 'SQ-1002');
   assert.equal(uiOrder.tableNumber, 'T01');
   assert.equal(uiOrder.status, 'Preparing');
   assert.equal(uiOrder.paymentStatus, 'Paid');
@@ -78,6 +80,27 @@ test('mapBackendOrderToUi maps decimal strings, modifiers, and customer details 
   assert.equal(uiOrder.totalAmount, 672);
   assert.equal(uiOrder.taxRatePercent, 5);
   assert.equal(uiOrder.items[0].selectedCustomizations[0].choiceLabel, 'Medium');
+
+  const cancelledOrder = mapBackendOrderToUi({
+    id: 'ord-2',
+    orderNumber: 'SQ-1003',
+    status: 'REJECTED',
+    subtotal: '200.00',
+    taxTotal: '30.00',
+    grandTotal: '230.00',
+    statusHistory: [
+      { toStatus: 'PENDING', reason: 'Order placed by guest via QR menu' },
+      {
+        toStatus: 'REJECTED',
+        reason: "We're sorry — Chicken Biryani has finished for today.",
+      },
+    ],
+  });
+  assert.equal(cancelledOrder.status, 'Cancelled');
+  assert.equal(
+    cancelledOrder.cancellationReason,
+    "We're sorry — Chicken Biryani has finished for today."
+  );
 });
 
 test('mapBackendMenuToUi, mapBackendTableToUi, and mapBackendRestaurantToUi transform catalogs cleanly', () => {

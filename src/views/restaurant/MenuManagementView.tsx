@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { CURATED_FOOD_IMAGE_OPTIONS, FOOD_IMAGES } from '../../domain/seedData';
+import { CURATED_FOOD_IMAGE_OPTIONS, DEFAULT_CATEGORIES, FOOD_IMAGES } from '../../domain/seedData';
 import {
   formatCurrency,
   scopeMenuItemsByRestaurant,
@@ -46,14 +46,11 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
   const { confirm } = useConfirm();
 
   const items = scopeMenuItemsByRestaurant(state.menuItems, restaurant.id);
-  const categories = state.categoriesByRestaurant[restaurant.id] ?? [
-    'Biryani & Rice',
-    'Meals & Thalis',
-    'Starters',
-    'Grill & Tandoor',
-    'Beverages',
-    'Desserts',
-  ];
+  const categories = state.categoriesByRestaurant[restaurant.id] ?? DEFAULT_CATEGORIES;
+  const selectableCategories = useMemo(
+    () => (categories.length > 0 ? categories : DEFAULT_CATEGORIES),
+    [categories]
+  );
   const cur = restaurant.settings.currencySymbol;
 
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
@@ -91,12 +88,13 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
   const [formErrors, setFormErrors] = useState<ValidationErrors>({});
   const [imageUploading, setImageUploading] = useState(false);
   const [imageUploadError, setImageUploadError] = useState('');
+  const [uploadedPhotoName, setUploadedPhotoName] = useState('');
   const [form, setForm] = useState({
     name: '',
     description: '',
     imageUrl: FOOD_IMAGES.biryani as string,
     price: '180',
-    category: categories[0] ?? 'Starters',
+    category: selectableCategories[0] ?? 'Starters',
     isVeg: true,
     available: true,
     prepTimeMinutes: '15',
@@ -132,6 +130,9 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
   const openCreateModal = () => {
     setEditingItem(null);
     setFormErrors({});
+    setImageUploading(false);
+    setImageUploadError('');
+    setUploadedPhotoName('');
     setNewGroupName('');
     setNewGroupType('single');
     setNewGroupRequired(true);
@@ -141,7 +142,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
       description: '',
       imageUrl: FOOD_IMAGES.paneerStarter,
       price: '',
-      category: categories[0] ?? 'Starters',
+      category: selectableCategories[0] ?? 'Starters',
       isVeg: true,
       available: true,
       prepTimeMinutes: '15',
@@ -153,6 +154,9 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
   const openEditModal = (item: MenuItem) => {
     setEditingItem(item);
     setFormErrors({});
+    setImageUploading(false);
+    setImageUploadError('');
+    setUploadedPhotoName('');
     setNewGroupName('');
     setNewGroupType('single');
     setNewGroupRequired(true);
@@ -265,6 +269,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
     try {
       const uploaded = await uploadRestaurantMedia(restaurant.id, file, 'menu-item');
       setForm((prev) => ({ ...prev, imageUrl: uploaded.url }));
+      setUploadedPhotoName(file.name);
     } catch (err) {
       setImageUploadError(err instanceof Error ? err.message : 'Failed to upload food photo.');
     } finally {
@@ -786,7 +791,10 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                     onChange={(e) => setForm({ ...form, category: e.target.value })}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                   >
-                    {categories.map((c) => (
+                    {!selectableCategories.includes(form.category) && form.category && (
+                      <option value={form.category}>{form.category}</option>
+                    )}
+                    {selectableCategories.map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>
@@ -842,44 +850,69 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                   <label htmlFor="mi-photo-select" className="block text-xs font-semibold text-slate-700 mb-1">
                     Food Photography
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <select
-                      id="mi-photo-select"
-                      value={
-                        CURATED_FOOD_IMAGE_OPTIONS.some((o) => o.url === form.imageUrl)
-                          ? form.imageUrl
-                          : ''
-                      }
-                      onChange={(e) => {
-                        if (e.target.value) setForm({ ...form, imageUrl: e.target.value });
-                      }}
-                      className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-                    >
-                      {CURATED_FOOD_IMAGE_OPTIONS.map((opt) => (
-                        <option key={opt.label} value={opt.url}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="space-y-1.5">
-                      <input
-                        type="file"
-                        accept="image/*"
-                        disabled={imageUploading}
-                        onChange={handleImageUpload}
-                        aria-label="Upload custom food photo"
-                        className="w-full text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border file:border-slate-300 file:bg-slate-50 file:text-xs file:font-semibold disabled:opacity-60"
+                  <div className="flex items-start gap-3">
+                    <div className="w-16 h-16 rounded-lg overflow-hidden border border-slate-200 bg-slate-50 shrink-0">
+                      <FoodImage
+                        src={form.imageUrl}
+                        alt={form.name || 'Dish preview'}
+                        className="w-full h-full object-cover"
                       />
-                      {imageUploading && (
-                        <p className="text-xs text-[#087F5B] font-medium">
-                          Uploading photo...
-                        </p>
-                      )}
-                      {imageUploadError && (
-                        <p role="alert" className="text-xs text-red-600">
-                          {imageUploadError}
-                        </p>
-                      )}
+                    </div>
+                    <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+                      <select
+                        id="mi-photo-select"
+                        value={
+                          CURATED_FOOD_IMAGE_OPTIONS.some((o) => o.url === form.imageUrl)
+                            ? form.imageUrl
+                            : '__custom__'
+                        }
+                        onChange={(e) => {
+                          if (e.target.value && e.target.value !== '__custom__') {
+                            setUploadedPhotoName('');
+                            setImageUploadError('');
+                            setForm({ ...form, imageUrl: e.target.value });
+                          }
+                        }}
+                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                      >
+                        {!CURATED_FOOD_IMAGE_OPTIONS.some((o) => o.url === form.imageUrl) && (
+                          <option value="__custom__">Custom uploaded photo</option>
+                        )}
+                        {CURATED_FOOD_IMAGE_OPTIONS.map((opt) => (
+                          <option key={opt.label} value={opt.url}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="space-y-1.5 min-w-0">
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={imageUploading}
+                          onChange={handleImageUpload}
+                          aria-label="Upload custom food photo"
+                          className="w-full text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border file:border-slate-300 file:bg-slate-50 file:text-xs file:font-semibold disabled:opacity-60"
+                        />
+                        {imageUploading && (
+                          <p className="text-xs text-[#087F5B] font-medium">
+                            Uploading photo...
+                          </p>
+                        )}
+                        {!imageUploading &&
+                          !imageUploadError &&
+                          !CURATED_FOOD_IMAGE_OPTIONS.some((o) => o.url === form.imageUrl) && (
+                            <p className="text-xs text-[#087F5B] font-medium truncate">
+                              {uploadedPhotoName
+                                ? `Uploaded: ${uploadedPhotoName}`
+                                : 'Custom photo selected'}
+                            </p>
+                          )}
+                        {imageUploadError && (
+                          <p role="alert" className="text-xs text-red-600">
+                            {imageUploadError}
+                          </p>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1117,9 +1150,10 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer"
+                    disabled={imageUploading}
+                    className="px-4 py-2 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
                   >
-                    {editingItem ? 'Save Item' : 'Add Item'}
+                    {imageUploading ? 'Uploading...' : editingItem ? 'Save Item' : 'Add Item'}
                   </button>
                 </div>
               </div>

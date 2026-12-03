@@ -1,13 +1,14 @@
+import crypto from 'crypto';
 import { GuestSessionStatus, Prisma, TableStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
-import { buildQrMenuPath, generateSecureToken, hashQrToken } from '../../utils/token.js';
+import { buildQrMenuPath, hashQrToken, signTableQrToken } from '../../utils/token.js';
 import { recordAuditLog } from '../../utils/audit.js';
 import { CreateTableInput, RotateQrInput, UpdateTableInput } from './table.schema.js';
 
 export class TableService {
   async listTables(restaurantId: string, branchId?: string) {
-    return prisma.diningTable.findMany({
+    const tables = await prisma.diningTable.findMany({
       where: {
         branch: {
           restaurantId,
@@ -16,7 +17,13 @@ export class TableService {
       },
       orderBy: [{ branchId: 'asc' }, { tableCode: 'asc' }],
       include: {
-        branch: { select: { id: true, name: true } },
+        branch: {
+          select: {
+            id: true,
+            name: true,
+            restaurant: { select: { slug: true } },
+          },
+        },
         qrTokens: {
           where: { status: 'ACTIVE' },
           orderBy: { createdAt: 'desc' },
@@ -29,6 +36,19 @@ export class TableService {
           },
         },
       },
+    });
+
+    return tables.map((table) => {
+      const activeQr = table.qrTokens?.[0];
+      const slug = table.branch?.restaurant?.slug;
+      const qrPath =
+        activeQr && slug
+          ? buildQrMenuPath(slug, table.tableCode, signTableQrToken(activeQr.id), table.branchId)
+          : null;
+      return {
+        ...table,
+        qrPath,
+      };
     });
   }
 
@@ -70,7 +90,8 @@ export class TableService {
       );
     }
 
-    const rawToken = generateSecureToken(32);
+    const qrTokenId = crypto.randomUUID();
+    const rawToken = signTableQrToken(qrTokenId);
     const tokenHash = hashQrToken(rawToken);
     const normalizedCode = input.tableCode.toUpperCase();
 
@@ -87,6 +108,7 @@ export class TableService {
 
       const qrToken = await tx.qRToken.create({
         data: {
+          id: qrTokenId,
           diningTableId: table.id,
           tokenHash,
           status: 'ACTIVE',
@@ -99,6 +121,8 @@ export class TableService {
           expiresAt: true,
         },
       });
+
+      const issuedRawToken = qrToken.id === qrTokenId ? rawToken : signTableQrToken(qrToken.id);
 
       await recordAuditLog(tx, {
         actorUserId,
@@ -113,8 +137,8 @@ export class TableService {
         table,
         qrToken,
         qrCredentials: {
-          rawToken,
-          qrPath: buildQrMenuPath(branch.restaurant.slug, table.tableCode, rawToken, branch.id),
+          rawToken: issuedRawToken,
+          qrPath: buildQrMenuPath(branch.restaurant.slug, table.tableCode, issuedRawToken, branch.id),
         },
       };
     });
@@ -182,7 +206,8 @@ export class TableService {
       throw new NotFoundError('Dining table not found for this restaurant');
     }
 
-    const rawToken = generateSecureToken(32);
+    const qrTokenId = crypto.randomUUID();
+    const rawToken = signTableQrToken(qrTokenId);
     const tokenHash = hashQrToken(rawToken);
     const now = new Date();
 
@@ -199,6 +224,7 @@ export class TableService {
 
       const qrToken = await tx.qRToken.create({
         data: {
+          id: qrTokenId,
           diningTableId: table.id,
           tokenHash,
           status: 'ACTIVE',
@@ -211,6 +237,8 @@ export class TableService {
           expiresAt: true,
         },
       });
+
+      const issuedRawToken = qrToken.id === qrTokenId ? rawToken : signTableQrToken(qrToken.id);
 
       await recordAuditLog(tx, {
         actorUserId,
@@ -225,11 +253,11 @@ export class TableService {
         tableId: table.id,
         qrToken,
         qrCredentials: {
-          rawToken,
+          rawToken: issuedRawToken,
           qrPath: buildQrMenuPath(
             table.branch.restaurant.slug,
             table.tableCode,
-            rawToken,
+            issuedRawToken,
             table.branchId
           ),
         },
