@@ -215,6 +215,10 @@ class RealtimeEmitter {
       action: string;
       status?: string;
       payAtRestaurantEnabled?: boolean;
+      onlinePaymentEnabled?: boolean;
+      onboardingStatus?: string;
+      platformSuspended?: boolean;
+      eventType?: string;
       branchId?: string;
     }
   ): void {
@@ -234,6 +238,10 @@ class RealtimeEmitter {
         action: meta.action,
         status: meta.status,
         payAtRestaurantEnabled: meta.payAtRestaurantEnabled,
+        onlinePaymentEnabled: meta.onlinePaymentEnabled,
+        onboardingStatus: meta.onboardingStatus,
+        platformSuspended: meta.platformSuspended,
+        eventType: meta.eventType,
       },
     };
 

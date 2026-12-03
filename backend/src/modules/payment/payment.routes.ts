@@ -7,16 +7,25 @@ import { requireGuestSession } from '../../middlewares/guestAuth.js';
 import { requireTenant } from '../../middlewares/tenantGuard.js';
 import { validateRequest } from '../../middlewares/validateRequest.js';
 import {
+  connectRouteAccountSchema,
   createGatewayOrderSchema,
   paymentSummaryQuerySchema,
+  paymentTransactionsQuerySchema,
   settleOfflinePaymentSchema,
+  updateRestaurantPaymentSettingsSchema,
   verifyGatewayPaymentSchema,
 } from './payment.schema.js';
 import {
+  connectRouteAccountHandler,
   createGatewayOrderHandler,
+  disconnectRouteAccountHandler,
   getPaymentSummaryHandler,
+  getRestaurantPaymentSettingsHandler,
+  listRestaurantTransactionsHandler,
   razorpayWebhookHandler,
   settleOfflinePaymentHandler,
+  syncOnboardingStatusHandler,
+  updateRestaurantPaymentSettingsHandler,
   verifyGatewayPaymentHandler,
 } from './payment.controller.js';
 
@@ -29,6 +38,20 @@ const paymentLimiter = rateLimit({
     success: false,
     error: {
       message: 'Too many payment attempts, please try again shortly.',
+      statusCode: 429,
+    },
+  },
+});
+
+const onboardingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: {
+      message: 'Too many onboarding requests, please wait before retrying.',
       statusCode: 429,
     },
   },
@@ -64,6 +87,45 @@ const orderPaymentParams = z.object({
 
 export const restaurantPaymentRouter = Router({ mergeParams: true });
 restaurantPaymentRouter.use(requireAuth);
+
+// Restaurant Payment Settings & Linked Account Onboarding (OWNER only; KITCHEN blocked)
+restaurantPaymentRouter.get(
+  '/settings',
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  getRestaurantPaymentSettingsHandler
+);
+restaurantPaymentRouter.patch(
+  '/settings',
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  validateRequest({ body: updateRestaurantPaymentSettingsSchema }),
+  updateRestaurantPaymentSettingsHandler
+);
+restaurantPaymentRouter.post(
+  '/connect',
+  onboardingLimiter,
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  validateRequest({ body: connectRouteAccountSchema }),
+  connectRouteAccountHandler
+);
+restaurantPaymentRouter.post(
+  '/sync',
+  onboardingLimiter,
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  syncOnboardingStatusHandler
+);
+restaurantPaymentRouter.post(
+  '/disconnect',
+  onboardingLimiter,
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  disconnectRouteAccountHandler
+);
+restaurantPaymentRouter.get(
+  '/transactions',
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  validateRequest({ query: paymentTransactionsQuerySchema }),
+  listRestaurantTransactionsHandler
+);
+
 restaurantPaymentRouter.get(
   '/summary',
   requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),

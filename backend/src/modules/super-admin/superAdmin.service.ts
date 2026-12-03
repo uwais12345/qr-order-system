@@ -107,6 +107,19 @@ export class SuperAdminService {
           where: { role: RestaurantRole.OWNER, status: 'ACTIVE' },
           include: { user: { select: { id: true, email: true, displayName: true } } },
         },
+        paymentConfig: {
+          select: {
+            provider: true,
+            linkedAccountId: true,
+            onboardingStatus: true,
+            onlinePaymentEnabled: true,
+            platformSuspended: true,
+            suspensionReason: true,
+            connectionError: true,
+            lastVerifiedAt: true,
+            lastPaymentSuccessAt: true,
+          },
+        },
         _count: { select: { orders: true, menuCategories: true } },
       },
     });
@@ -132,6 +145,19 @@ export class SuperAdminService {
           },
         },
         taxRules: true,
+        paymentConfig: {
+          select: {
+            provider: true,
+            linkedAccountId: true,
+            onboardingStatus: true,
+            onlinePaymentEnabled: true,
+            platformSuspended: true,
+            suspensionReason: true,
+            connectionError: true,
+            lastVerifiedAt: true,
+            lastPaymentSuccessAt: true,
+          },
+        },
         auditLogs: {
           take: 25,
           orderBy: { createdAt: 'desc' },

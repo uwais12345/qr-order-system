@@ -257,3 +257,28 @@ test('mapUiSubscriptionStatusToBackend, mapBackendPlansToUi, and mapBackendAudit
   assert.equal(activities[0].action, 'RESTAURANT CREATED');
   assert.match(activities[0].detail, /planCode: PROFESSIONAL/);
 });
+
+test('mappers map AWAITING_PAYMENT orders and restaurant paymentConfig summary safely', () => {
+  assert.equal(mapBackendOrderStatusToUi('AWAITING_PAYMENT'), 'Awaiting Payment');
+  assert.equal(mapUiOrderStatusToBackend('Awaiting Payment'), 'AWAITING_PAYMENT');
+
+  const mappedRest = mapBackendRestaurantToUi({
+    id: 'rst-pay-1',
+    slug: 'spice-hub',
+    name: 'Spice Hub',
+    status: 'ACTIVE',
+    payAtRestaurantEnabled: true,
+    paymentConfig: {
+      provider: 'RAZORPAY',
+      linkedAccountId: 'acc_route_123456',
+      onboardingStatus: 'ACTIVE',
+      onlinePaymentEnabled: true,
+      platformSuspended: false,
+      isOnlineCheckoutReady: true,
+    },
+  });
+
+  assert.equal(mappedRest.paymentConfig?.linkedAccountId, 'acc_route_123456');
+  assert.equal(mappedRest.paymentConfig?.onboardingStatus, 'ACTIVE');
+  assert.equal(mappedRest.paymentConfig?.isOnlineCheckoutReady, true);
+});

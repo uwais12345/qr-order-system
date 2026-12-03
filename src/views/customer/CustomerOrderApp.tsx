@@ -130,6 +130,8 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     categories: string[];
     menuItems: MenuItem[];
     payAtRestaurantEnabled: boolean;
+    onlinePaymentAvailable: boolean;
+    paymentUnavailableReason: string | null;
     otpVerificationEnabled: boolean;
     taxRatePercent: number | null;
     restaurantId: string;
@@ -143,6 +145,11 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     tableDisplayName?: string;
   } | null>(null);
   const [liveSessionReady, setLiveSessionReady] = useState(false);
+  const [retryingOrderId, setRetryingOrderId] = useState<string | null>(null);
+  const [retryPaymentError, setRetryPaymentError] = useState<{
+    orderId: string;
+    message: string;
+  } | null>(null);
   const [sessionBootState, setSessionBootState] = useState<
     'idle' | 'loading' | 'ready' | 'expired' | 'invalid'
   >(() => {
@@ -161,14 +168,27 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
           .filter((r: { calculationType?: string }) => r.calculationType !== 'FIXED')
           .reduce((sum: number, r: { rate?: string | number }) => sum + (Number(r.rate) || 0), 0)
       : null;
+    const availability = menuDto.paymentAvailability;
+    const availArray: string[] = Array.isArray(availability?.availablePaymentMethods)
+      ? availability.availablePaymentMethods
+      : Array.isArray(menuDto.availablePaymentMethods)
+      ? menuDto.availablePaymentMethods
+      : [];
+    const payAtCounterAllowed = Boolean(
+      availability?.payAtRestaurantAvailable ??
+        (menuDto.restaurant?.payAtRestaurantEnabled || availArray.includes('PAY_AT_RESTAURANT'))
+    );
+    const onlineAllowed = Boolean(
+      availability?.onlinePaymentAvailable ??
+        (availArray.length > 0 ? availArray.includes('ONLINE') : menuDto.restaurant?.onlinePaymentEnabled)
+    );
     setLiveBackendMenu({
       categories: mapped.categories,
       menuItems: mapped.menuItems,
-      payAtRestaurantEnabled: Boolean(
-        menuDto.restaurant?.payAtRestaurantEnabled ||
-          (Array.isArray(menuDto.availablePaymentMethods) &&
-            menuDto.availablePaymentMethods.includes('PAY_AT_RESTAURANT'))
-      ),
+      payAtRestaurantEnabled: payAtCounterAllowed,
+      onlinePaymentAvailable: onlineAllowed,
+      paymentUnavailableReason:
+        typeof availability?.unavailableReason === 'string' ? availability.unavailableReason : null,
       otpVerificationEnabled: Boolean(menuDto.restaurant?.otpVerificationEnabled),
       taxRatePercent: backendTaxRate,
       restaurantId: menuDto.restaurant.id,
@@ -469,20 +489,36 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     });
   }, [activeTab, branchId, confirmedOrderId, enteredMenu, restaurantSlug, tableNumber]);
 
+  const onlinePaymentAvailable = useMemo(() => {
+    if (backendMode && liveBackendMenu) {
+      return liveBackendMenu.onlinePaymentAvailable;
+    }
+    if (restaurant?.paymentConfig) {
+      return Boolean(
+        restaurant.paymentConfig.isOnlineCheckoutReady ??
+          (restaurant.paymentConfig.onboardingStatus === 'ACTIVE' &&
+            restaurant.paymentConfig.onlinePaymentEnabled &&
+            !restaurant.paymentConfig.platformSuspended)
+      );
+    }
+    return true;
+  }, [backendMode, liveBackendMenu, restaurant?.paymentConfig]);
+
+  const payAtRestaurantAvailable =
+    backendMode && liveBackendMenu
+      ? liveBackendMenu.payAtRestaurantEnabled
+      : Boolean(restaurant?.settings.payAtRestaurantEnabled);
+
   const availablePaymentMethods = useMemo(
-    () =>
-      getAvailableCustomerPaymentMethods(
-        backendMode && liveBackendMenu
-          ? liveBackendMenu.payAtRestaurantEnabled
-          : Boolean(restaurant?.settings.payAtRestaurantEnabled)
-      ),
-    [backendMode, liveBackendMenu, restaurant?.settings.payAtRestaurantEnabled]
+    () => getAvailableCustomerPaymentMethods(payAtRestaurantAvailable, onlinePaymentAvailable),
+    [payAtRestaurantAvailable, onlinePaymentAvailable]
   );
 
-  // If restaurant disables Pay at Restaurant, immediately reset selection to Online Payment
+  // Sync selected payment method to an available option whenever restaurant settings change
   useEffect(() => {
+    if (availablePaymentMethods.length === 0) return;
     if (!availablePaymentMethods.includes(selectedPaymentMethod)) {
-      setSelectedPaymentMethod('Online Payment');
+      setSelectedPaymentMethod(availablePaymentMethods[0]);
     }
   }, [availablePaymentMethods, selectedPaymentMethod]);
 
@@ -1098,6 +1134,14 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
             setConfirmedOrderId(createdOrder.id);
             setActiveTab('orders');
           } catch (err) {
+            try {
+              const refreshedOrders = await serveqrApi.guest.listOrders();
+              if (Array.isArray(refreshedOrders)) {
+                setLiveBackendOrders(refreshedOrders.map(mapBackendOrderToUi));
+              }
+            } catch {
+              // Ignore secondary refresh error
+            }
             setCheckoutErrors({
               customerName:
                 err instanceof Error ? err.message : 'Online payment failed or was cancelled.',
@@ -1115,6 +1159,44 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     }
 
     finalizeOrder('Pay at Restaurant', 'Pending');
+  };
+
+  const handleRetryOnlinePayment = async (order: Order) => {
+    if (!backendMode || !restaurant) return;
+    setRetryingOrderId(order.id);
+    setRetryPaymentError(null);
+    try {
+      const rzpOrder = await serveqrApi.guest.createRazorpayOrder(order.id);
+      const rzpResult = await openRazorpayCheckout({
+        keyId: rzpOrder.keyId,
+        amountPaise: rzpOrder.amountPaise,
+        currency: rzpOrder.currency,
+        restaurantName: restaurant.name,
+        orderNumber: order.orderNumber || order.id,
+        providerOrderId: rzpOrder.providerOrderId,
+        customerName: order.customerName || customerName,
+        customerPhone: order.customerPhone || customerPhone,
+      });
+      await serveqrApi.guest.verifyRazorpayPayment({
+        orderId: order.id,
+        razorpayOrderId: rzpResult.razorpayOrderId,
+        razorpayPaymentId: rzpResult.razorpayPaymentId,
+        razorpaySignature: rzpResult.razorpaySignature,
+      });
+      const refreshedOrders = await serveqrApi.guest.listOrders();
+      setLiveBackendOrders(refreshedOrders.map(mapBackendOrderToUi));
+      checkoutIdempotencyKeyRef.current = null;
+      setGuestCart(restaurant.id, table.tableNumber, []);
+      setConfirmedOrderId(order.id);
+      setRetryPaymentError(null);
+    } catch (err) {
+      setRetryPaymentError({
+        orderId: order.id,
+        message: err instanceof Error ? err.message : 'Online payment retry did not complete.',
+      });
+    } finally {
+      setRetryingOrderId(null);
+    }
   };
 
   // COMPACT, NATIVE IOS-STYLE QR LANDING PASS
@@ -1969,70 +2051,85 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                   <legend className="text-xs font-semibold text-slate-800 mb-1.5">
                     Payment Method
                   </legend>
-                  <div className="bg-slate-50 border border-slate-200/90 rounded-2xl overflow-hidden divide-y divide-slate-200/70">
-                    <label
-                      className={`flex items-start gap-3 p-3.5 cursor-pointer transition-colors ${
-                        selectedPaymentMethod === 'Online Payment'
-                          ? 'bg-white'
-                          : 'hover:bg-slate-100/50'
-                      }`}
+                  {availablePaymentMethods.length === 0 ? (
+                    <div
+                      role="alert"
+                      className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1"
                     >
-                      <input
-                        type="radio"
-                        name="customer-payment-method"
-                        value="Online Payment"
-                        checked={selectedPaymentMethod === 'Online Payment'}
-                        onChange={() => setSelectedPaymentMethod('Online Payment')}
-                        className="mt-0.5 accent-[#087F5B] w-4 h-4 cursor-pointer"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-slate-900 inline-flex items-center gap-1.5">
-                            Online Payment
-                          </span>
-                          <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
-                            Default
-                          </span>
-                        </div>
-                        {/* Real official payment app & rail logos */}
-                        <div className="mt-1.5 flex items-center gap-2 flex-wrap">
-                          <UpiLogo className="h-3.5 w-auto" />
-                          <GPayBadge className="h-4 w-auto" />
-                          <CardsBadge className="h-3.5 w-auto" />
-                          <span className="text-slate-300">|</span>
-                          <RazorpayBadge className="h-3.5 w-auto opacity-80" />
-                        </div>
-                      </div>
-                    </label>
+                      <p className="font-bold">Payment Options Unavailable</p>
+                      <p className="leading-relaxed">
+                        {liveBackendMenu?.paymentUnavailableReason ||
+                          'Neither online payment nor pay-at-restaurant checkout is currently active for this restaurant. Please check with your server.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="bg-slate-50 border border-slate-200/90 rounded-2xl overflow-hidden divide-y divide-slate-200/70">
+                      {availablePaymentMethods.includes('Online Payment') && (
+                        <label
+                          className={`flex items-start gap-3 p-3.5 cursor-pointer transition-colors ${
+                            selectedPaymentMethod === 'Online Payment'
+                              ? 'bg-white'
+                              : 'hover:bg-slate-100/50'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="customer-payment-method"
+                            value="Online Payment"
+                            checked={selectedPaymentMethod === 'Online Payment'}
+                            onChange={() => setSelectedPaymentMethod('Online Payment')}
+                            className="mt-0.5 accent-[#087F5B] w-4 h-4 cursor-pointer"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-slate-900 inline-flex items-center gap-1.5">
+                                Online Payment
+                              </span>
+                              <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                                UPI / Cards
+                              </span>
+                            </div>
+                            {/* Real official payment app & rail logos */}
+                            <div className="mt-1.5 flex items-center gap-2 flex-wrap">
+                              <UpiLogo className="h-3.5 w-auto" />
+                              <GPayBadge className="h-4 w-auto" />
+                              <CardsBadge className="h-3.5 w-auto" />
+                              <span className="text-slate-300">|</span>
+                              <RazorpayBadge className="h-3.5 w-auto opacity-80" />
+                            </div>
+                          </div>
+                        </label>
+                      )}
 
-                    {availablePaymentMethods.includes('Pay at Restaurant') && (
-                      <label
-                        className={`flex items-start gap-3 p-3.5 cursor-pointer transition-colors ${
-                          selectedPaymentMethod === 'Pay at Restaurant'
-                            ? 'bg-white'
-                            : 'hover:bg-slate-100/50'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="customer-payment-method"
-                          value="Pay at Restaurant"
-                          checked={selectedPaymentMethod === 'Pay at Restaurant'}
-                          onChange={() => setSelectedPaymentMethod('Pay at Restaurant')}
-                          className="mt-0.5 accent-[#087F5B] w-4 h-4 cursor-pointer"
-                        />
-                        <div className="flex-1 min-w-0">
-                          <span className="text-xs font-semibold text-slate-900 inline-flex items-center gap-2">
-                            <Store className="w-4 h-4 text-slate-600" />
-                            Pay at Restaurant
-                          </span>
-                          <p className="text-[11px] text-slate-500 mt-0.5">
-                            Pay via cash, card, or UPI at the table or cashier desk after dining.
-                          </p>
-                        </div>
-                      </label>
-                    )}
-                  </div>
+                      {availablePaymentMethods.includes('Pay at Restaurant') && (
+                        <label
+                          className={`flex items-start gap-3 p-3.5 cursor-pointer transition-colors ${
+                            selectedPaymentMethod === 'Pay at Restaurant'
+                              ? 'bg-white'
+                              : 'hover:bg-slate-100/50'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="customer-payment-method"
+                            value="Pay at Restaurant"
+                            checked={selectedPaymentMethod === 'Pay at Restaurant'}
+                            onChange={() => setSelectedPaymentMethod('Pay at Restaurant')}
+                            className="mt-0.5 accent-[#087F5B] w-4 h-4 cursor-pointer"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <span className="text-xs font-semibold text-slate-900 inline-flex items-center gap-2">
+                              <Store className="w-4 h-4 text-slate-600" />
+                              Pay at Restaurant
+                            </span>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              Pay via cash, card, or UPI at the table or cashier desk after dining.
+                            </p>
+                          </div>
+                        </label>
+                      )}
+                    </div>
+                  )}
                 </fieldset>
 
                 {hasUnavailableInCart && (
@@ -2089,12 +2186,15 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                     isSubmittingOrder ||
                     !pwa.isOnline ||
                     hasUnavailableInCart ||
-                    needsPriceAcceptance
+                    needsPriceAcceptance ||
+                    availablePaymentMethods.length === 0
                   }
                   className="w-full min-h-[48px] px-5 text-sm font-bold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 disabled:cursor-not-allowed rounded-xl transition-colors cursor-pointer"
                 >
                   {!pwa.isOnline
                     ? 'Offline — Reconnect to Place Order'
+                    : availablePaymentMethods.length === 0
+                    ? 'Payments Currently Unavailable'
                     : hasUnavailableInCart
                     ? 'Remove Unavailable Items to Checkout'
                     : needsPriceAcceptance
@@ -2250,7 +2350,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                         </div>
                         <div className="text-right">
                           <StatusLabel status={order.status} />
-                          {order.status !== 'Cancelled' && (
+                          {order.status !== 'Cancelled' && order.status !== 'Awaiting Payment' && (
                             <p className="text-xs text-slate-500 mt-1 flex items-center justify-end gap-1 font-mono">
                               <Clock className="w-3 h-3" />
                               Est. {order.estimatedPrepMinutes} min
@@ -2259,7 +2359,36 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                         </div>
                       </div>
 
-                      {order.status === 'Cancelled' ? (
+                      {order.status === 'Awaiting Payment' ? (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 space-y-2.5">
+                          <div>
+                            <p className="text-xs font-bold uppercase tracking-wide text-amber-800">
+                              Payment Pending Confirmation
+                            </p>
+                            <p className="text-xs text-amber-900 mt-1 leading-relaxed">
+                              Your order has not entered the kitchen yet. Complete your online payment
+                              to send it to the kitchen immediately.
+                            </p>
+                          </div>
+                          {retryPaymentError?.orderId === order.id && (
+                            <p className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
+                              {retryPaymentError.message}
+                            </p>
+                          )}
+                          {backendMode && (
+                            <button
+                              type="button"
+                              disabled={retryingOrderId === order.id}
+                              onClick={() => void handleRetryOnlinePayment(order)}
+                              className="inline-flex items-center justify-center px-3.5 py-2 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer disabled:opacity-50"
+                            >
+                              {retryingOrderId === order.id
+                                ? 'Opening Razorpay...'
+                                : `Complete Online Payment · ${formatCurrency(order.totalAmount, cur)}`}
+                            </button>
+                          )}
+                        </div>
+                      ) : order.status === 'Cancelled' ? (
                         (() => {
                           const notice = formatCustomerCancellationNotice(order);
                           return (

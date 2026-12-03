@@ -18,6 +18,7 @@ import {
   getCartHandler,
   getGuestMenuHandler,
   getGuestOrderHandler,
+  getGuestPaymentMethodsHandler,
   getPublicDemoQrsHandler,
   listGuestOrdersHandler,
   placeOrderHandler,
@@ -86,8 +87,13 @@ router.post(
   verifyGuestOtpHandler
 );
 
-// Menu browsing (requires active guest session + operational restaurant/subscription)
+// Menu browsing & payment methods (requires active guest session + operational restaurant/subscription)
 router.get('/menu', requireGuestSession({ enforceOperational: true }), getGuestMenuHandler);
+router.get(
+  '/payment-methods',
+  requireGuestSession({ enforceOperational: true }),
+  getGuestPaymentMethodsHandler
+);
 
 // Server-side cart management
 router.get('/cart', requireGuestSession({ enforceOperational: true }), getCartHandler);

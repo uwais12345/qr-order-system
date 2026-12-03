@@ -14,6 +14,7 @@ import type {
 } from '../domain/types';
 
 export type BackendOrderStatus =
+  | 'AWAITING_PAYMENT'
   | 'PENDING'
   | 'ACCEPTED'
   | 'PREPARING'
@@ -31,6 +32,8 @@ export type BackendPaymentStatus =
 
 export function mapBackendOrderStatusToUi(status: string): OrderStatus {
   switch (status.toUpperCase()) {
+    case 'AWAITING_PAYMENT':
+      return 'Awaiting Payment';
     case 'PENDING':
       return 'Pending';
     case 'ACCEPTED':
@@ -51,6 +54,8 @@ export function mapBackendOrderStatusToUi(status: string): OrderStatus {
 
 export function mapUiOrderStatusToBackend(status: OrderStatus): BackendOrderStatus {
   switch (status) {
+    case 'Awaiting Payment':
+      return 'AWAITING_PAYMENT';
     case 'Pending':
       return 'PENDING';
     case 'Accepted':
@@ -317,6 +322,7 @@ export function mapBackendRestaurantToUi(dto: any, existing?: Restaurant): Resta
     mustChangePassword: false,
     emailVerified: true,
     branches: branches.length > 0 ? branches : existing?.branches ?? [],
+    paymentConfig: dto.paymentConfig ?? existing?.paymentConfig ?? null,
     settings: {
       operatingHours: existing?.settings.operatingHours ?? '11:00 AM – 11:00 PM (Daily)',
       taxRatePercent: taxTotalPercent > 0 ? taxTotalPercent : existing?.settings.taxRatePercent ?? 5,

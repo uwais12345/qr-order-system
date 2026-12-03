@@ -26,6 +26,9 @@ function getStatusColorClass(status: AnyStatus): string {
     case 'Paid':
       return 'text-[#087F5B]';
     case 'Pending':
+    case 'Awaiting Payment':
+    case 'ONBOARDING_PENDING':
+    case 'UNDER_REVIEW':
     case 'Setup Pending':
     case 'Preparing':
     case 'Partially Paid':
@@ -38,6 +41,8 @@ function getStatusColorClass(status: AnyStatus): string {
       return 'text-[#172B4D]';
     case 'Suspended':
     case 'SUSPENDED':
+    case 'RESTRICTED':
+    case 'DISCONNECTED':
     case 'Cancelled':
     case 'Inactive':
     case 'INACTIVE':
@@ -58,13 +63,19 @@ function getStatusBadgeClass(status: AnyStatus): string {
       return 'bg-emerald-50 text-[#087F5B] border-emerald-200';
     case 'EXPIRING SOON':
     case 'Pending':
+    case 'Awaiting Payment':
+    case 'ONBOARDING_PENDING':
+    case 'UNDER_REVIEW':
     case 'Setup Pending':
       return 'bg-amber-50 text-amber-800 border-amber-200';
     case 'INACTIVE':
     case 'Inactive':
+    case 'NOT_CONFIGURED':
+    case 'DISCONNECTED':
       return 'bg-slate-100 text-slate-700 border-slate-300';
     case 'SUSPENDED':
     case 'Suspended':
+    case 'RESTRICTED':
     case 'Overdue':
     case 'Cancelled':
       return 'bg-red-50 text-red-700 border-red-200';

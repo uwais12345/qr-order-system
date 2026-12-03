@@ -261,6 +261,35 @@ export const serveqrApi = {
         method: 'POST',
         body: JSON.stringify({ email, code }),
       }),
+    listRestaurantPaymentStatuses: (filters?: {
+      onboardingStatus?: string;
+      platformSuspended?: boolean;
+      search?: string;
+    }) => {
+      const qs = new URLSearchParams();
+      if (filters?.onboardingStatus) qs.set('onboardingStatus', filters.onboardingStatus);
+      if (filters?.platformSuspended !== undefined) {
+        qs.set('platformSuspended', String(filters.platformSuspended));
+      }
+      if (filters?.search) qs.set('search', filters.search);
+      const q = qs.toString();
+      return requestJson<any[]>(`/super-admin/restaurants/payment-status${q ? `?${q}` : ''}`);
+    },
+    getRestaurantPaymentStatus: (restaurantId: string) =>
+      requestJson<any>(`/super-admin/restaurants/${restaurantId}/payment-status`),
+    updateRestaurantPaymentAccess: (
+      restaurantId: string,
+      payload: {
+        platformSuspended?: boolean;
+        suspensionReason?: string;
+        platformFeeBps?: number;
+        settlementHoldHours?: number;
+      }
+    ) =>
+      requestJson<any>(`/super-admin/restaurants/${restaurantId}/payment-access`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
   },
 
   restaurant: {
@@ -456,6 +485,35 @@ export const serveqrApi = {
       requestJson<any>(
         `/restaurants/${restaurantId}/payments/summary${branchId ? `?branchId=${branchId}` : ''}`
       ),
+    getPaymentSettings: (restaurantId: string) =>
+      requestJson<any>(`/restaurants/${restaurantId}/payments/settings`),
+    updatePaymentSettings: (
+      restaurantId: string,
+      payload: { onlinePaymentEnabled?: boolean; payAtRestaurantEnabled?: boolean }
+    ) =>
+      requestJson<any>(`/restaurants/${restaurantId}/payments/settings`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    connectRouteAccount: (restaurantId: string, payload: Record<string, unknown>) =>
+      requestJson<any>(`/restaurants/${restaurantId}/payments/connect`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    syncRouteOnboarding: (restaurantId: string) =>
+      requestJson<any>(`/restaurants/${restaurantId}/payments/sync`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }),
+    disconnectRouteAccount: (restaurantId: string) =>
+      requestJson<any>(`/restaurants/${restaurantId}/payments/disconnect`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }),
+    listPaymentTransactions: (restaurantId: string, limit = 25, offset = 0) =>
+      requestJson<{ items: any[]; total: number; limit: number; offset: number }>(
+        `/restaurants/${restaurantId}/payments/transactions?limit=${limit}&offset=${offset}`
+      ),
     signMediaUpload: (
       restaurantId: string,
       purpose: 'menu-item' | 'restaurant-logo'
@@ -513,6 +571,14 @@ export const serveqrApi = {
       return data;
     },
     getMenu: () => requestJson<any>('/guest/menu', { authMode: 'guest' }),
+    getPaymentMethods: () =>
+      requestJson<{
+        restaurantId: string;
+        onlinePaymentAvailable: boolean;
+        payAtRestaurantAvailable: boolean;
+        availablePaymentMethods: ('ONLINE' | 'PAY_AT_RESTAURANT')[];
+        unavailableReason: string | null;
+      }>('/guest/payment-methods', { authMode: 'guest' }),
     getCart: () => requestJson<any>('/guest/cart', { authMode: 'guest' }),
     addCartItem: (payload: {
       menuItemId: string;

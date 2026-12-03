@@ -7,9 +7,11 @@ import {
   PaymentStatus,
   Prisma,
   RestaurantStatus,
+  RouteTransferStatus,
 } from '@prisma/client';
 import { Decimal } from 'decimal.js';
 import { prisma } from '../../config/prisma.js';
+import { evaluateGuestPaymentMethods } from '../payment/paymentValidation.service.js';
 import {
   BadRequestError,
   ConflictError,
@@ -58,12 +60,34 @@ export class CheckoutService {
     const normalizedPhone = normalizeIndianMobile(input.customerPhone);
     const idempotencyKey = input.idempotencyKey?.trim() || `chk_${crypto.randomUUID()}`;
 
-    // 1. Validate payment method against restaurant setting (FR-PAY-03, BR-03)
+    // 1. Pre-check requested payment method against server-verified guest session config
+    const precheckPayment = evaluateGuestPaymentMethods({
+      payAtRestaurantEnabled: guestSession.payAtRestaurantEnabled,
+      paymentConfig: guestSession.paymentConfig
+        ? {
+            onboardingStatus: guestSession.paymentConfig.onboardingStatus as any,
+            linkedAccountId: guestSession.paymentConfig.linkedAccountId,
+            onlinePaymentEnabled: guestSession.paymentConfig.onlinePaymentEnabled,
+            platformSuspended: guestSession.paymentConfig.platformSuspended,
+            suspensionReason: guestSession.paymentConfig.suspensionReason,
+          }
+        : null,
+    });
     if (
       input.paymentMethod === PaymentMethod.PAY_AT_RESTAURANT &&
-      !guestSession.payAtRestaurantEnabled
+      !precheckPayment.payAtRestaurantAvailable
     ) {
       throw new BadRequestError('Pay at Restaurant is not enabled for this restaurant');
+    }
+    if (input.paymentMethod === PaymentMethod.ONLINE && !precheckPayment.onlinePaymentAvailable) {
+      throw new BadRequestError(
+        precheckPayment.unavailableReason || 'Online payment is not active for this restaurant'
+      );
+    }
+    if (precheckPayment.availablePaymentMethods.length === 0) {
+      throw new BadRequestError(
+        precheckPayment.unavailableReason || 'No active payment methods configured for this restaurant'
+      );
     }
 
     // 2. Idempotency replay check for browser retries
@@ -104,10 +128,11 @@ export class CheckoutService {
         async (tx) => {
           const now = new Date();
 
-          // Re-verify restaurant & subscription status inside transaction (BR-04)
+          // Re-verify restaurant, payment config & subscription status inside transaction (BR-04)
           const restaurant = await tx.restaurant.findUnique({
             where: { id: guestSession.restaurantId },
             include: {
+              paymentConfig: true,
               subscriptions: {
                 take: 1,
                 orderBy: { createdAt: 'desc' },
@@ -129,11 +154,24 @@ export class CheckoutService {
             );
           }
 
+          const paymentAvailability = evaluateGuestPaymentMethods({
+            payAtRestaurantEnabled: restaurant.payAtRestaurantEnabled,
+            paymentConfig: (restaurant as any).paymentConfig ?? null,
+          });
+
           if (
             input.paymentMethod === PaymentMethod.PAY_AT_RESTAURANT &&
-            !restaurant.payAtRestaurantEnabled
+            !paymentAvailability.payAtRestaurantAvailable
           ) {
             throw new BadRequestError('Pay at Restaurant is not enabled for this restaurant');
+          }
+          if (
+            input.paymentMethod === PaymentMethod.ONLINE &&
+            !paymentAvailability.onlinePaymentAvailable
+          ) {
+            throw new BadRequestError(
+              paymentAvailability.unavailableReason || 'Online payment is not active for this restaurant'
+            );
           }
 
           if (restaurant.otpVerificationEnabled) {
@@ -311,6 +349,11 @@ export class CheckoutService {
             },
           });
 
+          const isOnlineCheckout = input.paymentMethod === PaymentMethod.ONLINE;
+          const initialOrderStatus = isOnlineCheckout
+            ? OrderStatus.AWAITING_PAYMENT
+            : OrderStatus.PENDING;
+
           const order = await tx.customerOrder.create({
             data: {
               restaurantId: guestSession.restaurantId,
@@ -321,7 +364,7 @@ export class CheckoutService {
               orderNumber,
               customerName: input.customerName.trim(),
               customerPhone: normalizedPhone,
-              status: OrderStatus.PENDING,
+              status: initialOrderStatus,
               subtotal: financials.subtotal,
               taxTotal: financials.taxTotal,
               discountTotal: new Decimal(0),
@@ -348,21 +391,27 @@ export class CheckoutService {
               statusHistory: {
                 create: {
                   fromStatus: null,
-                  toStatus: OrderStatus.PENDING,
-                  reason: 'Order placed by guest via QR menu',
+                  toStatus: initialOrderStatus,
+                  reason: isOnlineCheckout
+                    ? 'Order initiated; awaiting online payment verification'
+                    : 'Order placed by guest via QR menu',
                 },
               },
               payments: {
                 create: {
-                  provider:
-                    input.paymentMethod === PaymentMethod.PAY_AT_RESTAURANT
-                      ? 'OFFLINE_CASHIER'
-                      : 'RAZORPAY',
+                  restaurantId: guestSession.restaurantId,
+                  paymentConfigId: isOnlineCheckout
+                    ? (restaurant as any).paymentConfig?.id ?? null
+                    : null,
+                  linkedAccountId: isOnlineCheckout
+                    ? (restaurant as any).paymentConfig?.linkedAccountId ?? null
+                    : null,
+                  provider: isOnlineCheckout ? 'RAZORPAY' : 'OFFLINE_CASHIER',
                   method: input.paymentMethod,
-                  status:
-                    input.paymentMethod === PaymentMethod.PAY_AT_RESTAURANT
-                      ? PaymentStatus.PENDING
-                      : PaymentStatus.INITIATED,
+                  status: isOnlineCheckout ? PaymentStatus.INITIATED : PaymentStatus.PENDING,
+                  transferStatus: isOnlineCheckout
+                    ? RouteTransferStatus.PENDING
+                    : RouteTransferStatus.NOT_APPLICABLE,
                   amount: financials.grandTotal,
                   currency: 'INR',
                   idempotencyKey,
@@ -429,18 +478,20 @@ export class CheckoutService {
       throw error;
     }
 
-    // Emit real-time order:created notification after transaction commits (FR-RT-01)
-    realtimeEmitter.emitOrderCreated({
-      id: createdOrder.id,
-      orderNumber: createdOrder.orderNumber,
-      restaurantId: createdOrder.restaurantId ?? guestSession.restaurantId,
-      branchId: createdOrder.branchId ?? guestSession.branchId,
-      diningTableId: createdOrder.diningTableId ?? guestSession.diningTableId,
-      guestSessionId: createdOrder.guestSessionId ?? guestSession.id,
-      status: createdOrder.status,
-      estimatedPrepMinutes: createdOrder.estimatedPrepMinutes,
-      grandTotal: new Decimal(createdOrder.grandTotal).toFixed(2),
-    });
+    // Only send order:created to KDS immediately for Pay at Restaurant; ONLINE orders enter KDS after payment verification
+    if (createdOrder.status !== OrderStatus.AWAITING_PAYMENT) {
+      realtimeEmitter.emitOrderCreated({
+        id: createdOrder.id,
+        orderNumber: createdOrder.orderNumber,
+        restaurantId: createdOrder.restaurantId ?? guestSession.restaurantId,
+        branchId: createdOrder.branchId ?? guestSession.branchId,
+        diningTableId: createdOrder.diningTableId ?? guestSession.diningTableId,
+        guestSessionId: createdOrder.guestSessionId ?? guestSession.id,
+        status: createdOrder.status,
+        estimatedPrepMinutes: createdOrder.estimatedPrepMinutes,
+        grandTotal: new Decimal(createdOrder.grandTotal).toFixed(2),
+      });
+    }
 
     return {
       idempotentReplay: false,

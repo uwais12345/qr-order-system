@@ -33,6 +33,19 @@ export class RestaurantService {
         taxRules: {
           where: { isActive: true },
         },
+        paymentConfig: {
+          select: {
+            provider: true,
+            linkedAccountId: true,
+            onboardingStatus: true,
+            onlinePaymentEnabled: true,
+            platformSuspended: true,
+            suspensionReason: true,
+            connectionError: true,
+            lastVerifiedAt: true,
+            lastPaymentSuccessAt: true,
+          },
+        },
       },
     });
 

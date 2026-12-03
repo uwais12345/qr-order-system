@@ -21,14 +21,21 @@ import {
   createRestaurantHandler,
   getDashboardHandler,
   getRestaurantHandler,
+  getSuperAdminRestaurantPaymentStatusHandler,
   listAuditLogsHandler,
   listPlansHandler,
   listRestaurantsHandler,
+  listSuperAdminPaymentStatusHandler,
   sendOnboardingEmailOtpHandler,
   updatePlanHandler,
   updateRestaurantHandler,
+  updateSuperAdminPaymentAccessHandler,
   verifyOnboardingEmailOtpHandler,
 } from './superAdmin.controller.js';
+import {
+  superAdminPaymentAccessSchema,
+  superAdminPaymentStatusQuerySchema,
+} from '../payment/payment.schema.js';
 
 const router = Router();
 const restaurantParams = z.object({ restaurantId: z.string().uuid() });
@@ -39,6 +46,11 @@ router.use(requireAuth, requirePlatformRole(PlatformRole.SUPER_ADMIN));
 router.get('/dashboard', getDashboardHandler);
 
 router.get(
+  '/restaurants/payment-status',
+  validateRequest({ query: superAdminPaymentStatusQuerySchema }),
+  listSuperAdminPaymentStatusHandler
+);
+router.get(
   '/restaurants',
   validateRequest({ query: listRestaurantsQuerySchema }),
   listRestaurantsHandler
@@ -47,6 +59,16 @@ router.post(
   '/restaurants',
   validateRequest({ body: createRestaurantSchema }),
   createRestaurantHandler
+);
+router.get(
+  '/restaurants/:restaurantId/payment-status',
+  validateRequest({ params: restaurantParams }),
+  getSuperAdminRestaurantPaymentStatusHandler
+);
+router.patch(
+  '/restaurants/:restaurantId/payment-access',
+  validateRequest({ params: restaurantParams, body: superAdminPaymentAccessSchema }),
+  updateSuperAdminPaymentAccessHandler
 );
 router.get(
   '/restaurants/:restaurantId',

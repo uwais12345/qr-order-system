@@ -30,7 +30,7 @@ export class OrderService {
         ? { status: query.status }
         : query.activeOnly
         ? { status: { in: ACTIVE_KDS_STATUSES } }
-        : {}),
+        : { status: { not: OrderStatus.AWAITING_PAYMENT } }),
     };
 
     const [items, total] = await Promise.all([

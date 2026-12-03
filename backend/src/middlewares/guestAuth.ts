@@ -50,6 +50,7 @@ export function requireGuestSession(options: RequireGuestSessionOptions = {}) {
                 include: {
                   restaurant: {
                     include: {
+                      paymentConfig: true,
                       subscriptions: {
                         take: 1,
                         orderBy: { createdAt: 'desc' },
@@ -115,6 +116,7 @@ export function requireGuestSession(options: RequireGuestSessionOptions = {}) {
         restaurantLogoUrl: restaurant.logoUrl,
         payAtRestaurantEnabled: restaurant.payAtRestaurantEnabled,
         otpVerificationEnabled: Boolean(restaurant.otpVerificationEnabled),
+        paymentConfig: (restaurant as any).paymentConfig ?? null,
         customerName: session.customerName,
         customerPhone: session.customerPhone,
         isOperational,

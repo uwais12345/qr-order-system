@@ -70,6 +70,16 @@ describe('Guest QR Ordering, Cart & Atomic Checkout API', () => {
           logoUrl: null,
           status: RestaurantStatus.ACTIVE,
           payAtRestaurantEnabled: false,
+          paymentConfig: {
+            id: 'cfg-guest-1',
+            provider: 'RAZORPAY',
+            linkedAccountId: 'acc_guest_test_001',
+            onboardingStatus: 'ACTIVE',
+            onlinePaymentEnabled: true,
+            platformSuspended: false,
+            platformFeeBps: 0,
+            settlementHoldHours: 0,
+          },
           subscriptions: [
             {
               status: SubscriptionStatus.ACTIVE,

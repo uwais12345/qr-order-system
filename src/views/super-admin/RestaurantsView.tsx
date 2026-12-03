@@ -1,7 +1,14 @@
-import React, { useMemo, useState } from 'react';
-import { Plus, Search } from 'lucide-react';
-import type { BillingCycle, Restaurant, RestaurantStatus, SubscriptionPlan } from '../../domain/types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CreditCard, Plus, Search } from 'lucide-react';
+import type {
+  BillingCycle,
+  Restaurant,
+  RestaurantPaymentConfigSummary,
+  RestaurantStatus,
+  SubscriptionPlan,
+} from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
+import { isBackendApiEnabled, serveqrApi } from '../../services/apiClient';
 import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
 import { StatusLabel } from '../../components/StatusText';
 import { useConfirm } from '../../components/common/ConfirmDialog';
@@ -9,6 +16,72 @@ import { useConfirm } from '../../components/common/ConfirmDialog';
 interface RestaurantsViewProps {
   onOpenAddRestaurant: () => void;
   onInspectRestaurant: (restaurant: Restaurant) => void;
+}
+
+type PaymentFilterKey = 'ALL' | 'ONLINE_READY' | 'PENDING_KYC' | 'SUSPENDED' | 'NOT_CONFIGURED';
+
+const PAYMENT_FILTER_LABELS: Array<{ key: PaymentFilterKey; label: string }> = [
+  { key: 'ALL', label: 'All Payments' },
+  { key: 'ONLINE_READY', label: 'Online Active' },
+  { key: 'PENDING_KYC', label: 'KYC / Review' },
+  { key: 'SUSPENDED', label: 'Suspended' },
+  { key: 'NOT_CONFIGURED', label: 'Not Configured' },
+];
+
+function classifyPaymentConfig(
+  rest: Restaurant,
+  cfg?: RestaurantPaymentConfigSummary | null
+): { key: Exclude<PaymentFilterKey, 'ALL'>; label: string; toneClass: string; linkedAccount?: string | null } {
+  const effective = cfg ?? rest.paymentConfig ?? null;
+  if (effective?.platformSuspended) {
+    return {
+      key: 'SUSPENDED',
+      label: 'Online Suspended',
+      toneClass: 'bg-red-50 text-red-700 border-red-200',
+      linkedAccount: effective.linkedAccountId,
+    };
+  }
+  const onlineReady = Boolean(
+    effective &&
+      (effective.isOnlineCheckoutReady ||
+        (effective.onboardingStatus === 'ACTIVE' && effective.onlinePaymentEnabled))
+  );
+  if (onlineReady && effective) {
+    return {
+      key: 'ONLINE_READY',
+      label: 'Online Active',
+      toneClass: 'bg-emerald-50 text-[#087F5B] border-emerald-200',
+      linkedAccount: effective.linkedAccountId,
+    };
+  }
+  if (
+    effective &&
+    (effective.onboardingStatus === 'ONBOARDING_PENDING' ||
+      effective.onboardingStatus === 'UNDER_REVIEW' ||
+      effective.onboardingStatus === 'RESTRICTED' ||
+      effective.onboardingStatus === 'ACTIVE')
+  ) {
+    const label =
+      effective.onboardingStatus === 'UNDER_REVIEW'
+        ? 'Under Review'
+        : effective.onboardingStatus === 'RESTRICTED'
+        ? 'KYC Restricted'
+        : effective.onboardingStatus === 'ACTIVE'
+        ? 'Online Paused'
+        : 'KYC Pending';
+    return {
+      key: 'PENDING_KYC',
+      label,
+      toneClass: 'bg-amber-50 text-amber-800 border-amber-200',
+      linkedAccount: effective.linkedAccountId,
+    };
+  }
+  return {
+    key: 'NOT_CONFIGURED',
+    label: rest.settings.payAtRestaurantEnabled ? 'Pay at Counter Only' : 'No Payment',
+    toneClass: 'bg-slate-100 text-slate-600 border-slate-200',
+    linkedAccount: effective?.linkedAccountId ?? null,
+  };
 }
 
 const STATUS_FILTERS: Array<'All' | RestaurantStatus> = [
@@ -26,6 +99,10 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
   const { state, updateRestaurantStatus, updateRestaurantProfile } = useServeQR();
   const { confirm } = useConfirm();
   const [statusFilter, setStatusFilter] = useState<'All' | RestaurantStatus>('All');
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilterKey>('ALL');
+  const [paymentConfigsById, setPaymentConfigsById] = useState<
+    Record<string, RestaurantPaymentConfigSummary>
+  >({});
   const [query, setQuery] = useState('');
   const [editingRestaurant, setEditingRestaurant] = useState<Restaurant | null>(null);
   const [editForm, setEditForm] = useState({
@@ -37,10 +114,37 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
     billingCycle: 'Monthly' as BillingCycle,
   });
 
+  useEffect(() => {
+    if (!isBackendApiEnabled()) return;
+    let active = true;
+    serveqrApi.superAdmin
+      .listRestaurantPaymentStatuses()
+      .then((rows) => {
+        if (!active || !Array.isArray(rows)) return;
+        const next: Record<string, RestaurantPaymentConfigSummary> = {};
+        for (const row of rows) {
+          if (row?.restaurantId) {
+            next[row.restaurantId] = row;
+          }
+        }
+        setPaymentConfigsById(next);
+      })
+      .catch(() => {
+        // Keep restaurant list usable even if status lookup fails
+      });
+    return () => {
+      active = false;
+    };
+  }, [state.restaurants.length]);
+
   const filteredRestaurants = useMemo(() => {
     const q = query.trim().toLowerCase();
     return state.restaurants.filter((r) => {
       if (statusFilter !== 'All' && r.status !== statusFilter) return false;
+      if (paymentFilter !== 'ALL') {
+        const meta = classifyPaymentConfig(r, paymentConfigsById[r.id]);
+        if (meta.key !== paymentFilter) return false;
+      }
       if (!q) return true;
       return (
         r.name.toLowerCase().includes(q) ||
@@ -50,7 +154,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
         r.city.toLowerCase().includes(q)
       );
     });
-  }, [query, state.restaurants, statusFilter]);
+  }, [paymentConfigsById, paymentFilter, query, state.restaurants, statusFilter]);
 
   const startEdit = (rest: Restaurant) => {
     setEditingRestaurant(rest);
@@ -112,16 +216,33 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
           })}
         </div>
 
-        <div className="relative w-full md:w-72">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search name, ID, owner, city..."
-            aria-label="Search restaurants"
-            className="w-full pl-9 pr-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
-          />
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto">
+          <div className="relative">
+            <CreditCard className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <select
+              value={paymentFilter}
+              onChange={(e) => setPaymentFilter(e.target.value as PaymentFilterKey)}
+              aria-label="Filter by payment status"
+              className="w-full sm:w-44 pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
+            >
+              {PAYMENT_FILTER_LABELS.map((item) => (
+                <option key={item.key} value={item.key}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="relative w-full md:w-72">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search name, ID, owner, city..."
+              aria-label="Search restaurants"
+              className="w-full pl-9 pr-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
+            />
+          </div>
         </div>
       </div>
 
@@ -138,6 +259,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                 <th className="py-3.5 px-4">Email</th>
                 <th className="py-3.5 px-4">Location</th>
                 <th className="py-3.5 px-4">Subscription</th>
+                <th className="py-3.5 px-4">Payments</th>
                 <th className="py-3.5 px-4">Registered</th>
                 <th className="py-3.5 px-4">Status</th>
                 <th className="py-3.5 px-5 text-right">Actions</th>
@@ -146,12 +268,14 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
             <tbody className="divide-y divide-slate-100 text-sm">
               {filteredRestaurants.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 px-6 text-center text-slate-500">
+                  <td colSpan={10} className="py-12 px-6 text-center text-slate-500">
                     No restaurants match the selected filter.
                   </td>
                 </tr>
               ) : (
-                filteredRestaurants.map((rest) => (
+                filteredRestaurants.map((rest) => {
+                  const payMeta = classifyPaymentConfig(rest, paymentConfigsById[rest.id]);
+                  return (
                   <tr key={rest.id} className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-3.5 px-5">
                       <div className="flex items-center gap-3">
@@ -181,6 +305,18 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                         {rest.subscriptionPlan} · {rest.billingCycle}
                       </p>
                       <StatusLabel status={rest.subscriptionStatus} className="text-[11px] mt-0.5" />
+                    </td>
+                    <td className="py-3.5 px-4 whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${payMeta.toneClass}`}
+                      >
+                        {payMeta.label}
+                      </span>
+                      {payMeta.linkedAccount && (
+                        <p className="font-mono text-[10px] text-slate-400 mt-0.5 truncate max-w-[120px]">
+                          {payMeta.linkedAccount}
+                        </p>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 font-mono text-xs text-slate-500 whitespace-nowrap tabular-nums">
                       {rest.registeredAt}
@@ -267,7 +403,8 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -280,7 +417,9 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
               No restaurants match the selected filter.
             </div>
           ) : (
-            filteredRestaurants.map((rest) => (
+            filteredRestaurants.map((rest) => {
+              const payMeta = classifyPaymentConfig(rest, paymentConfigsById[rest.id]);
+              return (
               <div key={rest.id} className="p-4 space-y-3 bg-white">
                 <div className="flex items-start justify-between gap-2.5">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -312,6 +451,14 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                       status={rest.subscriptionStatus}
                       className="text-[10px] mt-0.5 inline-block"
                     />
+                  </div>
+                  <div className="col-span-2 pt-1.5 border-t border-slate-200/70 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-500">Payment Setup</span>
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${payMeta.toneClass}`}
+                    >
+                      {payMeta.label}
+                    </span>
                   </div>
                 </div>
 
@@ -396,7 +543,8 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                   </button>
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>

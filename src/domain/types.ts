@@ -7,6 +7,7 @@ export type RestaurantStatus = 'Active' | 'Inactive' | 'Setup Pending' | 'Suspen
 export type TableStatus = 'Available' | 'Occupied' | 'Reserved';
 
 export type OrderStatus =
+  | 'Awaiting Payment'
   | 'Pending'
   | 'Accepted'
   | 'Preparing'
@@ -14,6 +15,86 @@ export type OrderStatus =
   | 'Served'
   | 'Completed'
   | 'Cancelled';
+
+export type MerchantOnboardingStatus =
+  | 'NOT_CONFIGURED'
+  | 'ONBOARDING_PENDING'
+  | 'UNDER_REVIEW'
+  | 'ACTIVE'
+  | 'RESTRICTED'
+  | 'SUSPENDED'
+  | 'DISCONNECTED';
+
+export interface RestaurantPaymentConfigSummary {
+  restaurantId?: string;
+  restaurantName?: string;
+  restaurantSlug?: string;
+  provider: 'RAZORPAY';
+  gatewayConfiguredOnServer?: boolean;
+  linkedAccountId: string | null;
+  onboardingStatus: MerchantOnboardingStatus;
+  onlinePaymentEnabled: boolean;
+  payAtRestaurantEnabled?: boolean;
+  platformSuspended: boolean;
+  suspensionReason?: string | null;
+  isOnlineCheckoutReady?: boolean;
+  availablePaymentMethods?: string[];
+  unavailableReason?: string | null;
+  legalBusinessName?: string | null;
+  businessType?: string | null;
+  panLast4?: string | null;
+  gstin?: string | null;
+  contactEmail?: string | null;
+  contactPhone?: string | null;
+  bankBeneficiaryName?: string | null;
+  bankAccountLast4?: string | null;
+  bankIfsc?: string | null;
+  pendingRequirements?: unknown[];
+  connectionError?: string | null;
+  tncAccepted?: boolean;
+  tncAcceptedAt?: string | null;
+  platformFeeBps?: number;
+  settlementHoldHours?: number;
+  lastVerifiedAt?: string | null;
+  lastPaymentSuccessAt?: string | null;
+  disconnectedAt?: string | null;
+  verifiedOnlineVolume?: string;
+  verifiedPaymentCount?: number;
+  auditLogs?: Array<{
+    id: string;
+    action: string;
+    previousValue?: Record<string, unknown> | null;
+    newValue?: Record<string, unknown> | null;
+    createdAt: string;
+    actor?: { id: string; displayName: string; email: string } | null;
+  }>;
+}
+
+export interface RestaurantPaymentTransaction {
+  id: string;
+  orderId: string;
+  orderNumber?: string | null;
+  orderStatus?: string | null;
+  customerName?: string | null;
+  provider: string;
+  method: string;
+  status: string;
+  amount: string;
+  currency: string;
+  providerOrderRef?: string | null;
+  providerPaymentRef?: string | null;
+  linkedAccountId?: string | null;
+  providerTransferRef?: string | null;
+  transferAmount?: string | null;
+  platformFeeAmount?: string | null;
+  transferStatus: string;
+  settlementStatus?: string | null;
+  providerSettlementId?: string | null;
+  failureReason?: string | null;
+  verifiedAt?: string | null;
+  settledAt?: string | null;
+  createdAt: string;
+}
 
 export type PaymentMethod = 'Cash' | 'UPI' | 'Card' | 'Online Payment';
 export type OrderCheckoutPaymentMethod = 'Online Payment' | 'Pay at Restaurant';
@@ -98,6 +179,7 @@ export interface Restaurant {
   emailVerified?: boolean;
   branches: Branch[];
   settings: RestaurantSettings;
+  paymentConfig?: RestaurantPaymentConfigSummary | null;
 }
 
 export interface CustomizationChoice {

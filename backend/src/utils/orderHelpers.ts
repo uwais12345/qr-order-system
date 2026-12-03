@@ -2,6 +2,7 @@ import { OrderStatus, Prisma } from '@prisma/client';
 import { Decimal } from 'decimal.js';
 
 const CUSTOMER_STAGE_LABELS: Record<OrderStatus, { label: string; stepIndex: number }> = {
+  [OrderStatus.AWAITING_PAYMENT]: { label: 'Awaiting Payment', stepIndex: -1 },
   [OrderStatus.PENDING]: { label: 'Order Placed', stepIndex: 0 },
   [OrderStatus.ACCEPTED]: { label: 'Order Accepted', stepIndex: 1 },
   [OrderStatus.PREPARING]: { label: 'Preparing', stepIndex: 2 },

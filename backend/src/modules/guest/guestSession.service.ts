@@ -2,10 +2,12 @@ import {
   CartStatus,
   GuestSessionStatus,
   ItemAvailability,
+  MerchantOnboardingStatus,
   PaymentMethod,
   RestaurantStatus,
   TableStatus,
 } from '@prisma/client';
+import { evaluateGuestPaymentMethods } from '../payment/paymentValidation.service.js';
 import { prisma } from '../../config/prisma.js';
 import {
   BadRequestError,
@@ -338,9 +340,18 @@ export class GuestSessionService {
 
     const { categories, taxRules } = menuData;
 
-    const availablePaymentMethods = guestSession.payAtRestaurantEnabled
-      ? [PaymentMethod.ONLINE, PaymentMethod.PAY_AT_RESTAURANT]
-      : [PaymentMethod.ONLINE];
+    const paymentAvailability = evaluateGuestPaymentMethods({
+      payAtRestaurantEnabled: guestSession.payAtRestaurantEnabled,
+      paymentConfig: guestSession.paymentConfig
+        ? {
+            onboardingStatus: guestSession.paymentConfig.onboardingStatus as MerchantOnboardingStatus,
+            linkedAccountId: guestSession.paymentConfig.linkedAccountId,
+            onlinePaymentEnabled: guestSession.paymentConfig.onlinePaymentEnabled,
+            platformSuspended: guestSession.paymentConfig.platformSuspended,
+            suspensionReason: guestSession.paymentConfig.suspensionReason,
+          }
+        : null,
+    });
 
     return {
       restaurant: {
@@ -349,6 +360,7 @@ export class GuestSessionService {
         slug: guestSession.restaurantSlug,
         logoUrl: guestSession.restaurantLogoUrl,
         payAtRestaurantEnabled: guestSession.payAtRestaurantEnabled,
+        onlinePaymentEnabled: paymentAvailability.onlinePaymentAvailable,
         otpVerificationEnabled: Boolean(guestSession.otpVerificationEnabled),
       },
       branch: {
@@ -360,7 +372,8 @@ export class GuestSessionService {
         tableCode: guestSession.tableCode,
         displayName: guestSession.tableDisplayName,
       },
-      availablePaymentMethods,
+      availablePaymentMethods: paymentAvailability.availablePaymentMethods,
+      paymentAvailability,
       categories: categories.map((cat) => ({
         id: cat.id,
         name: cat.name,

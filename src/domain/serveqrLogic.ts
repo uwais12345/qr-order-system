@@ -204,11 +204,17 @@ export function updateCatalogPlanPriceWithoutMutatingTenants(
 }
 
 export function getAvailableCustomerPaymentMethods(
-  payAtRestaurantEnabled: boolean
+  payAtRestaurantEnabled: boolean,
+  onlinePaymentAvailable = true
 ): OrderCheckoutPaymentMethod[] {
-  return payAtRestaurantEnabled
-    ? ['Online Payment', 'Pay at Restaurant']
-    : ['Online Payment'];
+  const methods: OrderCheckoutPaymentMethod[] = [];
+  if (onlinePaymentAvailable) {
+    methods.push('Online Payment');
+  }
+  if (payAtRestaurantEnabled) {
+    methods.push('Pay at Restaurant');
+  }
+  return methods;
 }
 
 export function normalizeIndianMobile(phone: string): string {
@@ -712,6 +718,9 @@ export function canTransitionOrderStatus(from: OrderStatus, to: OrderStatus): bo
 
 export function getCustomerTrackingStepIndex(status: OrderStatus): number {
   switch (status) {
+    case 'Awaiting Payment':
+    case 'Cancelled':
+      return -1;
     case 'Pending':
       return 0;
     case 'Accepted':
@@ -723,8 +732,6 @@ export function getCustomerTrackingStepIndex(status: OrderStatus): number {
     case 'Served':
     case 'Completed':
       return 4;
-    case 'Cancelled':
-      return -1;
   }
 }
 

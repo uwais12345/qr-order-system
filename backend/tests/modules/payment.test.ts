@@ -25,7 +25,9 @@ vi.mock('../../src/config/prisma.js', () => ({
     user: { findUnique: vi.fn() },
     restaurant: { findFirst: vi.fn() },
     guestSession: { findUnique: vi.fn() },
-    customerOrder: { findFirst: vi.fn() },
+    customerOrder: { findFirst: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
+    orderStatusHistory: { create: vi.fn() },
+    restaurantPaymentConfig: { findUnique: vi.fn(), update: vi.fn() },
     payment: {
       findFirst: vi.fn(),
       update: vi.fn(),
@@ -131,6 +133,16 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
     logoUrl: null,
     status: RestaurantStatus.ACTIVE,
     payAtRestaurantEnabled: true,
+    paymentConfig: {
+      id: 'cfg-pay-1',
+      provider: 'RAZORPAY',
+      linkedAccountId: 'acc_pay_test_001',
+      onboardingStatus: 'ACTIVE',
+      onlinePaymentEnabled: true,
+      platformSuspended: false,
+      platformFeeBps: 0,
+      settlementHoldHours: 0,
+    },
     subscriptions: [
       {
         id: 'sub-1',
@@ -174,8 +186,9 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
       id: orderId,
       orderNumber: 'SQ-1006',
       restaurantId: rstId,
-      status: OrderStatus.PENDING,
+      status: OrderStatus.AWAITING_PAYMENT,
       grandTotal: '672.00',
+      restaurant: restaurantRecord,
       payments: [
         {
           id: paymentId,
@@ -267,6 +280,14 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
       amount: '672.00',
       verifiedAt,
     });
+    (prisma.$transaction as any).mockImplementationOnce(async (cb: any) =>
+      cb({
+        payment: prisma.payment,
+        customerOrder: prisma.customerOrder,
+        orderStatusHistory: prisma.orderStatusHistory,
+        restaurantPaymentConfig: prisma.restaurantPaymentConfig,
+      })
+    );
 
     const okRes = await request(app)
       .post('/api/v1/guest/payments/verify')

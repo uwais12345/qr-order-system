@@ -81,6 +81,16 @@ describe('E2E Acceptance: QR Scan -> Cart -> Order -> Socket.IO KDS -> Razorpay 
     logoUrl: null,
     status: RestaurantStatus.ACTIVE,
     payAtRestaurantEnabled: false,
+    paymentConfig: {
+      id: 'cfg-e2e-1',
+      provider: 'RAZORPAY',
+      linkedAccountId: 'acc_e2e_test_001',
+      onboardingStatus: 'ACTIVE',
+      onlinePaymentEnabled: true,
+      platformSuspended: false,
+      platformFeeBps: 0,
+      settlementHoldHours: 0,
+    },
     subscriptions: [
       {
         id: 'sub-1',
@@ -240,7 +250,7 @@ describe('E2E Acceptance: QR Scan -> Cart -> Order -> Socket.IO KDS -> Razorpay 
       branchId,
       diningTableId: tableId,
       guestSessionId: sessionId,
-      status: OrderStatus.PENDING,
+      status: OrderStatus.AWAITING_PAYMENT,
       customerName: 'Aarav',
       customerPhone: '9845022190',
       subtotal: '320.00',
@@ -329,12 +339,9 @@ describe('E2E Acceptance: QR Scan -> Cart -> Order -> Socket.IO KDS -> Razorpay 
 
     expect(checkoutRes.status).toBe(201);
     expect(checkoutRes.body.data.order.orderNumber).toBe('SQ-1001');
+    expect(checkoutRes.body.data.order.status).toBe(OrderStatus.AWAITING_PAYMENT);
 
-    const kitchenEvent = await kitchenOrderCreatedPromise;
-    expect(kitchenEvent.eventType).toBe('order:created');
-    expect(kitchenEvent.resource.id).toBe(orderId);
-
-    // 4. Guest verifies Razorpay payment & receives real-time 'payment:updated'
+    // 4. Guest verifies Razorpay payment -> promotes AWAITING_PAYMENT -> PENDING -> emits 'order:created' to KDS & 'payment:updated'
     const guestPaymentPromise = new Promise<any>((resolve) => {
       guestSocket.once('payment:updated', resolve);
     });
@@ -350,13 +357,28 @@ describe('E2E Acceptance: QR Scan -> Cart -> Order -> Socket.IO KDS -> Razorpay 
       ...createdOrderRecord,
       payments: [{ id: paymentId, method: PaymentMethod.ONLINE, status: PaymentStatus.PENDING, amount: '336.00', providerOrderRef: rzpOrderId }],
     });
-    (prisma.payment.update as any).mockResolvedValueOnce({
-      id: paymentId,
-      method: PaymentMethod.ONLINE,
-      status: PaymentStatus.SUCCEEDED,
-      amount: '336.00',
-      verifiedAt: now,
-    });
+    (prisma.$transaction as any).mockImplementationOnce(async (cb: any) =>
+      cb({
+        payment: {
+          update: vi.fn().mockResolvedValueOnce({
+            id: paymentId,
+            method: PaymentMethod.ONLINE,
+            status: PaymentStatus.SUCCEEDED,
+            amount: '336.00',
+            verifiedAt: now,
+          }),
+        },
+        customerOrder: {
+          updateMany: vi.fn().mockResolvedValueOnce({ count: 1 }),
+        },
+        orderStatusHistory: {
+          create: vi.fn().mockResolvedValueOnce({}),
+        },
+        restaurantPaymentConfig: {
+          update: vi.fn().mockResolvedValueOnce({}),
+        },
+      })
+    );
 
     const payVerifyRes = await request(baseUrl)
       .post('/api/v1/guest/payments/verify')
@@ -371,6 +393,10 @@ describe('E2E Acceptance: QR Scan -> Cart -> Order -> Socket.IO KDS -> Razorpay 
     expect(payVerifyRes.status).toBe(200);
     expect(payVerifyRes.body.data.payment.status).toBe(PaymentStatus.SUCCEEDED);
 
+    const kitchenEvent = await kitchenOrderCreatedPromise;
+    expect(kitchenEvent.eventType).toBe('order:created');
+    expect(kitchenEvent.resource.id).toBe(orderId);
+
     const payEvent = await guestPaymentPromise;
     expect(payEvent.eventType).toBe('payment:updated');
     expect(payEvent.payload.status).toBe(PaymentStatus.SUCCEEDED);
@@ -381,7 +407,10 @@ describe('E2E Acceptance: QR Scan -> Cart -> Order -> Socket.IO KDS -> Razorpay 
     });
 
     (prisma.restaurant.findFirst as any).mockResolvedValueOnce(restaurantRecord);
-    (prisma.customerOrder.findFirst as any).mockResolvedValueOnce(createdOrderRecord);
+    (prisma.customerOrder.findFirst as any).mockResolvedValueOnce({
+      ...createdOrderRecord,
+      status: OrderStatus.PENDING,
+    });
     const acceptedOrderRecord = {
       ...createdOrderRecord,
       status: OrderStatus.ACCEPTED,

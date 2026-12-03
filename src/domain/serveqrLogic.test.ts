@@ -1074,4 +1074,15 @@ test('resolveScannableQrOrigin rewrites localhost to LAN IP and respects custom 
   );
 });
 
+test('getAvailableCustomerPaymentMethods enforces multi-tenant online and offline availability', () => {
+  assert.deepEqual(getAvailableCustomerPaymentMethods(true, true), [
+    'Online Payment',
+    'Pay at Restaurant',
+  ]);
+  assert.deepEqual(getAvailableCustomerPaymentMethods(true, false), ['Pay at Restaurant']);
+  assert.deepEqual(getAvailableCustomerPaymentMethods(false, true), ['Online Payment']);
+  assert.deepEqual(getAvailableCustomerPaymentMethods(false, false), []);
+});
+
+
 

@@ -50,6 +50,16 @@ export interface GuestSessionContext {
   restaurantLogoUrl: string | null;
   payAtRestaurantEnabled: boolean;
   otpVerificationEnabled?: boolean;
+  paymentConfig?: {
+    id?: string;
+    onboardingStatus: string;
+    linkedAccountId: string | null;
+    onlinePaymentEnabled: boolean;
+    platformSuspended: boolean;
+    suspensionReason?: string | null;
+    platformFeeBps?: number;
+    settlementHoldHours?: number;
+  } | null;
   customerName: string | null;
   customerPhone: string | null;
   isOperational: boolean;

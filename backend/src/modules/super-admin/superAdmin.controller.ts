@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { OtpPurpose, RestaurantStatus } from '@prisma/client';
 import { superAdminService } from './superAdmin.service.js';
 import { otpService } from '../otp/otp.service.js';
+import { paymentConfigurationService } from '../payment/paymentConfig.service.js';
 
 export async function getDashboardHandler(_req: Request, res: Response, next: NextFunction) {
   try {
@@ -130,6 +131,53 @@ export async function verifyOnboardingEmailOtpHandler(
       code: req.body.code,
     });
     res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function listSuperAdminPaymentStatusHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const data = await paymentConfigurationService.listSuperAdminPaymentStatuses(
+      req.query as any
+    );
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getSuperAdminRestaurantPaymentStatusHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const data = await paymentConfigurationService.getRestaurantPaymentSettings(
+      req.params.restaurantId
+    );
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateSuperAdminPaymentAccessHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const data = await paymentConfigurationService.updatePlatformPaymentAccess(
+      req.params.restaurantId,
+      req.body,
+      req.user!.id
+    );
+    res.json({ success: true, data });
   } catch (error) {
     next(error);
   }

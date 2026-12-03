@@ -28,7 +28,9 @@ const ORDER_FILTERS: Array<'All' | OrderStatus> = [
 
 export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
   const { state, updateOrderStatus } = useServeQR();
-  const orders = scopeOrdersByRestaurant(state.orders, restaurant.id);
+  const orders = scopeOrdersByRestaurant(state.orders, restaurant.id).filter(
+    (o) => o.status !== 'Awaiting Payment'
+  );
   const cur = restaurant.settings.currencySymbol;
 
   const [statusFilter, setStatusFilter] = useState<'All' | OrderStatus>('All');

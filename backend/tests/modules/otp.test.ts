@@ -175,6 +175,16 @@ const {
             status: 'ACTIVE',
             payAtRestaurantEnabled: false,
             otpVerificationEnabled: true,
+            paymentConfig: {
+              id: 'cfg-otp-1',
+              provider: 'RAZORPAY',
+              linkedAccountId: 'acc_otp_test_001',
+              onboardingStatus: 'ACTIVE',
+              onlinePaymentEnabled: true,
+              platformSuspended: false,
+              platformFeeBps: 0,
+              settlementHoldHours: 0,
+            },
             subscriptions: [
               {
                 status: 'ACTIVE',
@@ -323,6 +333,16 @@ describe('OTP Verification End-to-End Scenarios', () => {
             status: RestaurantStatus.ACTIVE,
             payAtRestaurantEnabled: false,
             otpVerificationEnabled: true,
+            paymentConfig: {
+              id: 'cfg-otp-1',
+              provider: 'RAZORPAY',
+              linkedAccountId: 'acc_otp_test_001',
+              onboardingStatus: 'ACTIVE',
+              onlinePaymentEnabled: true,
+              platformSuspended: false,
+              platformFeeBps: 0,
+              settlementHoldHours: 0,
+            },
             subscriptions: [
               {
                 status: SubscriptionStatus.ACTIVE,

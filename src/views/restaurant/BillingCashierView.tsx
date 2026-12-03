@@ -28,7 +28,13 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
   const taxRate = restaurant.settings.taxRatePercent;
 
   const unpaidOrders = useMemo(
-    () => orders.filter((o) => o.status !== 'Cancelled' && o.paymentStatus !== 'Paid'),
+    () =>
+      orders.filter(
+        (o) =>
+          o.status !== 'Cancelled' &&
+          o.status !== 'Awaiting Payment' &&
+          o.paymentStatus !== 'Paid'
+      ),
     [orders]
   );
 

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { BadRequestError } from '../../utils/errors.js';
 import { paymentService } from './payment.service.js';
+import { paymentConfigurationService } from './paymentConfig.service.js';
 
 export async function createGatewayOrderHandler(req: Request, res: Response, next: NextFunction) {
   try {
@@ -67,6 +68,106 @@ export async function getPaymentSummaryHandler(req: Request, res: Response, next
       branchId
     );
     res.json({ success: true, data: summary });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getRestaurantPaymentSettingsHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const data = await paymentConfigurationService.getRestaurantPaymentSettings(
+      req.tenantContext!.restaurantId
+    );
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateRestaurantPaymentSettingsHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const data = await paymentConfigurationService.updateOwnerPaymentPreferences(
+      req.tenantContext!.restaurantId,
+      req.body,
+      req.user!.id
+    );
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function connectRouteAccountHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const data = await paymentConfigurationService.connectRazorpayRouteAccount(
+      req.tenantContext!.restaurantId,
+      req.body,
+      req.user!.id,
+      req.ip
+    );
+    res.status(201).json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function syncOnboardingStatusHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const data = await paymentConfigurationService.syncOnboardingStatus(
+      req.tenantContext!.restaurantId,
+      req.user!.id
+    );
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function disconnectRouteAccountHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const data = await paymentConfigurationService.disconnectLinkedAccount(
+      req.tenantContext!.restaurantId,
+      req.user!.id
+    );
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function listRestaurantTransactionsHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const query = req.query as unknown as { limit: number; offset: number };
+    const data = await paymentConfigurationService.listRestaurantTransactions(
+      req.tenantContext!.restaurantId,
+      query.limit,
+      query.offset
+    );
+    res.json({ success: true, data });
   } catch (error) {
     next(error);
   }

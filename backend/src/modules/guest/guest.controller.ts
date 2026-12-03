@@ -1,9 +1,10 @@
 import { Request, Response, NextFunction } from 'express';
-import { OtpPurpose } from '@prisma/client';
+import { MerchantOnboardingStatus, OtpPurpose } from '@prisma/client';
 import { guestSessionService } from './guestSession.service.js';
 import { cartService } from './cart.service.js';
 import { checkoutService } from './checkout.service.js';
 import { otpService } from '../otp/otp.service.js';
+import { evaluateGuestPaymentMethods } from '../payment/paymentValidation.service.js';
 
 export async function getPublicDemoQrsHandler(_req: Request, res: Response, next: NextFunction) {
   try {
@@ -18,6 +19,33 @@ export async function createGuestSessionHandler(req: Request, res: Response, nex
   try {
     const result = await guestSessionService.createSessionFromQr(req.body);
     res.status(201).json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getGuestPaymentMethodsHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const gs = req.guestSession!;
+    const availability = evaluateGuestPaymentMethods({
+      payAtRestaurantEnabled: gs.payAtRestaurantEnabled,
+      paymentConfig: gs.paymentConfig
+        ? {
+            onboardingStatus: gs.paymentConfig.onboardingStatus as MerchantOnboardingStatus,
+            linkedAccountId: gs.paymentConfig.linkedAccountId,
+            onlinePaymentEnabled: gs.paymentConfig.onlinePaymentEnabled,
+            platformSuspended: gs.paymentConfig.platformSuspended,
+            suspensionReason: gs.paymentConfig.suspensionReason,
+          }
+        : null,
+    });
+    res.json({
+      success: true,
+      data: {
+        restaurantId: gs.restaurantId,
+        ...availability,
+      },
+    });
   } catch (error) {
     next(error);
   }
