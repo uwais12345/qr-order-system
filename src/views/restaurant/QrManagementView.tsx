@@ -32,12 +32,11 @@ export const QrManagementView: React.FC<QrManagementViewProps> = ({
   onTestQrRoute,
   onGoToTables,
 }) => {
-  const { state, qrPathsByTableId, regenerateTableQr } = useServeQR();
+  const { state, qrPathsByTableId, scannableOrigin, regenerateTableQr } = useServeQR();
   const { confirm } = useConfirm();
   const tables = scopeTablesByRestaurant(state.tables, restaurant.id);
   const mainBranch = restaurant.branches[0];
-  const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://serveqr.demo';
+  const origin = scannableOrigin;
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [previewTable, setPreviewTable] = useState<DiningTable | null>(null);

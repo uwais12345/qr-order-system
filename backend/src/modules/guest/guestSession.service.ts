@@ -14,10 +14,13 @@ import {
   SubscriptionInactiveError,
 } from '../../utils/errors.js';
 import { canRestaurantReceiveOrders } from '../../utils/subscription.js';
+import { getLocalLanIpv4Hosts } from '../../utils/networkOrigin.js';
 import {
+  buildQrMenuPath,
   generateSecureToken,
   hashGuestToken,
   hashQrToken,
+  signTableQrToken,
   verifySignedTableQrToken,
 } from '../../utils/token.js';
 import { GuestSessionContext } from '../../types/express.js';
@@ -95,6 +98,90 @@ export function invalidateGuestMenuCache(restaurantId: string): void {
 }
 
 export class GuestSessionService {
+  async getPublicDemoQrs() {
+    const now = new Date();
+    const lanHosts = getLocalLanIpv4Hosts();
+
+    const rows = await prisma.restaurant.findMany({
+      where: { status: RestaurantStatus.ACTIVE },
+      orderBy: { createdAt: 'asc' },
+      include: {
+        subscriptions: {
+          take: 1,
+          orderBy: { createdAt: 'desc' },
+          select: { status: true, endsAt: true },
+        },
+        branches: {
+          where: { status: 'ACTIVE' },
+          orderBy: { createdAt: 'asc' },
+          include: {
+            tables: {
+              where: { status: TableStatus.ACTIVE },
+              orderBy: { tableCode: 'asc' },
+              include: {
+                qrTokens: {
+                  where: { status: 'ACTIVE', revokedAt: null },
+                  orderBy: { createdAt: 'desc' },
+                  take: 1,
+                  select: { id: true, expiresAt: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const restaurants = rows
+      .filter((r) => canRestaurantReceiveOrders(r.status, r.subscriptions[0] ?? null, now))
+      .map((r) => {
+        const primaryBranch = r.branches[0];
+        const tables = (r.branches ?? []).flatMap((branch) =>
+          (branch.tables ?? [])
+            .map((table) => {
+              const activeQr = table.qrTokens?.[0];
+              if (!activeQr) return null;
+              if (activeQr.expiresAt && activeQr.expiresAt <= now) return null;
+              return {
+                id: table.id,
+                tableCode: table.tableCode,
+                displayName: table.displayName,
+                branchId: branch.id,
+                qrPath: buildQrMenuPath(
+                  r.slug,
+                  table.tableCode,
+                  signTableQrToken(activeQr.id),
+                  branch.id
+                ),
+              };
+            })
+            .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+        );
+
+        return {
+          id: r.id,
+          name: r.name,
+          slug: r.slug,
+          branchId: primaryBranch?.id ?? '',
+          branchName: primaryBranch?.name ?? 'Main Branch',
+          city: '',
+          tables,
+        };
+      })
+      .filter((r) => r.tables.length > 0)
+      .sort((a, b) => {
+        if (a.slug === 'abc-restaurant' && b.slug !== 'abc-restaurant') return -1;
+        if (b.slug === 'abc-restaurant' && a.slug !== 'abc-restaurant') return 1;
+        return 0;
+      });
+
+    return {
+      lanHost: lanHosts[0] ?? null,
+      lanHosts,
+      restaurants,
+    };
+  }
+
   async createSessionFromQr(input: CreateGuestSessionInput) {
     const trimmedToken = input.token.trim();
     const signedQrId = verifySignedTableQrToken(trimmedToken);

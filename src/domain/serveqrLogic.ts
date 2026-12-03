@@ -395,6 +395,46 @@ export function buildTableQrUrl(
   return `${cleanOrigin}${buildTableQrPath(restaurantSlug, tableNumber, branchId, qrVersion)}`;
 }
 
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]']);
+
+/**
+ * Resolves an HTTP(S) origin that a phone camera on the same network (or custom
+ * tunnel URL) can reach. Replaces loopback hostnames like `localhost` with the
+ * detected LAN IPv4 address while preserving scheme & port.
+ */
+export function resolveScannableQrOrigin(
+  windowOrigin: string,
+  lanHost?: string | null,
+  overrideOrigin?: string | null
+): string {
+  const custom = overrideOrigin?.trim();
+  if (custom) {
+    try {
+      const parsed = new URL(custom);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.origin;
+      }
+    } catch {
+      // Ignore malformed custom override
+    }
+  }
+
+  const fallback = (windowOrigin || 'https://serveqr.demo').replace(/\/+$/, '');
+  const cleanLan = lanHost?.trim();
+  if (!cleanLan) return fallback;
+
+  try {
+    const parsed = new URL(fallback);
+    if (LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
+      parsed.hostname = cleanLan;
+      return parsed.origin;
+    }
+    return parsed.origin;
+  } catch {
+    return fallback;
+  }
+}
+
 export interface ParsedQrRoute {
   restaurantSlug: string;
   tableNumber: string;

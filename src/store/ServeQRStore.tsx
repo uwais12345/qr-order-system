@@ -42,6 +42,7 @@ import {
   normalizeSubscriptionStatus,
   renameCategoryInState,
   resolvePaymentStatus,
+  resolveScannableQrOrigin,
   slugifyRestaurantName,
   SUBSCRIPTION_PLANS,
   updateCatalogPlanPriceWithoutMutatingTenants,
@@ -130,6 +131,24 @@ export interface UpdateRestaurantBillingInput {
   invoiceNote?: string;
 }
 
+export interface PublicDemoQrTable {
+  id: string;
+  tableCode: string;
+  displayName?: string | null;
+  branchId: string;
+  qrPath: string;
+}
+
+export interface PublicDemoQrRestaurant {
+  id: string;
+  name: string;
+  slug: string;
+  branchId: string;
+  branchName: string;
+  city: string;
+  tables: PublicDemoQrTable[];
+}
+
 interface ServeQRContextValue {
   state: ServeQRState;
   auth: AuthSession;
@@ -137,6 +156,12 @@ interface ServeQRContextValue {
   backendSyncing: boolean;
   backendError: string | null;
   qrPathsByTableId: Record<string, string>;
+  lanHost: string | null;
+  scannableOrigin: string;
+  customQrOrigin: string;
+  setCustomQrOrigin: (origin: string) => void;
+  demoQrRestaurants: PublicDemoQrRestaurant[];
+  refreshDemoQrs: () => Promise<void>;
   authenticateWithBackend: (
     email: string,
     password: string,
@@ -408,6 +433,37 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [backendSyncing, setBackendSyncing] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
   const [qrPathsByTableId, setQrPathsByTableId] = useState<Record<string, string>>({});
+  const [lanHost, setLanHost] = useState<string | null>(null);
+  const [demoQrRestaurants, setDemoQrRestaurants] = useState<PublicDemoQrRestaurant[]>([]);
+  const [customQrOrigin, setCustomQrOriginState] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('serveqr_custom_qr_origin') ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const setCustomQrOrigin = useCallback((next: string) => {
+    const trimmed = next.trim();
+    setCustomQrOriginState(trimmed);
+    try {
+      if (trimmed) {
+        window.localStorage.setItem('serveqr_custom_qr_origin', trimmed);
+      } else {
+        window.localStorage.removeItem('serveqr_custom_qr_origin');
+      }
+    } catch {
+      // Ignore storage failures
+    }
+  }, []);
+  const scannableOrigin = useMemo(
+    () =>
+      resolveScannableQrOrigin(
+        typeof window !== 'undefined' ? window.location.origin : 'https://serveqr.demo',
+        lanHost,
+        customQrOrigin
+      ),
+    [customQrOrigin, lanHost]
+  );
   const categoryIdsByRestaurantRef = useRef<Record<string, Record<string, string>>>({});
   const planIdsByCodeRef = useRef<Record<string, string>>({});
   const taxRuleIdsByRestaurantRef = useRef<Record<string, BackendTaxRuleRef[]>>({});
@@ -573,6 +629,22 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const clearBackendError = useCallback(() => {
     setBackendError(null);
   }, []);
+
+  const refreshDemoQrs = useCallback(async () => {
+    if (!backendMode) return;
+    try {
+      const data = await serveqrApi.guest.getDemoQrs();
+      setLanHost(data.lanHost ?? null);
+      setDemoQrRestaurants(Array.isArray(data.restaurants) ? data.restaurants : []);
+    } catch {
+      // Ignore when offline or backend unavailable
+    }
+  }, [backendMode]);
+
+  useEffect(() => {
+    if (!backendMode) return;
+    void refreshDemoQrs();
+  }, [backendMode, refreshDemoQrs]);
 
   const refreshFromBackend = useCallback(async () => {
     if (!backendMode) return;
@@ -2078,6 +2150,12 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       backendSyncing,
       backendError,
       qrPathsByTableId,
+      lanHost,
+      scannableOrigin,
+      customQrOrigin,
+      setCustomQrOrigin,
+      demoQrRestaurants,
+      refreshDemoQrs,
       authenticateWithBackend,
       refreshFromBackend,
       clearBackendError,
@@ -2123,6 +2201,12 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       backendSyncing,
       backendError,
       qrPathsByTableId,
+      lanHost,
+      scannableOrigin,
+      customQrOrigin,
+      setCustomQrOrigin,
+      demoQrRestaurants,
+      refreshDemoQrs,
       authenticateWithBackend,
       refreshFromBackend,
       clearBackendError,

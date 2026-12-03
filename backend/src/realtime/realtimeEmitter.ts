@@ -3,6 +3,7 @@ import { Server as SocketIOServer } from 'socket.io';
 import { OrderStatus, PaymentMethod, PaymentStatus } from '@prisma/client';
 import { env } from '../config/env.js';
 import { logger } from '../utils/logger.js';
+import { isAllowedCorsOrigin } from '../utils/networkOrigin.js';
 import { mapOrderStatusToCustomerStage } from '../utils/orderHelpers.js';
 import { RealtimeRooms } from './rooms.js';
 import { authenticateSocketConnection, registerSocketHandlers } from './socketAuth.js';
@@ -39,7 +40,7 @@ export function initRealtime(httpServer: http.Server): SocketIOServer {
   const io = new SocketIOServer(httpServer, {
     cors: {
       origin(requestOrigin, callback) {
-        if (!requestOrigin || env.ALLOWED_ORIGINS.includes(requestOrigin)) {
+        if (isAllowedCorsOrigin(requestOrigin, env.ALLOWED_ORIGINS, env.NODE_ENV)) {
           callback(null, true);
           return;
         }

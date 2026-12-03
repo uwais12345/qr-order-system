@@ -476,6 +476,26 @@ export const serveqrApi = {
   },
 
   guest: {
+    getDemoQrs: () =>
+      requestJson<{
+        lanHost: string | null;
+        lanHosts: string[];
+        restaurants: {
+          id: string;
+          name: string;
+          slug: string;
+          branchId: string;
+          branchName: string;
+          city: string;
+          tables: {
+            id: string;
+            tableCode: string;
+            displayName?: string | null;
+            branchId: string;
+            qrPath: string;
+          }[];
+        }[];
+      }>('/guest/demo-qr', { authMode: 'none' }),
     async createSession(payload: { token: string; restaurantSlug?: string; tableCode?: string }) {
       const data = await requestJson<{
         session: { id: string; expiresAt: string };
