@@ -18,6 +18,7 @@ import {
   getCartHandler,
   getGuestMenuHandler,
   getGuestOrderHandler,
+  getPublicDemoQrsHandler,
   listGuestOrdersHandler,
   placeOrderHandler,
   removeCartItemHandler,
@@ -57,6 +58,9 @@ const guestOtpLimiter = rateLimit({
     },
   },
 });
+
+// Public demo & live table QR metadata (signed QR URLs + LAN host for phone scanning)
+router.get('/demo-qr', guestActionLimiter, getPublicDemoQrsHandler);
 
 // QR validation & guest session creation (public, rate-limited)
 router.post(

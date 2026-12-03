@@ -1,9 +1,17 @@
-import React, { useState } from 'react';
-import { ArrowRight, Menu, QrCode, ShieldCheck, Store, UtensilsCrossed, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  Menu,
+  QrCode,
+  ShieldCheck,
+  Store,
+  UtensilsCrossed,
+  X,
+} from 'lucide-react';
 import { motion } from 'motion/react';
 import { ServeQRLogo } from '../components/ServeQRLogo';
 import { QrCodeDisplay } from '../components/QrCodeDisplay';
-import { buildTableQrPath, buildTableQrUrl } from '../domain/serveqrLogic';
+import { buildTableQrPath } from '../domain/serveqrLogic';
 import { useServeQR } from '../store/ServeQRStore';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
@@ -22,21 +30,55 @@ interface PortalLandingProps {
 }
 
 export const PortalLanding: React.FC<PortalLandingProps> = ({ onNavigate }) => {
-  const { state } = useServeQR();
+  const {
+    state,
+    scannableOrigin,
+    demoQrRestaurants,
+  } = useServeQR();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   useBodyScrollLock(mobileNavOpen);
-  const abcRestaurant =
-    state.restaurants.find((r) => r.slug === 'abc-restaurant') ?? state.restaurants[0];
-  const abcTables = state.tables.filter((t) => t.restaurantId === abcRestaurant?.id);
-  const t01 = abcTables.find((t) => t.tableNumber === 'T01') ?? abcTables[0];
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://serveqr.demo';
-  const qrPath = abcRestaurant && t01
-    ? buildTableQrPath(abcRestaurant.slug, t01.tableNumber, t01.branchId, t01.qrVersion)
-    : '/menu/abc-restaurant?table=T01';
-  const qrUrl = abcRestaurant && t01
-    ? buildTableQrUrl(origin, abcRestaurant.slug, t01.tableNumber, t01.branchId, t01.qrVersion)
-    : `${origin}/menu/abc-restaurant?table=T01`;
+  const demoOptions = useMemo(() => {
+    if (demoQrRestaurants.length > 0) {
+      return demoQrRestaurants.map((r) => ({
+        slug: r.slug,
+        name: r.name,
+        branchName: r.branchName,
+        tables: r.tables.map((t) => ({
+          id: t.id,
+          tableNumber: t.tableCode,
+          qrPath: t.qrPath,
+        })),
+      }));
+    }
+    const abc = state.restaurants.find((r) => r.slug === 'abc-restaurant') ?? state.restaurants[0];
+    if (!abc) return [];
+    const tables = state.tables.filter((t) => t.restaurantId === abc.id);
+    return [
+      {
+        slug: abc.slug,
+        name: abc.name,
+        branchName: abc.branches[0]?.name ?? `${abc.city} Branch`,
+        tables: tables.map((t) => ({
+          id: t.id,
+          tableNumber: t.tableNumber,
+          qrPath: buildTableQrPath(abc.slug, t.tableNumber, t.branchId, t.qrVersion),
+        })),
+      },
+    ];
+  }, [demoQrRestaurants, state.restaurants, state.tables]);
+
+  const [selectedSlug, setSelectedSlug] = useState<string>('abc-restaurant');
+  const [selectedTableCode, setSelectedTableCode] = useState<string>('T01');
+
+  const activeDemoRestaurant =
+    demoOptions.find((r) => r.slug === selectedSlug) ?? demoOptions[0] ?? null;
+  const demoTables = activeDemoRestaurant?.tables ?? [];
+  const activeDemoTable =
+    demoTables.find((t) => t.tableNumber === selectedTableCode) ?? demoTables[0] ?? null;
+
+  const qrPath = activeDemoTable?.qrPath ?? '/menu/abc-restaurant?table=T01';
+  const qrUrl = `${scannableOrigin.replace(/\/+$/, '')}${qrPath}`;
 
   return (
     <div className="min-h-screen bg-[#F7F9FC] text-[#202938] flex flex-col">
@@ -214,55 +256,72 @@ export const PortalLanding: React.FC<PortalLandingProps> = ({ onNavigate }) => {
             >
               <div className="w-full bg-white border border-slate-200 rounded-xl p-6 sm:p-8 flex flex-col justify-between">
                 <div>
-                  <div className="flex items-center justify-between gap-4 pb-5 border-b border-slate-100">
-                    <div>
+                  <div className="flex items-start justify-between gap-4 pb-5 border-b border-slate-100">
+                    <div className="min-w-0 flex-1">
                       <p className="text-xs font-medium text-slate-500">Live Table QR Demo</p>
-                      <h2 className="text-lg font-bold text-[#172B4D] mt-0.5">
-                        {abcRestaurant?.name ?? 'ABC Restaurant'}
+                      <h2 className="text-lg font-bold text-[#172B4D] mt-0.5 truncate">
+                        {activeDemoRestaurant?.name ?? 'ABC Restaurant'}
                       </h2>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        {abcRestaurant?.branches[0]?.name ?? 'Main Branch – Bengaluru'} · Table{' '}
-                        {t01?.tableNumber ?? 'T01'}
+                        {activeDemoRestaurant?.branchName ?? 'Main Branch – Bengaluru'} · Table{' '}
+                        {activeDemoTable?.tableNumber ?? 'T01'}
                       </p>
+                      {demoOptions.length > 1 && (
+                        <select
+                          aria-label="Select restaurant for live QR preview"
+                          value={activeDemoRestaurant?.slug ?? ''}
+                          onChange={(e) => {
+                            const nextSlug = e.target.value;
+                            setSelectedSlug(nextSlug);
+                            const nextRest = demoOptions.find((r) => r.slug === nextSlug);
+                            setSelectedTableCode(nextRest?.tables[0]?.tableNumber ?? 'T01');
+                          }}
+                          className="mt-2 px-2.5 py-1 text-xs font-medium text-[#172B4D] bg-slate-50 border border-slate-200 rounded-md cursor-pointer max-w-full"
+                        >
+                          {demoOptions.map((opt) => (
+                            <option key={opt.slug} value={opt.slug}>
+                              {opt.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </div>
-                    <span className="font-mono text-sm font-semibold text-[#087F5B] tabular-nums">
-                      {t01?.tableNumber ?? 'T01'}
+                    <span className="font-mono text-sm font-semibold text-[#087F5B] tabular-nums shrink-0">
+                      {activeDemoTable?.tableNumber ?? 'T01'}
                     </span>
                   </div>
 
                   <div className="py-6 flex flex-col items-center">
                     <QrCodeDisplay
                       value={qrUrl}
-                      size={184}
-                      alt="Scannable QR code for ABC Restaurant Table T01"
+                      size={192}
+                      alt={`Scannable QR code for ${activeDemoRestaurant?.name ?? 'ABC Restaurant'} Table ${activeDemoTable?.tableNumber ?? 'T01'}`}
                     />
                     <p className="mt-4 text-xs text-slate-500 font-mono text-center truncate max-w-full px-2">
-                      {qrPath}
+                      {qrUrl}
                     </p>
                   </div>
                 </div>
 
                 <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2 overflow-x-auto">
-                    {abcTables.slice(0, 5).map((table) => (
-                      <button
-                        key={table.id}
-                        type="button"
-                        onClick={() =>
-                          onNavigate(
-                            buildTableQrPath(
-                              abcRestaurant.slug,
-                              table.tableNumber,
-                              table.branchId,
-                              table.qrVersion
-                            )
-                          )
-                        }
-                        className="px-2.5 py-1.5 text-xs font-mono font-medium text-[#172B4D] bg-slate-100 hover:bg-[#087F5B] hover:text-white rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        {table.tableNumber}
-                      </button>
-                    ))}
+                    {demoTables.slice(0, 5).map((table) => {
+                      const isSelected = table.tableNumber === activeDemoTable?.tableNumber;
+                      return (
+                        <button
+                          key={table.id}
+                          type="button"
+                          onClick={() => setSelectedTableCode(table.tableNumber)}
+                          className={`px-2.5 py-1.5 text-xs font-mono font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#087F5B] text-white'
+                              : 'text-[#172B4D] bg-slate-100 hover:bg-[#087F5B] hover:text-white'
+                          }`}
+                        >
+                          {table.tableNumber}
+                        </button>
+                      );
+                    })}
                   </div>
                   <button
                     type="button"

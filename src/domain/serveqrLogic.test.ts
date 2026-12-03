@@ -27,6 +27,7 @@ import {
   isValidIndianMobile,
   parseTableQrRoute,
   resolvePaymentStatus,
+  resolveScannableQrOrigin,
   scopeOrdersByRestaurant,
   selectOrdersForBilling,
   SUBSCRIPTION_PLANS,
@@ -1048,6 +1049,29 @@ test('Customer cancellation notice displays clear default food-unavailable messa
     'Chicken Dum Biryani just finished — Veg Biryani is available.'
   );
   assert.match(customNotice.reassuranceText, /marked as refunded/i);
+});
+
+test('resolveScannableQrOrigin rewrites localhost to LAN IP and respects custom tunnel overrides', () => {
+  assert.equal(
+    resolveScannableQrOrigin('http://localhost:3000', '172.19.196.140'),
+    'http://172.19.196.140:3000'
+  );
+  assert.equal(
+    resolveScannableQrOrigin('http://127.0.0.1:3000', '192.168.1.25'),
+    'http://192.168.1.25:3000'
+  );
+  assert.equal(
+    resolveScannableQrOrigin('https://serveqr.in', '192.168.1.25'),
+    'https://serveqr.in'
+  );
+  assert.equal(
+    resolveScannableQrOrigin(
+      'http://localhost:3000',
+      '172.19.196.140',
+      'https://my-cafe.trycloudflare.com/'
+    ),
+    'https://my-cafe.trycloudflare.com'
+  );
 });
 
 

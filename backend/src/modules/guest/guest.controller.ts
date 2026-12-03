@@ -5,6 +5,15 @@ import { cartService } from './cart.service.js';
 import { checkoutService } from './checkout.service.js';
 import { otpService } from '../otp/otp.service.js';
 
+export async function getPublicDemoQrsHandler(_req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await guestSessionService.getPublicDemoQrs();
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function createGuestSessionHandler(req: Request, res: Response, next: NextFunction) {
   try {
     const result = await guestSessionService.createSessionFromQr(req.body);
