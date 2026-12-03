@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Clock } from 'lucide-react';
-import { scopeOrdersByRestaurant } from '../../domain/serveqrLogic';
+import { formatOrderDisplayId, scopeOrdersByRestaurant } from '../../domain/serveqrLogic';
 import type { Order, OrderStatus, Restaurant } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
 import { VegIndicator } from '../../components/StatusText';
-import { useConfirm } from '../../components/common/ConfirmDialog';
+import { CancelOrderModal } from '../../components/orders/CancelOrderModal';
 
 interface KitchenDisplayViewProps {
   restaurant: Restaurant;
@@ -61,9 +61,9 @@ function formatElapsedMinutes(createdAtIso: string, nowMs: number): string {
 
 export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaurant }) => {
   const { state, updateOrderStatus, updateOrderPrepEstimate } = useServeQR();
-  const { confirm } = useConfirm();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [mobileTab, setMobileTab] = useState<OrderStatus>('Pending');
+  const [rejectTargetOrder, setRejectTargetOrder] = useState<Order | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 30000);
@@ -158,7 +158,9 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
                     <span className="px-2.5 py-1 rounded-lg bg-[#087F5B]/10 text-[#087F5B] font-mono font-bold text-sm">
                       Table {order.tableNumber}
                     </span>
-                    <p className="font-mono text-xs font-bold text-[#172B4D] mt-1.5">{order.id}</p>
+                    <p className="font-mono text-xs font-bold text-[#172B4D] mt-1.5">
+                      {formatOrderDisplayId(order)}
+                    </p>
                     <p className="text-xs text-slate-500 mt-0.5">
                       {order.customerName || 'Table Guest'}
                     </p>
@@ -233,21 +235,7 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
                     {activeMobileCol.status === 'Pending' && (
                       <button
                         type="button"
-                        onClick={async () => {
-                          const confirmed = await confirm({
-                            title: 'Reject Kitchen Ticket?',
-                            description: `Are you sure you want to reject order ${order.id} for Table ${order.tableNumber}? This will cancel the customer's order.`,
-                            details: `Table ${order.tableNumber} · ${order.items.length} items`,
-                            variant: 'destructive',
-                            confirmLabel: 'Reject Order',
-                            cancelLabel: 'Keep Ticket',
-                          });
-                          if (confirmed) {
-                            updateOrderStatus(order.id, 'Cancelled', 'Rejected by kitchen staff', {
-                              rejectPending: true,
-                            });
-                          }
-                        }}
+                        onClick={() => setRejectTargetOrder(order)}
                         className="min-h-[46px] px-3.5 py-2.5 text-xs font-bold rounded-xl text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 cursor-pointer transition-colors"
                       >
                         Reject
@@ -316,7 +304,9 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
                       >
                         <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100">
                         <div>
-                          <p className="font-mono text-sm font-bold text-[#172B4D]">{order.id}</p>
+                          <p className="font-mono text-sm font-bold text-[#172B4D]">
+                            {formatOrderDisplayId(order)}
+                          </p>
                           <p className="text-xs text-slate-500 mt-0.5">
                             {order.customerName || 'Table Guest'}
                           </p>
@@ -401,24 +391,7 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
                             {col.status === 'Pending' && (
                               <button
                                 type="button"
-                                onClick={async () => {
-                                  const confirmed = await confirm({
-                                    title: 'Reject Kitchen Ticket?',
-                                    description: `Are you sure you want to reject order ${order.id} for Table ${order.tableNumber}? This will cancel the customer's order.`,
-                                    details: `Table ${order.tableNumber} · ${order.items.length} items`,
-                                    variant: 'destructive',
-                                    confirmLabel: 'Reject Order',
-                                    cancelLabel: 'Keep Ticket',
-                                  });
-                                  if (confirmed) {
-                                    updateOrderStatus(
-                                      order.id,
-                                      'Cancelled',
-                                      'Rejected by kitchen staff',
-                                      { rejectPending: true }
-                                    );
-                                  }
-                                }}
+                                onClick={() => setRejectTargetOrder(order)}
                                 className="px-2.5 py-1.5 text-xs font-semibold rounded-lg text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 cursor-pointer transition-colors"
                               >
                                 Reject
@@ -447,6 +420,15 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
           );
         })}
       </div>
+
+      <CancelOrderModal
+        order={rejectTargetOrder}
+        actionType="reject"
+        onClose={() => setRejectTargetOrder(null)}
+        onConfirm={(order, reason) =>
+          updateOrderStatus(order.id, 'Cancelled', reason, { rejectPending: true })
+        }
+      />
     </div>
   );
 };

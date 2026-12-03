@@ -1,7 +1,11 @@
-import { isBackendApiEnabled, serveqrApi } from './apiClient';
+import { ApiError, isBackendApiEnabled, serveqrApi } from './apiClient';
 
 export type MediaUploadPurpose = 'menu-item' | 'restaurant-logo';
 export type MediaImagePreset = 'avatar' | 'card' | 'sheet';
+
+export const MAX_INLINE_DATA_URI_LENGTH = 180_000;
+const SAFE_DATA_IMAGE_REGEX = /^data:image\/(png|jpeg|jpg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
+const IMAGE_EXTENSION_REGEX = /\.(png|jpe?g|webp|gif|svg|avif|bmp)$/i;
 
 const PRESET_TRANSFORMS: Record<MediaImagePreset, string> = {
   avatar: 'f_auto,q_auto,w_256,h_256,c_fill',
@@ -13,13 +17,19 @@ const PRESET_TRANSFORMS: Record<MediaImagePreset, string> = {
  * Validates that a user-selected File is an image within the allowed size limit.
  */
 export function validateImageFile(file: File, maxSizeMb = 5): string | null {
-  if (!file.type.startsWith('image/')) {
+  const hasImageMime = Boolean(file.type && file.type.startsWith('image/'));
+  const hasImageExt = Boolean(file.name && IMAGE_EXTENSION_REGEX.test(file.name));
+  if (!hasImageMime && !hasImageExt) {
     return 'Please upload a PNG, JPG, SVG, or WebP image file.';
   }
   if (file.size > maxSizeMb * 1024 * 1024) {
     return `Image file must be smaller than ${maxSizeMb} MB.`;
   }
   return null;
+}
+
+export function isValidInlineImageUri(dataUri: string, maxLength = MAX_INLINE_DATA_URI_LENGTH): boolean {
+  return dataUri.length <= maxLength && SAFE_DATA_IMAGE_REGEX.test(dataUri);
 }
 
 /**
@@ -65,48 +75,79 @@ function readFileAsDataUrl(file: File): Promise<string> {
 
 /**
  * Compresses raster images on an offscreen canvas so inline fallback URIs stay lightweight
- * for localStorage demo mode and schema validation limits.
+ * for localStorage demo mode and backend schema validation limits (<= 180 KB).
  */
 export async function compressImageToDataUrl(
   file: File,
-  opts: { maxDim?: number; quality?: number } = {}
+  opts: { maxDim?: number; quality?: number; maxLength?: number } = {}
 ): Promise<string> {
-  const maxDim = opts.maxDim ?? 720;
-  const quality = opts.quality ?? 0.82;
+  const initialMaxDim = opts.maxDim ?? 720;
+  const initialQuality = opts.quality ?? 0.82;
+  const maxLength = opts.maxLength ?? MAX_INLINE_DATA_URI_LENGTH;
   const rawDataUrl = await readFileAsDataUrl(file);
 
   if (file.type === 'image/svg+xml' || typeof document === 'undefined') {
+    if (!isValidInlineImageUri(rawDataUrl, maxLength)) {
+      throw new Error('Image exceeds maximum inline size limit. Please choose a smaller image.');
+    }
     return rawDataUrl;
   }
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
-      let width = img.width;
-      let height = img.height;
-      if (width > maxDim || height > maxDim) {
-        if (width > height) {
-          height = Math.round((height * maxDim) / width);
-          width = maxDim;
-        } else {
-          width = Math.round((width * maxDim) / height);
-          height = maxDim;
+      const dimSteps = [initialMaxDim, Math.min(initialMaxDim, 540), Math.min(initialMaxDim, 380)];
+      const qualitySteps = [initialQuality, 0.68, 0.54, 0.4];
+
+      for (const maxDim of dimSteps) {
+        let width = img.width || maxDim;
+        let height = img.height || maxDim;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.max(1, Math.round((height * maxDim) / width));
+            width = maxDim;
+          } else {
+            width = Math.max(1, Math.round((width * maxDim) / height));
+            height = maxDim;
+          }
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          if (isValidInlineImageUri(rawDataUrl, maxLength)) {
+            resolve(rawDataUrl);
+            return;
+          }
+          reject(new Error('Unable to compress this image in the browser.'));
+          return;
+        }
+
+        // Fill white background before JPEG encoding so transparent PNGs do not turn black
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        for (const quality of qualitySteps) {
+          const encoded = canvas.toDataURL('image/jpeg', quality);
+          if (isValidInlineImageUri(encoded, maxLength)) {
+            resolve(encoded);
+            return;
+          }
         }
       }
 
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        resolve(rawDataUrl);
-        return;
-      }
-
-      ctx.drawImage(img, 0, 0, width, height);
-      resolve(canvas.toDataURL('image/jpeg', quality));
+      reject(new Error('Compressed image still exceeds maximum allowed size. Please pick a smaller photo.'));
     };
-    img.onerror = () => resolve(rawDataUrl);
+    img.onerror = () => {
+      if (isValidInlineImageUri(rawDataUrl, maxLength)) {
+        resolve(rawDataUrl);
+      } else {
+        reject(new Error('Unable to process this image. Please upload a PNG, JPG, or WebP file.'));
+      }
+    };
     img.src = rawDataUrl;
   });
 }
@@ -126,8 +167,17 @@ export async function uploadRestaurantMedia(
   }
 
   if (isBackendApiEnabled()) {
-    const ticket = await serveqrApi.restaurant.signMediaUpload(restaurantId, purpose);
+    let ticket: Awaited<ReturnType<typeof serveqrApi.restaurant.signMediaUpload>> | null = null;
+    try {
+      ticket = await serveqrApi.restaurant.signMediaUpload(restaurantId, purpose);
+    } catch (err) {
+      // If deployed backend does not yet expose /media/sign-upload, fall back to compressed inline upload
+      if (!(err instanceof ApiError && err.statusCode === 404)) {
+        throw err;
+      }
+    }
     if (
+      ticket &&
       ticket.configured &&
       ticket.uploadUrl &&
       ticket.apiKey &&

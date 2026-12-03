@@ -116,14 +116,30 @@ export function mapUiSubscriptionStatusToBackend(
   }
 }
 
+export function extractOrderCancellationReason(dto: any): string | undefined {
+  const history = Array.isArray(dto?.statusHistory) ? dto.statusHistory : [];
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const entry = history[i];
+    const toStatus = String(entry?.toStatus ?? '').toUpperCase();
+    const reason = typeof entry?.reason === 'string' ? entry.reason.trim() : '';
+    if ((toStatus === 'CANCELLED' || toStatus === 'REJECTED') && reason.length > 0) {
+      return reason;
+    }
+  }
+  const direct = typeof dto?.cancellationReason === 'string' ? dto.cancellationReason.trim() : '';
+  return direct || undefined;
+}
+
 export function mapBackendOrderToUi(dto: any): Order {
   const subtotal = Number(dto.subtotal ?? 0);
   const taxTotal = Number(dto.taxTotal ?? 0);
   const grandTotal = Number(dto.grandTotal ?? 0);
   const taxRatePercent = subtotal > 0 ? Math.round((taxTotal / subtotal) * 10000) / 100 : 5;
+  const cancellationReason = extractOrderCancellationReason(dto);
 
   return {
     id: dto.id,
+    orderNumber: dto.orderNumber ?? undefined,
     restaurantId: dto.restaurantId ?? dto.restaurant?.id ?? '',
     branchId: dto.branchId ?? dto.branch?.id ?? '',
     tableId: dto.diningTableId ?? dto.table?.id ?? '',
@@ -153,6 +169,7 @@ export function mapBackendOrderToUi(dto: any): Order {
     taxAmount: taxTotal,
     totalAmount: grandTotal,
     status: mapBackendOrderStatusToUi(dto.status),
+    cancellationReason,
     paymentStatus: mapBackendPaymentsToUiStatus(dto.payments),
     orderPaymentMethod: mapBackendPaymentMethodToUi(dto.payments),
     estimatedPrepMinutes: Number(dto.estimatedPrepMinutes ?? 15),

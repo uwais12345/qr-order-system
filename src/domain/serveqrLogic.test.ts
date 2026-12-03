@@ -11,6 +11,10 @@ import {
   computeSubscriptionValidity,
   computeSuperAdminMetrics,
   generateOrderId,
+  DEFAULT_ORDER_CANCELLATION_REASON,
+  formatBillingTableHeading,
+  formatCustomerCancellationNotice,
+  formatOrderDisplayId,
   generateRestaurantId,
   getAvailableCustomerPaymentMethods,
   getCustomerTrackingStepIndex,
@@ -24,6 +28,7 @@ import {
   parseTableQrRoute,
   resolvePaymentStatus,
   scopeOrdersByRestaurant,
+  selectOrdersForBilling,
   SUBSCRIPTION_PLANS,
   updateCatalogPlanPriceWithoutMutatingTenants,
   upsertCustomizedCartItem,
@@ -983,6 +988,66 @@ test('hasRequiredCustomizations and findCartItemMissingRequiredCustomizations en
     findCartItemMissingRequiredCustomizations(validCart, [optionalOnlyItem, requiredItem]),
     null
   );
+  assert.equal(formatOrderDisplayId({ id: 'uuid-1234', orderNumber: 'SQ-1002' }), 'SQ-1002');
+  assert.equal(formatOrderDisplayId({ id: 'SQ-1001' }), 'SQ-1001');
+});
+
+test('Multi-table combined billing helpers select orders across checked tables and format headings', () => {
+  const unpaidOrders = [
+    { id: 'ord-1', tableNumber: 'T01', subtotal: 200, taxAmount: 10, totalAmount: 210 },
+    { id: 'ord-2', tableNumber: 'T02', subtotal: 300, taxAmount: 15, totalAmount: 315 },
+    { id: 'ord-3', tableNumber: 'T03', subtotal: 150, taxAmount: 7.5, totalAmount: 157.5 },
+  ];
+
+  // Default individual mode selects one requested order
+  const individual = selectOrdersForBilling(unpaidOrders, 'individual', ['T01', 'T02'], 'ord-2');
+  assert.deepEqual(
+    individual.map((o) => o.id),
+    ['ord-2']
+  );
+
+  // Combined mode merges orders from all checked tables (e.g. family seated at T01 + T02)
+  const combined = selectOrdersForBilling(unpaidOrders, 'combined', ['T01', 'T02'], 'ord-1');
+  assert.deepEqual(
+    combined.map((o) => o.id),
+    ['ord-1', 'ord-2']
+  );
+
+  // No tables checked yields empty selection instead of snapping back
+  const cleared = selectOrdersForBilling(unpaidOrders, 'combined', [], 'ord-1');
+  assert.deepEqual(cleared, []);
+
+  assert.equal(formatBillingTableHeading('T01'), 'Table T01');
+  assert.equal(formatBillingTableHeading('T01, T02'), 'Tables T01, T02');
+});
+
+test('Customer cancellation notice displays clear default food-unavailable message and payment reassurance', () => {
+  const defaultNotice = formatCustomerCancellationNotice({
+    cancellationReason: undefined,
+    paymentStatus: 'Pending',
+    orderPaymentMethod: 'Pay at Restaurant',
+  });
+  assert.equal(defaultNotice.reasonText, DEFAULT_ORDER_CANCELLATION_REASON);
+  assert.match(defaultNotice.reassuranceText, /No amount has been charged/i);
+
+  const genericReplacedNotice = formatCustomerCancellationNotice({
+    cancellationReason: 'Rejected by kitchen staff',
+    paymentStatus: 'Paid',
+    orderPaymentMethod: 'Online Payment',
+  });
+  assert.equal(genericReplacedNotice.reasonText, DEFAULT_ORDER_CANCELLATION_REASON);
+  assert.match(genericReplacedNotice.reassuranceText, /refunded or adjusted/i);
+
+  const customNotice = formatCustomerCancellationNotice({
+    cancellationReason: 'Chicken Dum Biryani just finished — Veg Biryani is available.',
+    paymentStatus: 'Refunded',
+    orderPaymentMethod: 'Online Payment',
+  });
+  assert.equal(
+    customNotice.reasonText,
+    'Chicken Dum Biryani just finished — Veg Biryani is available.'
+  );
+  assert.match(customNotice.reassuranceText, /marked as refunded/i);
 });
 
 

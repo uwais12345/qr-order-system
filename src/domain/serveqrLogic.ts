@@ -254,6 +254,106 @@ export function generateOrderId(seq: number): string {
   return `SQ-${seq}`;
 }
 
+export function formatOrderDisplayId(order: Pick<Order, 'id' | 'orderNumber'>): string {
+  return order.orderNumber?.trim() || order.id;
+}
+
+export function formatBillingTableHeading(tableNumberLabel: string): string {
+  const parts = tableNumberLabel
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length <= 1) {
+    return `Table ${parts[0] ?? tableNumberLabel}`.trim();
+  }
+  return `Tables ${parts.join(', ')}`;
+}
+
+export function selectOrdersForBilling<T extends Pick<Order, 'id' | 'tableNumber'>>(
+  unpaidOrders: T[],
+  mode: 'combined' | 'individual',
+  selectedTableNumbers: string[],
+  selectedIndividualOrderId: string
+): T[] {
+  if (mode === 'combined') {
+    const tableSet = new Set(selectedTableNumbers);
+    return unpaidOrders.filter((order) => tableSet.has(order.tableNumber));
+  }
+  const match = unpaidOrders.find((order) => order.id === selectedIndividualOrderId);
+  return match ? [match] : unpaidOrders[0] ? [unpaidOrders[0]] : [];
+}
+
+export interface OrderCancellationPreset {
+  id: string;
+  label: string;
+  customerMessage: string;
+}
+
+export const ORDER_CANCELLATION_PRESETS: OrderCancellationPreset[] = [
+  {
+    id: 'sold_out',
+    label: 'Food Not Available / Finished',
+    customerMessage:
+      "We're sorry — one or more ordered items have just finished or are currently unavailable.",
+  },
+  {
+    id: 'ingredients_out',
+    label: 'Key Ingredients Out of Stock',
+    customerMessage:
+      "We're sorry — fresh ingredients for a dish in your order are temporarily out of stock.",
+  },
+  {
+    id: 'kitchen_busy',
+    label: 'Kitchen Unable to Prepare Now',
+    customerMessage:
+      "We're sorry — our kitchen is unable to prepare this order right now due to high rush or prep timing.",
+  },
+  {
+    id: 'guest_requested',
+    label: 'Cancelled as Requested by Guest',
+    customerMessage: 'This order was cancelled at the table or guest request.',
+  },
+];
+
+export const DEFAULT_ORDER_CANCELLATION_REASON = ORDER_CANCELLATION_PRESETS[0].customerMessage;
+
+const GENERIC_STAFF_REASON_PATTERNS = new Set([
+  'rejected by kitchen staff',
+  'cancelled by restaurant staff',
+  'declined from order console',
+]);
+
+export function formatCustomerCancellationNotice(
+  order: Pick<Order, 'cancellationReason' | 'paymentStatus' | 'orderPaymentMethod'>
+): {
+  headline: string;
+  reasonText: string;
+  reassuranceText: string;
+} {
+  const rawReason = order.cancellationReason?.trim() ?? '';
+  const isGenericStaffPlaceholder =
+    rawReason.length === 0 || GENERIC_STAFF_REASON_PATTERNS.has(rawReason.toLowerCase());
+
+  const reasonText = isGenericStaffPlaceholder ? DEFAULT_ORDER_CANCELLATION_REASON : rawReason;
+
+  let reassuranceText: string;
+  if (order.paymentStatus === 'Paid') {
+    reassuranceText =
+      'If you paid online, your amount will be refunded or adjusted — please let our staff assist you.';
+  } else if (order.paymentStatus === 'Refunded') {
+    reassuranceText = 'Your payment for this order has been marked as refunded.';
+  } else {
+    reassuranceText =
+      'No amount has been charged for this order. Please browse the menu to choose another dish, or ask our staff for today’s specials.';
+  }
+
+  return {
+    headline: 'Order Unable to Be Fulfilled',
+    reasonText,
+    reassuranceText,
+  };
+}
+
 export function generateBillId(seq: number): string {
   return `BILL-${String(seq).padStart(4, '0')}`;
 }

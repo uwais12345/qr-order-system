@@ -446,4 +446,41 @@ describe('Restaurant Catalog, Tables & QR API', () => {
     expect(res.status).toBe(409);
     expect(res.body.success).toBe(false);
   });
+
+  it('lists active tables with persistent signed qrPath so QR ordering works without regeneration', async () => {
+    mockUser(RestaurantRole.OWNER);
+    (prisma.restaurant.findFirst as any).mockResolvedValue(restaurantARecord);
+    (prisma.diningTable.findMany as any).mockResolvedValue([
+      {
+        id: tableAId,
+        branchId: branchAId,
+        tableCode: 'T01',
+        displayName: 'Table T01',
+        capacity: 4,
+        status: 'ACTIVE',
+        branch: {
+          id: branchAId,
+          name: 'Main Branch',
+          restaurant: { slug: 'restaurant-a' },
+        },
+        qrTokens: [
+          {
+            id: 'qr-active-1',
+            status: 'ACTIVE',
+            createdAt: new Date(),
+            expiresAt: null,
+          },
+        ],
+      },
+    ]);
+
+    const res = await request(app)
+      .get(`/api/v1/restaurants/${rstAId}/tables`)
+      .set('Authorization', `Bearer ${ownerAToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toHaveLength(1);
+    expect(res.body.data[0].qrPath).toContain('/menu/restaurant-a?table=T01&token=sq1.qr-active-1.');
+    expect(res.body.data[0].qrPath).toContain(`branch=${branchAId}`);
+  });
 });

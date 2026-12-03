@@ -13,6 +13,7 @@ import {
   computePopularItems,
   computeRestaurantMetrics,
   formatCurrency,
+  formatOrderDisplayId,
   scopeOrdersByRestaurant,
   scopeTablesByRestaurant,
 } from '../../domain/serveqrLogic';
@@ -238,7 +239,9 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
                   orders.slice(0, 6).map((order) => (
                     <tr key={order.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-5">
-                        <p className="font-mono text-xs font-semibold text-[#172B4D]">{order.id}</p>
+                        <p className="font-mono text-xs font-semibold text-[#172B4D]">
+                          {formatOrderDisplayId(order)}
+                        </p>
                         <p className="text-xs text-slate-500">
                           {order.customerName || 'Guest'}
                         </p>
@@ -271,7 +274,9 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
                 <div key={order.id} className="pt-2.5 first:pt-0 space-y-1.5">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-[#172B4D]">{order.id}</span>
+                      <span className="font-mono text-xs font-bold text-[#172B4D]">
+                        {formatOrderDisplayId(order)}
+                      </span>
                       <span className="text-[11px] font-mono text-[#087F5B] bg-emerald-50 px-1.5 py-0.5 rounded font-semibold">
                         Table {order.tableNumber}
                       </span>

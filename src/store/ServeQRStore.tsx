@@ -29,6 +29,7 @@ import {
   calculateCartItemUnitPrice,
   calculateOrderTotals,
   computeDefaultExpiryDate,
+  DEFAULT_ORDER_CANCELLATION_REASON,
   deleteCategoryInState,
   generateBillId,
   generateBranchId,
@@ -631,6 +632,15 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
             rate: Number(tr.rate),
           }));
         const mappedTables = tablesDto.map((t) => mapBackendTableToUi(rstId, t));
+        const nextQrPaths: Record<string, string> = {};
+        for (const t of tablesDto) {
+          if (t?.id && typeof t?.qrPath === 'string' && t.qrPath) {
+            nextQrPaths[t.id] = t.qrPath;
+          }
+        }
+        if (Object.keys(nextQrPaths).length > 0) {
+          setQrPathsByTableId((prev) => ({ ...prev, ...nextQrPaths }));
+        }
         const mappedOrders = (ordersDto.items ?? []).map(mapBackendOrderToUi);
 
         commitState((prev) => {
@@ -684,6 +694,10 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
             ...prev,
             superAdminLoggedIn: true,
             superAdminEmail: result.user.email,
+            restaurantOwnerLoggedIn: false,
+            restaurantId: null,
+            ownerEmail: '',
+            staffRole: undefined,
           }));
           return { ok: true };
         }
@@ -695,6 +709,8 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
         setAuth((prev) => ({
           ...prev,
+          superAdminLoggedIn: false,
+          superAdminEmail: '',
           restaurantOwnerLoggedIn: true,
           restaurantId: membership.restaurantId,
           ownerEmail: result.user.email,
@@ -1393,12 +1409,45 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (result.ok && backendMode) {
         void serveqrApi.restaurant
           .createCategory(restaurantId, { name: category.trim() })
-          .then(() => refreshFromBackend())
+          .then((createdCat) => {
+            if (createdCat?.id) {
+              categoryIdsByRestaurantRef.current[restaurantId] = {
+                ...(categoryIdsByRestaurantRef.current[restaurantId] ?? {}),
+                [createdCat.name ?? category.trim()]: createdCat.id,
+              };
+            }
+            return refreshFromBackend();
+          })
           .catch(() => void refreshFromBackend());
       }
       return result;
     },
     [backendMode, commitState, refreshFromBackend]
+  );
+
+  const ensureBackendCategoryId = useCallback(
+    async (restaurantId: string, categoryName: string): Promise<string> => {
+      const cleanName = categoryName.trim();
+      const cached = categoryIdsByRestaurantRef.current[restaurantId];
+      if (cached?.[cleanName]) return cached[cleanName];
+
+      const menuDto = await serveqrApi.restaurant.getMenu(restaurantId);
+      const mapped = mapBackendMenuToUi(restaurantId, menuDto);
+      categoryIdsByRestaurantRef.current[restaurantId] = mapped.categoryIdByName;
+
+      const matchedEntry = Object.entries(mapped.categoryIdByName).find(
+        ([name]) => name.toLowerCase() === cleanName.toLowerCase()
+      );
+      if (matchedEntry) return matchedEntry[1];
+
+      const created = await serveqrApi.restaurant.createCategory(restaurantId, { name: cleanName });
+      categoryIdsByRestaurantRef.current[restaurantId] = {
+        ...mapped.categoryIdByName,
+        [created.name ?? cleanName]: created.id,
+      };
+      return created.id as string;
+    },
+    []
   );
 
   const renameCategory = useCallback(
@@ -1482,9 +1531,9 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         };
       });
 
-      const catId = categoryIdsByRestaurantRef.current[item.restaurantId]?.[item.category];
-      if (backendMode && catId) {
+      if (backendMode) {
         void (async () => {
+          const catId = await ensureBackendCategoryId(item.restaurantId, item.category);
           const modifierGroupIds =
             item.customizations.length > 0
               ? await syncBackendModifierGroups(item.restaurantId, item.customizations)
@@ -1507,7 +1556,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
       return created;
     },
-    [backendMode, commitState, refreshFromBackend]
+    [backendMode, commitState, ensureBackendCategoryId, refreshFromBackend]
   );
 
   const updateMenuItem = useCallback(
@@ -1519,10 +1568,10 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }));
 
       if (backendMode && existingItem) {
-        const targetCatId = updates.category
-          ? categoryIdsByRestaurantRef.current[existingItem.restaurantId]?.[updates.category]
-          : undefined;
         void (async () => {
+          const targetCatId = updates.category
+            ? await ensureBackendCategoryId(existingItem.restaurantId, updates.category)
+            : undefined;
           const modifierGroupIds =
             updates.customizations !== undefined
               ? await syncBackendModifierGroups(existingItem.restaurantId, updates.customizations)
@@ -1546,7 +1595,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
       }
     },
-    [backendMode, commitState, refreshFromBackend, state.menuItems]
+    [backendMode, commitState, ensureBackendCategoryId, refreshFromBackend, state.menuItems]
   );
 
   const deleteMenuItem = useCallback(
@@ -1814,24 +1863,37 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       options?: { rejectPending?: boolean }
     ) => {
       const targetOrder = state.orders.find((o) => o.id === orderId);
+      const shouldReject =
+        nextStatus === 'Cancelled' &&
+        (options?.rejectPending ||
+          (targetOrder?.status === 'Pending' && auth.staffRole === 'KITCHEN'));
+      const defaultReason =
+        nextStatus === 'Cancelled' ? DEFAULT_ORDER_CANCELLATION_REASON : undefined;
+      const effectiveReason =
+        nextStatus === 'Cancelled'
+          ? reason && reason.trim().length >= 3
+            ? reason.trim()
+            : defaultReason
+          : undefined;
+
       commitState((prev) => ({
         ...prev,
         orders: prev.orders.map((o) =>
-          o.id === orderId ? { ...o, status: nextStatus, updatedAt: new Date().toISOString() } : o
+          o.id === orderId
+            ? {
+                ...o,
+                status: nextStatus,
+                ...(nextStatus === 'Cancelled' && effectiveReason
+                  ? { cancellationReason: effectiveReason }
+                  : {}),
+                updatedAt: new Date().toISOString(),
+              }
+            : o
         ),
       }));
 
       if (backendMode && targetOrder) {
-        const shouldReject =
-          nextStatus === 'Cancelled' &&
-          (options?.rejectPending ||
-            (targetOrder.status === 'Pending' && auth.staffRole === 'KITCHEN'));
         const backendStatus = shouldReject ? 'REJECTED' : mapUiOrderStatusToBackend(nextStatus);
-        const defaultReason = shouldReject
-          ? 'Rejected by kitchen staff'
-          : 'Cancelled by restaurant staff';
-        const effectiveReason =
-          reason && reason.trim().length >= 3 ? reason.trim() : defaultReason;
 
         void serveqrApi.restaurant
           .transitionOrderStatus(targetOrder.restaurantId, orderId, {
@@ -1936,13 +1998,21 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
           };
         });
 
-        const hasRemainingUnpaidOnTable = updatedOrders.some(
-          (o) =>
-            o.restaurantId === input.restaurantId &&
-            o.tableNumber === input.tableNumber &&
-            o.status !== 'Cancelled' &&
-            o.paymentStatus !== 'Paid'
+        const settledTableNumbers = new Set(targetOrders.map((o) => o.tableNumber));
+        const tablesStillWithUnpaid = new Set(
+          updatedOrders
+            .filter(
+              (o) =>
+                o.restaurantId === input.restaurantId &&
+                o.status !== 'Cancelled' &&
+                o.paymentStatus !== 'Paid'
+            )
+            .map((o) => o.tableNumber)
         );
+        const tableActivityLabel =
+          settledTableNumbers.size > 1
+            ? `Tables ${input.tableNumber}`
+            : `Table ${input.tableNumber}`;
 
         return {
           ...prev,
@@ -1950,8 +2020,8 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
           bills: [newBill, ...prev.bills],
           tables: prev.tables.map((t) =>
             t.restaurantId === input.restaurantId &&
-            t.tableNumber === input.tableNumber &&
-            !hasRemainingUnpaidOnTable
+            settledTableNumbers.has(t.tableNumber) &&
+            !tablesStillWithUnpaid.has(t.tableNumber)
               ? { ...t, status: 'Available' }
               : t
           ),
@@ -1961,7 +2031,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
               timestamp: new Date().toISOString(),
               restaurantName: restaurant?.name ?? 'Restaurant',
               action: `Bill ${paymentStatus}`,
-              detail: `${receiptNumber} (${input.mode === 'combined' ? 'Combined Table' : 'Individual'}) for Table ${input.tableNumber} via ${input.paymentMethod}`,
+              detail: `${receiptNumber} (${input.mode === 'combined' ? 'Combined Table' : 'Individual'}) for ${tableActivityLabel} via ${input.paymentMethod}`,
             },
             ...prev.activities,
           ],

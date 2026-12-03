@@ -21,6 +21,8 @@ import {
   calculateOrderTotals,
   findCartItemMissingRequiredCustomizations,
   formatCurrency,
+  formatCustomerCancellationNotice,
+  formatOrderDisplayId,
   getAvailableCustomerPaymentMethods,
   getCustomerTrackingStepIndex,
   hasConfiguredCustomizations,
@@ -2129,8 +2131,9 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                         : 'Order Successfully Placed!'}
                     </h2>
                     <p className="text-xs text-slate-600 mt-1 font-mono">
-                      Order <strong>{confirmedOrder.id}</strong> · Table {confirmedOrder.tableNumber}{' '}
-                      · {confirmedOrder.orderPaymentMethod ?? 'Online Payment'} (
+                      Order <strong>{formatOrderDisplayId(confirmedOrder)}</strong> · Table{' '}
+                      {confirmedOrder.tableNumber} ·{' '}
+                      {confirmedOrder.orderPaymentMethod ?? 'Online Payment'} (
                       {confirmedOrder.paymentStatus})
                     </p>
                     {confirmedOrder.onlinePaymentRef && (
@@ -2233,7 +2236,9 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                       >
                       <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-slate-100">
                         <div>
-                          <p className="font-mono text-base font-bold text-[#172B4D]">{order.id}</p>
+                          <p className="font-mono text-base font-bold text-[#172B4D]">
+                            {formatOrderDisplayId(order)}
+                          </p>
                           <p className="text-xs text-slate-500 mt-0.5">
                             {restaurant.name} · Table {order.tableNumber}
                             {order.customerName ? ` · ${order.customerName}` : ''}
@@ -2245,19 +2250,48 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                         </div>
                         <div className="text-right">
                           <StatusLabel status={order.status} />
-                          <p className="text-xs text-slate-500 mt-1 flex items-center justify-end gap-1 font-mono">
-                            <Clock className="w-3 h-3" />
-                            Est. {order.estimatedPrepMinutes} min
-                          </p>
+                          {order.status !== 'Cancelled' && (
+                            <p className="text-xs text-slate-500 mt-1 flex items-center justify-end gap-1 font-mono">
+                              <Clock className="w-3 h-3" />
+                              Est. {order.estimatedPrepMinutes} min
+                            </p>
+                          )}
                         </div>
                       </div>
 
                       {order.status === 'Cancelled' ? (
-                        <p className="text-sm text-red-700 font-medium">
-                          This order was cancelled. Please check with your server if you need help.
-                        </p>
+                        (() => {
+                          const notice = formatCustomerCancellationNotice(order);
+                          return (
+                            <div className="rounded-xl border border-red-200/80 bg-red-50/70 p-3.5 space-y-2">
+                              <div>
+                                <p className="text-xs font-bold uppercase tracking-wide text-red-700">
+                                  {notice.headline}
+                                </p>
+                                <p className="text-sm font-medium text-[#172B4D] mt-1">
+                                  {notice.reasonText}
+                                </p>
+                              </div>
+                              <p className="text-xs text-slate-600 leading-relaxed">
+                                {notice.reassuranceText}
+                              </p>
+                              <div className="pt-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTab('menu')}
+                                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#087F5B] hover:text-[#06674A] cursor-pointer"
+                                >
+                                  Browse Available Menu
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()
                       ) : (
-                        <ol className="space-y-2.5" aria-label={`Order ${order.id} progress`}>
+                        <ol
+                          className="space-y-2.5"
+                          aria-label={`Order ${formatOrderDisplayId(order)} progress`}
+                        >
                           {TRACKING_STEPS.map((step, idx) => {
                             const completed = idx <= activeIdx;
                             const isCurrent = idx === activeIdx;

@@ -2,13 +2,14 @@ import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import {
   formatCurrency,
+  formatOrderDisplayId,
   getNextOrderStatus,
   scopeOrdersByRestaurant,
 } from '../../domain/serveqrLogic';
-import type { OrderStatus, Restaurant } from '../../domain/types';
+import type { Order, OrderStatus, Restaurant } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
 import { StatusLabel } from '../../components/StatusText';
-import { useConfirm } from '../../components/common/ConfirmDialog';
+import { CancelOrderModal } from '../../components/orders/CancelOrderModal';
 
 interface OrdersViewProps {
   restaurant: Restaurant;
@@ -27,12 +28,15 @@ const ORDER_FILTERS: Array<'All' | OrderStatus> = [
 
 export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
   const { state, updateOrderStatus } = useServeQR();
-  const { confirm } = useConfirm();
   const orders = scopeOrdersByRestaurant(state.orders, restaurant.id);
   const cur = restaurant.settings.currencySymbol;
 
   const [statusFilter, setStatusFilter] = useState<'All' | OrderStatus>('All');
   const [query, setQuery] = useState('');
+  const [cancelTarget, setCancelTarget] = useState<{
+    order: Order;
+    actionType: 'reject' | 'cancel';
+  } | null>(null);
 
   const filteredOrders = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -41,6 +45,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
       if (!q) return true;
       return (
         order.id.toLowerCase().includes(q) ||
+        formatOrderDisplayId(order).toLowerCase().includes(q) ||
         order.tableNumber.toLowerCase().includes(q) ||
         (order.customerName || 'guest').toLowerCase().includes(q) ||
         order.items.some((i) => i.name.toLowerCase().includes(q))
@@ -125,7 +130,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                   return (
                     <tr key={order.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3.5 px-5 font-mono text-xs font-bold text-[#172B4D] whitespace-nowrap">
-                        {order.id}
+                        {formatOrderDisplayId(order)}
                       </td>
                       <td className="py-3.5 px-4 text-slate-800 whitespace-nowrap">
                         <p className="font-medium text-xs">
@@ -179,8 +184,13 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                           minute: '2-digit',
                         })}
                       </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
+                      <td className="py-3.5 px-4">
                         <StatusLabel status={order.status} />
+                        {order.status === 'Cancelled' && order.cancellationReason && (
+                          <p className="text-[11px] text-slate-500 mt-1 max-w-[200px] leading-snug">
+                            {order.cancellationReason}
+                          </p>
+                        )}
                       </td>
                       <td className="py-3.5 px-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">
@@ -196,27 +206,12 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                           {(order.status === 'Pending' || order.status === 'Accepted') && (
                             <button
                               type="button"
-                              onClick={async () => {
-                                const isPending = order.status === 'Pending';
-                                const confirmed = await confirm({
-                                  title: isPending ? 'Reject Order?' : 'Cancel Order?',
-                                  description: `Are you sure you want to ${isPending ? 'reject' : 'cancel'} order ${order.id} for Table ${order.tableNumber}?`,
-                                  details: `Table ${order.tableNumber} · ${formatCurrency(order.totalAmount, cur)}`,
-                                  variant: 'destructive',
-                                  confirmLabel: isPending ? 'Reject Order' : 'Cancel Order',
-                                  cancelLabel: 'Keep Order',
-                                });
-                                if (confirmed) {
-                                  updateOrderStatus(
-                                    order.id,
-                                    'Cancelled',
-                                    isPending
-                                      ? 'Declined from order console'
-                                      : 'Cancelled by restaurant staff',
-                                    { rejectPending: isPending }
-                                  );
-                                }
-                              }}
+                              onClick={() =>
+                                setCancelTarget({
+                                  order,
+                                  actionType: order.status === 'Pending' ? 'reject' : 'cancel',
+                                })
+                              }
                               className="px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-md cursor-pointer transition-colors"
                             >
                               {order.status === 'Pending' ? 'Reject' : 'Cancel'}
@@ -255,7 +250,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                       Table {order.tableNumber}
                     </span>
                     <span className="font-mono text-xs font-bold text-[#172B4D]">
-                      {order.id}
+                      {formatOrderDisplayId(order)}
                     </span>
                   </div>
                   <div className="flex flex-col items-end gap-1">
@@ -278,6 +273,12 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                     <span className="font-mono text-slate-500">{order.customerPhone}</span>
                   )}
                 </div>
+
+                {order.status === 'Cancelled' && order.cancellationReason && (
+                  <p className="text-xs text-red-700 bg-red-50/70 border border-red-200/70 rounded-lg px-2.5 py-2">
+                    {order.cancellationReason}
+                  </p>
+                )}
 
                 {/* Items Breakdown */}
                 <div className="bg-slate-50/80 rounded-lg p-2.5 space-y-1.5 text-xs text-slate-700">
@@ -338,27 +339,12 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                   {(order.status === 'Pending' || order.status === 'Accepted') && (
                     <button
                       type="button"
-                      onClick={async () => {
-                        const isPending = order.status === 'Pending';
-                        const confirmed = await confirm({
-                          title: isPending ? 'Reject Order?' : 'Cancel Order?',
-                          description: `Are you sure you want to ${isPending ? 'reject' : 'cancel'} order ${order.id} for Table ${order.tableNumber}?`,
-                          details: `Table ${order.tableNumber} · ${formatCurrency(order.totalAmount, cur)}`,
-                          variant: 'destructive',
-                          confirmLabel: isPending ? 'Reject Order' : 'Cancel Order',
-                          cancelLabel: 'Keep Order',
-                        });
-                        if (confirmed) {
-                          updateOrderStatus(
-                            order.id,
-                            'Cancelled',
-                            isPending
-                              ? 'Declined from order console'
-                              : 'Cancelled by restaurant staff',
-                            { rejectPending: isPending }
-                          );
-                        }
-                      }}
+                      onClick={() =>
+                        setCancelTarget({
+                          order,
+                          actionType: order.status === 'Pending' ? 'reject' : 'cancel',
+                        })
+                      }
                       className="min-h-[44px] px-3.5 py-2 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-xl cursor-pointer transition-colors"
                     >
                       {order.status === 'Pending' ? 'Reject Order' : 'Cancel Order'}
@@ -370,6 +356,17 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
           })
         )}
       </div>
+
+      <CancelOrderModal
+        order={cancelTarget?.order ?? null}
+        actionType={cancelTarget?.actionType ?? 'reject'}
+        onClose={() => setCancelTarget(null)}
+        onConfirm={(order, reason) =>
+          updateOrderStatus(order.id, 'Cancelled', reason, {
+            rejectPending: order.status === 'Pending',
+          })
+        }
+      />
     </div>
   );
 };

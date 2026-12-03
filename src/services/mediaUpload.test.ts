@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getOptimizedMediaUrl, validateImageFile } from './mediaUpload.ts';
+import {
+  getOptimizedMediaUrl,
+  isValidInlineImageUri,
+  MAX_INLINE_DATA_URI_LENGTH,
+  validateImageFile,
+} from './mediaUpload.ts';
 
 test('getOptimizedMediaUrl injects Cloudinary WebP/sizing transforms cleanly and preserves other sources', () => {
   const rawCloudinary =
@@ -47,4 +52,15 @@ test('validateImageFile enforces MIME image types and 5 MB max limit', () => {
     validateImageFile({ type: 'image/webp', size: 512 * 1024 } as unknown as File, 5),
     null
   );
+  assert.equal(
+    validateImageFile({ type: '', name: 'biryani.jpg', size: 120 * 1024 } as unknown as File, 5),
+    null
+  );
+});
+
+test('isValidInlineImageUri enforces safe base64 image types and max payload length', () => {
+  assert.equal(isValidInlineImageUri('data:image/jpeg;base64,/9j/4AAQSkZJRg=='), true);
+  assert.equal(isValidInlineImageUri('data:text/html;base64,PHNjcmlwdD4='), false);
+  const oversized = `data:image/jpeg;base64,${'A'.repeat(MAX_INLINE_DATA_URI_LENGTH)}`;
+  assert.equal(isValidInlineImageUri(oversized), false);
 });
