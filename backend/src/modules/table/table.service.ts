@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { GuestSessionStatus, Prisma, TableStatus } from '@prisma/client';
+import { GuestSessionStatus, Prisma, TableOccupancyStatus, TableStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
 import { buildQrMenuPath, hashQrToken, signTableQrToken } from '../../utils/token.js';
@@ -103,6 +103,7 @@ export class TableService {
           displayName: input.displayName,
           capacity: input.capacity,
           status: TableStatus.ACTIVE,
+          occupancyStatus: input.occupancyStatus ?? TableOccupancyStatus.AVAILABLE,
         },
       });
 
@@ -168,6 +169,7 @@ export class TableService {
           displayName: input.displayName,
           capacity: input.capacity,
           status: input.status,
+          occupancyStatus: input.occupancyStatus,
         },
       });
 

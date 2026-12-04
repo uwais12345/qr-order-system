@@ -31,7 +31,7 @@ router.use(requireAuth);
 router.get('/', requireTenant({ allowedRoles: [RestaurantRole.OWNER, RestaurantRole.KITCHEN] }), getProfileHandler);
 router.patch(
   '/',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ body: updateRestaurantProfileSchema }),
   updateProfileHandler
 );
@@ -43,13 +43,13 @@ router.get(
 );
 router.post(
   '/branches',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ body: createBranchSchema }),
   createBranchHandler
 );
 router.patch(
   '/branches/:branchId',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ params: branchParams, body: updateBranchSchema }),
   updateBranchHandler
 );
@@ -61,13 +61,13 @@ router.get(
 );
 router.post(
   '/staff',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ body: createStaffMemberSchema }),
   createStaffHandler
 );
 router.patch(
   '/staff/:membershipId',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ params: staffParams, body: updateStaffMemberSchema }),
   updateStaffHandler
 );

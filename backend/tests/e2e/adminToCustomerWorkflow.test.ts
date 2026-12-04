@@ -217,6 +217,16 @@ const restaurantARecord = {
   status: 'ACTIVE',
   logoUrl: null,
   payAtRestaurantEnabled: true,
+  paymentConfig: {
+    id: 'cfg-a',
+    provider: 'RAZORPAY',
+    linkedAccountId: 'acc_a_001',
+    onboardingStatus: 'ACTIVE',
+    onlinePaymentEnabled: true,
+    platformSuspended: false,
+    platformFeeBps: 0,
+    settlementHoldHours: 0,
+  },
   subscriptions: [activeSub],
 };
 
@@ -229,6 +239,16 @@ const restaurantBRecord = {
   status: 'ACTIVE',
   logoUrl: null,
   payAtRestaurantEnabled: false,
+  paymentConfig: {
+    id: 'cfg-b',
+    provider: 'RAZORPAY',
+    linkedAccountId: 'acc_b_002',
+    onboardingStatus: 'ACTIVE',
+    onlinePaymentEnabled: true,
+    platformSuspended: false,
+    platformFeeBps: 0,
+    settlementHoldHours: 0,
+  },
   subscriptions: [activeSub],
 };
 

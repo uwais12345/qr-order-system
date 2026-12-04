@@ -30,6 +30,7 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
   const {
     state,
     auth,
+    authChecking,
     backendMode,
     backendSyncing,
     backendError,
@@ -50,6 +51,17 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
   const restaurant = auth.restaurantOwnerLoggedIn
     ? state.restaurants.find((r) => r.id === auth.restaurantId) ?? null
     : null;
+
+  if (authChecking || (auth.restaurantOwnerLoggedIn && !restaurant && backendSyncing)) {
+    return (
+      <div className="min-h-screen bg-[#F7F9FC] flex items-center justify-center p-6">
+        <div className="bg-white border border-slate-200 rounded-xl px-6 py-5 shadow-sm flex items-center gap-3 text-sm font-medium text-slate-600">
+          <span className="h-4 w-4 rounded-full border-2 border-[#087F5B] border-t-transparent animate-spin" />
+          Verifying workspace session...
+        </div>
+      </div>
+    );
+  }
 
   if (!restaurant) {
     return (

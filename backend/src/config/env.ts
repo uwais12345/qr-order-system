@@ -45,6 +45,17 @@ export function parseAllowedOrigins(rawOrigin: string): string[] {
     .filter(Boolean);
 }
 
+export function parseDemoQrSlugs(rawSlugs: string): string[] {
+  return Array.from(
+    new Set(
+      rawSlugs
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean)
+    )
+  );
+}
+
 const envSchema = z
   .object({
     PORT: z
@@ -82,10 +93,14 @@ const envSchema = z
     TWILIO_FROM_NUMBER: z.string().trim().optional().default(''),
     RESEND_API_KEY: z.string().trim().optional().default(''),
     OTP_EMAIL_FROM: z.string().trim().optional().default('ServeQR <noreply@serveqr.app>'),
+    ENABLE_PUBLIC_DEMO_QRS: z.enum(['true', 'false']).optional().default('false'),
+    DEMO_QR_SLUGS: z.string().trim().optional().default('abc-restaurant'),
   })
   .transform((data) => ({
     ...data,
     ALLOWED_ORIGINS: parseAllowedOrigins(data.CLIENT_ORIGIN),
+    IS_PUBLIC_DEMO_QRS_ENABLED: data.ENABLE_PUBLIC_DEMO_QRS === 'true',
+    ALLOWED_DEMO_QR_SLUGS: parseDemoQrSlugs(data.DEMO_QR_SLUGS),
     IS_HTTPS_ENFORCED:
       data.ENFORCE_HTTPS !== undefined
         ? data.ENFORCE_HTTPS === 'true'
@@ -173,6 +188,15 @@ const envSchema = z
         path: ['TWILIO_ACCOUNT_SID'],
         message:
           'TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER must all be set together',
+      });
+    }
+
+    if (data.IS_PUBLIC_DEMO_QRS_ENABLED && data.ALLOWED_DEMO_QR_SLUGS.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['DEMO_QR_SLUGS'],
+        message:
+          'DEMO_QR_SLUGS must contain at least one explicit demo restaurant slug when ENABLE_PUBLIC_DEMO_QRS=true',
       });
     }
 

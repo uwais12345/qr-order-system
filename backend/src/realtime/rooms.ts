@@ -6,5 +6,7 @@ export const RealtimeRooms = {
   branchGuests: (branchId: string) => `branch:${branchId}:guests`,
   guestSession: (guestSessionId: string) => `guest-session:${guestSessionId}`,
   order: (orderId: string) => `order:${orderId}`,
+  user: (userId: string) => `user:${userId}`,
+  session: (sessionId: string) => `session:${sessionId}`,
   superAdmin: () => 'platform:super-admin',
 } as const;

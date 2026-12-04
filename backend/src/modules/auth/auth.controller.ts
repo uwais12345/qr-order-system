@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { BadRequestError } from '../../utils/errors.js';
 import { authService } from './auth.service.js';
 
 export async function loginHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -37,13 +38,24 @@ export async function meHandler(req: Request, res: Response, next: NextFunction)
   }
 }
 
-export async function logoutHandler(req: Request, res: Response): Promise<void> {
-  const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : undefined;
-  authService.revokeRefreshToken(refreshToken);
-  res.status(200).json({
-    success: true,
-    message: 'Logged out successfully',
-  });
+export async function logoutHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    if (
+      req.body &&
+      req.body.refreshToken !== undefined &&
+      typeof req.body.refreshToken !== 'string'
+    ) {
+      throw new BadRequestError('Refresh token must be a string');
+    }
+    const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : undefined;
+    await authService.revokeRefreshToken(refreshToken, req.user?.id, req.authSessionId);
+    res.status(200).json({
+      success: true,
+      message: 'Logged out successfully',
+    });
+  } catch (error) {
+    next(error);
+  }
 }
 
 export async function requestPasswordResetHandler(

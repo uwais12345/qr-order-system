@@ -1,5 +1,5 @@
-import React from 'react';
-import { ArrowLeft, ShieldAlert } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, CreditCard, ShieldAlert, ShieldCheck } from 'lucide-react';
 import {
   formatCurrency,
   formatOrderDisplayId,
@@ -8,9 +8,11 @@ import {
   scopeOrdersByRestaurant,
   scopeTablesByRestaurant,
 } from '../../domain/serveqrLogic';
-import type { Restaurant } from '../../domain/types';
+import type { Restaurant, RestaurantPaymentConfigSummary } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
+import { isBackendApiEnabled, serveqrApi } from '../../services/apiClient';
 import { StatusLabel } from '../../components/StatusText';
+import { useConfirm } from '../../components/common/ConfirmDialog';
 
 interface RestaurantInspectionViewProps {
   restaurantId: string;
@@ -22,9 +24,102 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
   onBack,
 }) => {
   const { state, updateRestaurantStatus } = useServeQR();
+  const { confirm } = useConfirm();
+  const backendMode = isBackendApiEnabled();
   const restaurant: Restaurant | undefined = state.restaurants.find(
     (r) => r.id === restaurantId
   );
+
+  const [paymentStatus, setPaymentStatus] = useState<RestaurantPaymentConfigSummary | null>(
+    restaurant?.paymentConfig ?? null
+  );
+  const [paymentLoading, setPaymentLoading] = useState(false);
+  const [paymentActionBusy, setPaymentActionBusy] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [suspensionReasonInput, setSuspensionReasonInput] = useState('');
+  const [platformFeeBpsInput, setPlatformFeeBpsInput] = useState<string>('0');
+  const [settlementHoldHoursInput, setSettlementHoldHoursInput] = useState<string>('0');
+
+  const loadPaymentStatus = useCallback(async () => {
+    if (!backendMode || !restaurantId) return;
+    setPaymentLoading(true);
+    setPaymentError(null);
+    try {
+      const dto = await serveqrApi.superAdmin.getRestaurantPaymentStatus(restaurantId);
+      setPaymentStatus(dto);
+      setSuspensionReasonInput(dto?.suspensionReason || '');
+      setPlatformFeeBpsInput(String(dto?.platformFeeBps ?? 0));
+      setSettlementHoldHoursInput(String(dto?.settlementHoldHours ?? 0));
+    } catch (err) {
+      setPaymentError(
+        err instanceof Error ? err.message : 'Unable to load payment status for restaurant.'
+      );
+    } finally {
+      setPaymentLoading(false);
+    }
+  }, [backendMode, restaurantId]);
+
+  useEffect(() => {
+    if (backendMode) {
+      void loadPaymentStatus();
+    } else if (restaurant?.paymentConfig) {
+      setPaymentStatus(restaurant.paymentConfig);
+    }
+  }, [backendMode, loadPaymentStatus, restaurant?.paymentConfig]);
+
+  const handleTogglePaymentSuspension = async (suspend: boolean) => {
+    if (!backendMode || !restaurant) return;
+    const reason = suspensionReasonInput.trim();
+    if (suspend && !reason) {
+      setPaymentError('Please enter a platform suspension reason before suspending online payments.');
+      return;
+    }
+    const ok = await confirm({
+      title: suspend ? 'Suspend Online Payments?' : 'Restore Online Payments?',
+      description: suspend
+        ? `Online Razorpay checkout will immediately be blocked for "${restaurant.name}". Pay at Restaurant remains governed by restaurant settings.`
+        : `Lift platform-level payment suspension for "${restaurant.name}" so eligible linked-account checkout can operate.`,
+      variant: suspend ? 'destructive' : 'info',
+      confirmLabel: suspend ? 'Suspend Online Payment' : 'Restore Access',
+      cancelLabel: 'Cancel',
+    });
+    if (!ok) return;
+
+    setPaymentActionBusy(true);
+    setPaymentError(null);
+    try {
+      const updated = await serveqrApi.superAdmin.updateRestaurantPaymentAccess(restaurant.id, {
+        platformSuspended: suspend,
+        suspensionReason: suspend ? reason : '',
+      });
+      setPaymentStatus((prev) => ({ ...(prev ?? {}), ...updated }));
+    } catch (err) {
+      setPaymentError(
+        err instanceof Error ? err.message : 'Unable to update platform payment access.'
+      );
+    } finally {
+      setPaymentActionBusy(false);
+    }
+  };
+
+  const handleSaveCommercialTerms = async () => {
+    if (!backendMode || !restaurant) return;
+    const feeBps = Math.max(0, Math.min(2500, Math.round(Number(platformFeeBpsInput) || 0)));
+    const holdHours = Math.max(0, Math.min(168, Math.round(Number(settlementHoldHoursInput) || 0)));
+    setPaymentActionBusy(true);
+    setPaymentError(null);
+    try {
+      const updated = await serveqrApi.superAdmin.updateRestaurantPaymentAccess(restaurant.id, {
+        platformFeeBps: feeBps,
+        settlementHoldHours: holdHours,
+      });
+      setPaymentStatus((prev) => ({ ...(prev ?? {}), ...updated }));
+    } catch (err) {
+      setPaymentError(err instanceof Error ? err.message : 'Unable to update fee/hold settings.');
+    } finally {
+      setPaymentActionBusy(false);
+    }
+  };
 
   if (!restaurant) {
     return (
@@ -242,6 +337,181 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
           </dl>
         </section>
       </div>
+
+      {/* Platform Payment Governance & Razorpay Route Status */}
+      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="font-display text-base font-bold text-[#172B4D] flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-[#087F5B]" />
+              Online Payment &amp; Razorpay Route Governance
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Tenant-isolated linked account telemetry and platform-level risk controls. Secret keys
+              and unmasked bank details are never exposed.
+            </p>
+          </div>
+          {paymentStatus && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <StatusLabel status={paymentStatus.onboardingStatus} badge />
+              {paymentStatus.platformSuspended && (
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700 border border-red-200">
+                  Platform Suspended
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {paymentError && (
+          <div className="px-3.5 py-2.5 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+            {paymentError}
+          </div>
+        )}
+
+        {paymentLoading ? (
+          <p className="text-xs text-slate-500">Loading payment governance telemetry...</p>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <dl className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-slate-50/70 border border-slate-100 rounded-xl p-4">
+              <div>
+                <dt className="text-xs text-slate-500">Linked Account ID</dt>
+                <dd className="font-mono text-xs font-semibold text-[#172B4D] mt-0.5">
+                  {paymentStatus?.linkedAccountId || 'Not Connected'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Checkout Channels</dt>
+                <dd className="text-xs font-medium text-[#172B4D] mt-0.5">
+                  Online: {paymentStatus?.onlinePaymentEnabled ? 'Enabled' : 'Disabled'} · Pay at
+                  Counter: {restaurant.settings.payAtRestaurantEnabled ? 'Enabled' : 'Disabled'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Merchant KYC / Bank Summary</dt>
+                <dd className="text-xs text-slate-700 mt-0.5">
+                  {paymentStatus?.legalBusinessName || 'Unregistered'}{' '}
+                  {paymentStatus?.panLast4 ? `· PAN ••••${paymentStatus.panLast4}` : ''}{' '}
+                  {paymentStatus?.bankAccountLast4 ? `· A/C ••••${paymentStatus.bankAccountLast4}` : ''}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Verified Online Volume</dt>
+                <dd className="font-mono text-xs font-semibold text-[#087F5B] mt-0.5 tabular-nums">
+                  {formatCurrency(
+                    Number(paymentStatus?.verifiedOnlineVolume || 0),
+                    restaurant.settings.currencySymbol
+                  )}{' '}
+                  ({paymentStatus?.verifiedPaymentCount ?? 0} verified)
+                </dd>
+              </div>
+              {paymentStatus?.lastPaymentSuccessAt && (
+                <div>
+                  <dt className="text-xs text-slate-500">Last Verified Payment</dt>
+                  <dd className="font-mono text-xs text-slate-600 mt-0.5">
+                    {new Date(paymentStatus.lastPaymentSuccessAt).toLocaleString()}
+                  </dd>
+                </div>
+              )}
+              {paymentStatus?.connectionError && (
+                <div className="sm:col-span-2">
+                  <dt className="text-xs text-red-600 font-semibold">Latest Gateway Error</dt>
+                  <dd className="text-xs text-red-700 mt-0.5">{paymentStatus.connectionError}</dd>
+                </div>
+              )}
+            </dl>
+
+            <div className="lg:col-span-5 border border-slate-200 rounded-xl p-4 space-y-3.5">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Super Admin Payment Controls
+              </p>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Platform Fee (bps)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={2500}
+                    disabled={!backendMode || paymentActionBusy}
+                    value={platformFeeBpsInput}
+                    onChange={(e) => setPlatformFeeBpsInput(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-[#087F5B]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Hold Window (hrs)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={168}
+                    disabled={!backendMode || paymentActionBusy}
+                    value={settlementHoldHoursInput}
+                    onChange={(e) => setSettlementHoldHoursInput(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-[#087F5B]"
+                  />
+                </div>
+              </div>
+
+              {backendMode && (
+                <button
+                  type="button"
+                  disabled={paymentActionBusy}
+                  onClick={() => void handleSaveCommercialTerms()}
+                  className="w-full px-3 py-1.5 text-xs font-semibold text-[#172B4D] bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer disabled:opacity-50"
+                >
+                  Update Fee &amp; Hold Policy
+                </button>
+              )}
+
+              <div className="pt-2 border-t border-slate-100 space-y-2">
+                <label className="block text-[11px] font-medium text-slate-600">
+                  Suspension Reason
+                </label>
+                <input
+                  type="text"
+                  disabled={!backendMode || paymentActionBusy}
+                  value={suspensionReasonInput}
+                  onChange={(e) => setSuspensionReasonInput(e.target.value)}
+                  placeholder="e.g., Risk review / bank mismatch"
+                  className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-[#087F5B]"
+                />
+                {backendMode ? (
+                  paymentStatus?.platformSuspended ? (
+                    <button
+                      type="button"
+                      disabled={paymentActionBusy}
+                      onClick={() => void handleTogglePaymentSuspension(false)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer disabled:opacity-50"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      Restore Online Payment Access
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={paymentActionBusy}
+                      onClick={() => void handleTogglePaymentSuspension(true)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg cursor-pointer disabled:opacity-50"
+                    >
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                      Suspend Online Payment
+                    </button>
+                  )
+                ) : (
+                  <p className="text-[11px] text-slate-400">
+                    Connect backend API mode to enforce live Razorpay Route suspensions.
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Branches & Recent Orders */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

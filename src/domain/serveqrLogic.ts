@@ -204,11 +204,17 @@ export function updateCatalogPlanPriceWithoutMutatingTenants(
 }
 
 export function getAvailableCustomerPaymentMethods(
-  payAtRestaurantEnabled: boolean
+  payAtRestaurantEnabled: boolean,
+  onlinePaymentAvailable = true
 ): OrderCheckoutPaymentMethod[] {
-  return payAtRestaurantEnabled
-    ? ['Online Payment', 'Pay at Restaurant']
-    : ['Online Payment'];
+  const methods: OrderCheckoutPaymentMethod[] = [];
+  if (onlinePaymentAvailable) {
+    methods.push('Online Payment');
+  }
+  if (payAtRestaurantEnabled) {
+    methods.push('Pay at Restaurant');
+  }
+  return methods;
 }
 
 export function normalizeIndianMobile(phone: string): string {
@@ -656,6 +662,23 @@ export interface BillCalculation {
   totalAmount: number;
 }
 
+export interface AuthoritativeBillCalculation extends BillCalculation {
+  alreadyPaidTotal: number;
+  remainingPayable: number;
+  discountLocked: boolean;
+  discountLockReason: string | null;
+  effectiveDiscountToApply: number;
+  perOrderAdjustments: Array<{
+    orderId: string;
+    subtotal: number;
+    discountAmount: number;
+    taxAmount: number;
+    totalAmount: number;
+    paidAmount: number;
+    remainingBalance: number;
+  }>;
+}
+
 export function calculateBillTotals(
   orders: Order[],
   taxRatePercent: number,
@@ -677,6 +700,131 @@ export function calculateBillTotals(
     taxRatePercent: Math.max(0, taxRatePercent),
     taxAmount,
     totalAmount,
+  };
+}
+
+/**
+ * Calculates cashier bill totals preserving authoritative persisted totals (`discountAmount`,
+ * `taxAmount`, `totalAmount`, `paidAmount`, `remainingBalance`) for existing/partially-paid/
+ * discounted orders so reopened bills are never recalculated from current settings or double-discounted.
+ */
+export function calculateAuthoritativeBillTotals(
+  orders: Order[],
+  newDiscountPercent = 0,
+  options: { preservePersistedOrders?: boolean; fallbackTaxRatePercent?: number } = {}
+): AuthoritativeBillCalculation {
+  const preservePersistedOrders = options.preservePersistedOrders ?? true;
+  const fallbackTaxRatePercent = Math.max(0, options.fallbackTaxRatePercent ?? 0);
+
+  const getOrderPaid = (o: Order): number => {
+    if (o.paidAmount !== undefined && Number.isFinite(o.paidAmount)) {
+      return Math.max(0, roundCurrency(o.paidAmount));
+    }
+    if (o.remainingBalance !== undefined && Number.isFinite(o.remainingBalance)) {
+      return Math.max(0, roundCurrency(o.totalAmount - o.remainingBalance));
+    }
+    return 0;
+  };
+
+  const alreadyPaidTotal = roundCurrency(orders.reduce((s, o) => s + getOrderPaid(o), 0));
+  const hasExistingDiscount = orders.some((o) => (o.discountAmount ?? 0) > 0);
+  const hasPartialPayment =
+    alreadyPaidTotal > 0 || orders.some((o) => o.paymentStatus === 'Partially Paid');
+  const discountLocked = hasExistingDiscount || hasPartialPayment;
+  const discountLockReason = hasPartialPayment
+    ? 'Discount locked after partial payment has been recorded.'
+    : hasExistingDiscount
+    ? 'Discount has already been applied to one or more selected orders.'
+    : null;
+
+  const effectiveDiscountToApply = discountLocked
+    ? 0
+    : Math.min(100, Math.max(0, Number(newDiscountPercent) || 0));
+
+  const perOrderAdjustments = orders.map((o) => {
+    const paidAmount = getOrderPaid(o);
+    const hasAuthoritativeTax =
+      preservePersistedOrders || Number.isFinite(o.taxAmount) && Number.isFinite(o.totalAmount);
+
+    if (discountLocked || effectiveDiscountToApply === 0) {
+      const subtotal = roundCurrency(o.subtotal);
+      const existingDisc = roundCurrency(o.discountAmount ?? 0);
+      const orderTax = hasAuthoritativeTax
+        ? roundCurrency(o.taxAmount)
+        : roundCurrency((Math.max(0, subtotal - existingDisc) * fallbackTaxRatePercent) / 100);
+      const orderTotal = hasAuthoritativeTax
+        ? roundCurrency(o.totalAmount)
+        : roundCurrency(Math.max(0, subtotal - existingDisc) + orderTax);
+      const remainingBalance =
+        o.remainingBalance !== undefined && Number.isFinite(o.remainingBalance)
+          ? Math.max(0, roundCurrency(o.remainingBalance))
+          : Math.max(0, roundCurrency(orderTotal - paidAmount));
+
+      return {
+        orderId: o.id,
+        subtotal,
+        discountAmount: existingDisc,
+        taxAmount: orderTax,
+        totalAmount: orderTotal,
+        paidAmount,
+        remainingBalance,
+      };
+    }
+
+    const subtotal = roundCurrency(o.subtotal);
+    const effectiveRate = hasAuthoritativeTax
+      ? subtotal > 0
+        ? o.taxAmount / subtotal
+        : 0
+      : fallbackTaxRatePercent / 100;
+    const discountAmount = roundCurrency((subtotal * effectiveDiscountToApply) / 100);
+    const taxable = Math.max(0, roundCurrency(subtotal - discountAmount));
+    const taxAmount = roundCurrency(taxable * effectiveRate);
+    const totalAmount = roundCurrency(taxable + taxAmount);
+
+    return {
+      orderId: o.id,
+      subtotal,
+      discountAmount,
+      taxAmount,
+      totalAmount,
+      paidAmount,
+      remainingBalance: Math.max(0, roundCurrency(totalAmount - paidAmount)),
+    };
+  });
+
+  const subtotal = roundCurrency(perOrderAdjustments.reduce((s, a) => s + a.subtotal, 0));
+  const discountAmount = roundCurrency(
+    perOrderAdjustments.reduce((s, a) => s + a.discountAmount, 0)
+  );
+  const taxableSubtotal = roundCurrency(Math.max(0, subtotal - discountAmount));
+  const taxAmount = roundCurrency(perOrderAdjustments.reduce((s, a) => s + a.taxAmount, 0));
+  const totalAmount = roundCurrency(perOrderAdjustments.reduce((s, a) => s + a.totalAmount, 0));
+  const remainingPayable = roundCurrency(
+    perOrderAdjustments.reduce((s, a) => s + a.remainingBalance, 0)
+  );
+  const taxRatePercent =
+    taxableSubtotal > 0 ? roundCurrency((taxAmount / taxableSubtotal) * 100) : 0;
+  const discountPercent = discountLocked
+    ? subtotal > 0
+      ? roundCurrency((discountAmount / subtotal) * 100)
+      : 0
+    : effectiveDiscountToApply;
+
+  return {
+    subtotal,
+    discountPercent,
+    discountAmount,
+    taxableSubtotal,
+    taxRatePercent,
+    taxAmount,
+    totalAmount,
+    alreadyPaidTotal,
+    remainingPayable,
+    discountLocked,
+    discountLockReason,
+    effectiveDiscountToApply,
+    perOrderAdjustments,
   };
 }
 
@@ -712,6 +860,9 @@ export function canTransitionOrderStatus(from: OrderStatus, to: OrderStatus): bo
 
 export function getCustomerTrackingStepIndex(status: OrderStatus): number {
   switch (status) {
+    case 'Awaiting Payment':
+    case 'Cancelled':
+      return -1;
     case 'Pending':
       return 0;
     case 'Accepted':
@@ -723,8 +874,6 @@ export function getCustomerTrackingStepIndex(status: OrderStatus): number {
     case 'Served':
     case 'Completed':
       return 4;
-    case 'Cancelled':
-      return -1;
   }
 }
 

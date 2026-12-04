@@ -155,6 +155,15 @@ class RealtimeEmitter {
       status: PaymentStatus;
       amount: string;
       verifiedAt: Date | null;
+      isReconciliationExcess?: boolean;
+      refundedAmount?: string;
+    },
+    paymentSummary?: {
+      paymentStatus: string;
+      paidAmount: string;
+      remainingBalance: string;
+      refundedAmount: string;
+      hasReconciliationExcess: boolean;
     }
   ): void {
     if (!ioInstance) return;
@@ -165,6 +174,11 @@ class RealtimeEmitter {
       status: payment.status,
       amount: payment.amount,
       verifiedAt: payment.verifiedAt,
+      ...(payment.isReconciliationExcess !== undefined
+        ? { isReconciliationExcess: payment.isReconciliationExcess }
+        : {}),
+      ...(payment.refundedAmount !== undefined ? { refundedAmount: payment.refundedAmount } : {}),
+      ...(paymentSummary ? { paymentSummary } : {}),
     });
 
     ioInstance
@@ -215,6 +229,10 @@ class RealtimeEmitter {
       action: string;
       status?: string;
       payAtRestaurantEnabled?: boolean;
+      onlinePaymentEnabled?: boolean;
+      onboardingStatus?: string;
+      platformSuspended?: boolean;
+      eventType?: string;
       branchId?: string;
     }
   ): void {
@@ -234,6 +252,10 @@ class RealtimeEmitter {
         action: meta.action,
         status: meta.status,
         payAtRestaurantEnabled: meta.payAtRestaurantEnabled,
+        onlinePaymentEnabled: meta.onlinePaymentEnabled,
+        onboardingStatus: meta.onboardingStatus,
+        platformSuspended: meta.platformSuspended,
+        eventType: meta.eventType,
       },
     };
 
@@ -243,6 +265,119 @@ class RealtimeEmitter {
       .to(RealtimeRooms.restaurantKitchen(restaurantId))
       .to(RealtimeRooms.superAdmin())
       .emit('restaurant:updated', event);
+  }
+
+  disconnectUserSockets(userId: string, reason = 'SESSION_REVOKED'): void {
+    if (!ioInstance) return;
+    const room = ioInstance.in(RealtimeRooms.user(userId));
+    room.emit('auth:revoked', { reason });
+    room.disconnectSockets(true);
+  }
+
+  disconnectSessionSockets(
+    _userId: string,
+    sessionId: string,
+    reason = 'LOGOUT'
+  ): void {
+    if (!ioInstance || !sessionId) return;
+    const room = ioInstance.in(RealtimeRooms.session(sessionId));
+    room.emit('auth:revoked', { reason, sessionId });
+    room.disconnectSockets(true);
+  }
+
+  async syncUserRestaurantSocketAccess(
+    userId: string,
+    restaurantId: string,
+    update: { active: boolean; role?: string }
+  ): Promise<void> {
+    if (!ioInstance) return;
+    const sockets = await ioInstance.in(RealtimeRooms.user(userId)).fetchSockets();
+    for (const sock of sockets) {
+      const actor = sock.data?.actor as
+        | {
+            type?: string;
+            platformRole?: string;
+            memberships?: { restaurantId: string; role: string }[];
+          }
+        | undefined;
+      if (!actor || actor.type !== 'STAFF' || actor.platformRole === 'SUPER_ADMIN') {
+        continue;
+      }
+
+      const currentMemberships = Array.isArray(actor.memberships) ? actor.memberships : [];
+      if (!update.active) {
+        actor.memberships = currentMemberships.filter((m) => m.restaurantId !== restaurantId);
+        await sock.leave(RealtimeRooms.restaurantAdmin(restaurantId));
+        await sock.leave(RealtimeRooms.restaurantKitchen(restaurantId));
+
+        const branchRooms = (sock.data?.branchRoomsByRestaurant?.[restaurantId] ?? []) as string[];
+        for (const r of branchRooms) {
+          await sock.leave(r);
+        }
+        if (sock.data?.branchRoomsByRestaurant) {
+          delete sock.data.branchRoomsByRestaurant[restaurantId];
+        }
+
+        const orderRooms = (sock.data?.orderRoomsByRestaurant?.[restaurantId] ?? []) as string[];
+        for (const r of orderRooms) {
+          await sock.leave(r);
+        }
+        if (sock.data?.orderRoomsByRestaurant) {
+          delete sock.data.orderRoomsByRestaurant[restaurantId];
+        }
+
+        sock.emit('auth:restaurant_revoked', {
+          reason: 'MEMBERSHIP_DEACTIVATED',
+          restaurantId,
+        });
+      } else if (update.role) {
+        const idx = currentMemberships.findIndex((m) => m.restaurantId === restaurantId);
+        if (idx >= 0) {
+          currentMemberships[idx] = { restaurantId, role: update.role };
+        } else {
+          currentMemberships.push({ restaurantId, role: update.role });
+        }
+        actor.memberships = currentMemberships;
+        await sock.join(RealtimeRooms.restaurantKitchen(restaurantId));
+        if (update.role === 'OWNER') {
+          await sock.join(RealtimeRooms.restaurantAdmin(restaurantId));
+        } else {
+          await sock.leave(RealtimeRooms.restaurantAdmin(restaurantId));
+        }
+        sock.emit('auth:role_updated', {
+          reason: 'ROLE_UPDATED',
+          restaurantId,
+          role: update.role,
+        });
+      }
+    }
+  }
+
+  async evictRestaurantStaffSockets(
+    restaurantId: string,
+    reason = 'RESTAURANT_SUSPENDED'
+  ): Promise<void> {
+    if (!ioInstance) return;
+    const rooms = [
+      RealtimeRooms.restaurantKitchen(restaurantId),
+      RealtimeRooms.restaurantAdmin(restaurantId),
+    ];
+    const visited = new Set<string>();
+    for (const roomName of rooms) {
+      const sockets = await ioInstance.in(roomName).fetchSockets();
+      for (const sock of sockets) {
+        if (visited.has(sock.id)) continue;
+        visited.add(sock.id);
+        const actor = sock.data?.actor as
+          | { type?: string; platformRole?: string }
+          | undefined;
+        if (!actor || actor.type !== 'STAFF' || actor.platformRole === 'SUPER_ADMIN') {
+          continue;
+        }
+        sock.emit('auth:revoked', { reason, restaurantId });
+        sock.disconnect(true);
+      }
+    }
   }
 }
 

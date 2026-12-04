@@ -44,6 +44,12 @@ enum TableStatus {
   INACTIVE
 }
 
+enum TableOccupancyStatus {
+  AVAILABLE
+  OCCUPIED
+  RESERVED
+}
+
 enum GuestSessionStatus {
   ACTIVE
   CLOSED
@@ -57,6 +63,7 @@ enum CartStatus {
 }
 
 enum OrderStatus {
+  AWAITING_PAYMENT
   PENDING
   ACCEPTED
   PREPARING
@@ -77,6 +84,35 @@ enum PaymentStatus {
 enum PaymentMethod {
   ONLINE
   PAY_AT_RESTAURANT
+}
+
+enum PaymentGatewayProvider {
+  RAZORPAY
+}
+
+enum MerchantOnboardingStatus {
+  NOT_CONFIGURED
+  ONBOARDING_PENDING
+  UNDER_REVIEW
+  ACTIVE
+  RESTRICTED
+  SUSPENDED
+  DISCONNECTED
+}
+
+enum RouteTransferStatus {
+  NOT_APPLICABLE
+  PENDING
+  PROCESSED
+  FAILED
+  REVERSED
+  PARTIALLY_REVERSED
+}
+
+enum RouteSettlementStatus {
+  PENDING
+  ON_HOLD
+  SETTLED
 }
 
 enum ItemAvailability {
@@ -140,7 +176,11 @@ model Restaurant {
   modifierGroups ModifierGroup[]
   taxRules       TaxRule[]
   orders         CustomerOrder[]
-  auditLogs      AuditLog[]
+  payments       Payment[]
+  paymentConfig  RestaurantPaymentConfig?
+  paymentAudits      PaymentAuditLog[]
+  idempotencyRecords PaymentIdempotencyRecord[]
+  auditLogs          AuditLog[]
 
   @@index([tenantId])
   @@map("restaurants")
@@ -180,15 +220,36 @@ model User {
   displayName  String       @map("display_name")
   platformRole PlatformRole @default(RESTAURANT_USER) @map("platform_role")
   status       String       @default("ACTIVE")
+  tokenVersion Int          @default(1) @map("token_version")
   createdAt    DateTime     @default(now()) @map("created_at")
   updatedAt    DateTime     @updatedAt @map("updated_at")
 
-  memberships   RestaurantMembership[]
-  auditLogs     AuditLog[]
-  statusUpdates OrderStatusHistory[]
-  otpChallenges OtpChallenge[]
+  memberships     RestaurantMembership[]
+  refreshSessions RefreshSession[]
+  auditLogs       AuditLog[]
+  paymentAudits   PaymentAuditLog[]
+  statusUpdates   OrderStatusHistory[]
+  otpChallenges   OtpChallenge[]
 
   @@map("users")
+}
+
+model RefreshSession {
+  id                  String    @id @default(uuid())
+  userId              String    @map("user_id")
+  tokenHash           String    @unique @map("token_hash")
+  tokenFamilyId       String    @map("token_family_id")
+  expiresAt           DateTime  @map("expires_at")
+  revokedAt           DateTime? @map("revoked_at")
+  replacedBySessionId String?   @map("replaced_by_session_id")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([tokenFamilyId])
+  @@map("refresh_sessions")
 }
 
 model RestaurantMembership {
@@ -254,10 +315,11 @@ model DiningTable {
   branchId    String      @map("branch_id")
   tableCode   String      @map("table_code")
   displayName String      @map("display_name")
-  capacity    Int         @default(4)
-  status      TableStatus @default(ACTIVE)
-  createdAt   DateTime    @default(now()) @map("created_at")
-  updatedAt   DateTime    @updatedAt @map("updated_at")
+  capacity        Int                  @default(4)
+  status          TableStatus          @default(ACTIVE)
+  occupancyStatus TableOccupancyStatus @default(AVAILABLE) @map("occupancy_status")
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
 
   branch        Branch          @relation(fields: [branchId], references: [id], onDelete: Cascade)
   qrTokens      QRToken[]
@@ -578,26 +640,113 @@ model OrderStatusHistory {
 // PAYMENTS & WEBHOOK IDEMPOTENCY
 // ----------------------------------------------------
 
+model RestaurantPaymentConfig {
+  id                     String                   @id @default(uuid())
+  restaurantId           String                   @unique @map("restaurant_id")
+  provider               PaymentGatewayProvider   @default(RAZORPAY)
+  linkedAccountId        String?                  @unique @map("linked_account_id")
+  stakeholderId          String?                  @map("stakeholder_id")
+  productConfigId        String?                  @map("product_config_id")
+  onboardingStatus       MerchantOnboardingStatus @default(NOT_CONFIGURED) @map("onboarding_status")
+  onlinePaymentEnabled   Boolean                  @default(false) @map("online_payment_enabled")
+  platformSuspended      Boolean                  @default(false) @map("platform_suspended")
+  suspensionReason       String?                  @map("suspension_reason")
+  suspendedAt            DateTime?                @map("suspended_at")
+  suspendedByUserId      String?                  @map("suspended_by_user_id")
+  legalBusinessName      String?                  @map("legal_business_name")
+  businessType           String?                  @map("business_type")
+  panLast4               String?                  @map("pan_last4")
+  gstin                  String?
+  contactEmail           String?                  @map("contact_email")
+  contactPhone           String?                  @map("contact_phone")
+  bankBeneficiaryName    String?                  @map("bank_beneficiary_name")
+  bankAccountLast4       String?                  @map("bank_account_last4")
+  bankIfsc               String?                  @map("bank_ifsc")
+  pendingRequirements    Json?                    @map("pending_requirements")
+  connectionError        String?                  @map("connection_error")
+  tncAccepted            Boolean                  @default(false) @map("tnc_accepted")
+  tncAcceptedAt          DateTime?                @map("tnc_accepted_at")
+  tncAcceptedIp          String?                  @map("tnc_accepted_ip")
+  platformFeeBps         Int                      @default(0) @map("platform_fee_bps")
+  settlementHoldHours    Int                      @default(0) @map("settlement_hold_hours")
+  lastVerifiedAt         DateTime?                @map("last_verified_at")
+  lastPaymentSuccessAt   DateTime?                @map("last_payment_success_at")
+  disconnectedAt         DateTime?                @map("disconnected_at")
+  createdAt              DateTime                 @default(now()) @map("created_at")
+  updatedAt              DateTime                 @updatedAt @map("updated_at")
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  payments   Payment[]
+
+  @@index([onboardingStatus])
+  @@index([platformSuspended])
+  @@map("restaurant_payment_configs")
+}
+
 model Payment {
-  id                 String        @id @default(uuid())
-  orderId            String        @map("order_id")
-  provider           String        @default("RAZORPAY")
-  method             PaymentMethod @default(ONLINE)
-  status             PaymentStatus @default(INITIATED)
-  amount             Decimal       @db.Decimal(10, 2)
-  currency           String        @default("INR")
-  providerOrderRef   String?       @map("provider_order_ref")
-  providerPaymentRef String?       @map("provider_payment_ref")
-  idempotencyKey     String        @unique @map("idempotency_key")
-  createdAt          DateTime      @default(now()) @map("created_at")
-  verifiedAt         DateTime?     @map("verified_at")
+  id                    String                 @id @default(uuid())
+  orderId               String                 @map("order_id")
+  restaurantId          String?                @map("restaurant_id")
+  paymentConfigId       String?                @map("payment_config_id")
+  provider              String                 @default("RAZORPAY")
+  method                PaymentMethod          @default(ONLINE)
+  status                PaymentStatus          @default(INITIATED)
+  amount                Decimal                @db.Decimal(10, 2)
+  currency              String                 @default("INR")
+  providerOrderRef      String?                @map("provider_order_ref")
+  providerPaymentRef    String?                @map("provider_payment_ref")
+  linkedAccountId       String?                @map("linked_account_id")
+  providerTransferRef   String?                @unique @map("provider_transfer_ref")
+  transferAmount        Decimal?               @db.Decimal(10, 2) @map("transfer_amount")
+  platformFeeAmount     Decimal?               @db.Decimal(10, 2) @map("platform_fee_amount")
+  transferStatus        RouteTransferStatus    @default(NOT_APPLICABLE) @map("transfer_status")
+  settlementStatus      RouteSettlementStatus? @map("settlement_status")
+  providerSettlementId  String?                @map("provider_settlement_id")
+  transferFailureReason  String?                @map("transfer_failure_reason")
+  failureReason          String?                @map("failure_reason")
+  reservedUntil          DateTime?              @map("reserved_until")
+  isReconciliationExcess Boolean                @default(false) @map("is_reconciliation_excess")
+  idempotencyKey         String                 @unique @map("idempotency_key")
+  createdAt             DateTime               @default(now()) @map("created_at")
+  updatedAt             DateTime               @default(now()) @updatedAt @map("updated_at")
+  verifiedAt             DateTime?              @map("verified_at")
+  settledAt              DateTime?              @map("settled_at")
+  refundedAmount         Decimal                @default(0.00) @map("refunded_amount") @db.Decimal(10, 2)
+  refundedAt             DateTime?              @map("refunded_at")
 
-  order         CustomerOrder         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  order         CustomerOrder            @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  restaurant    Restaurant?              @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  paymentConfig RestaurantPaymentConfig? @relation(fields: [paymentConfigId], references: [id], onDelete: SetNull)
   webhookEvents PaymentWebhookEvent[]
+  refunds       PaymentRefund[]
 
+  // PostgreSQL trigger "trg_payments_enforce_order_sum" (migration 20261204160000_f04_refund_ledger_and_invariants)
+  // locks customer_orders FOR UPDATE and enforces SUM((amount - refunded_amount) WHERE status = 'SUCCEEDED' AND !isReconciliationExcess) <= grand_total.
   @@index([orderId])
+  @@index([orderId, status])
+  @@index([orderId, status, reservedUntil])
+  @@index([restaurantId, status])
+  @@index([paymentConfigId])
   @@index([status])
+  @@index([transferStatus])
   @@map("payments")
+}
+
+model PaymentAuditLog {
+  id            String   @id @default(uuid())
+  restaurantId  String   @map("restaurant_id")
+  actorId       String?  @map("actor_id")
+  action        String
+  previousValue Json?    @map("previous_value")
+  newValue      Json?    @map("new_value")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  actor      User?      @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([restaurantId, createdAt])
+  @@index([actorId])
+  @@map("payment_audit_logs")
 }
 
 model PaymentWebhookEvent {
@@ -613,6 +762,39 @@ model PaymentWebhookEvent {
   payment Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
 
   @@map("payment_webhook_events")
+}
+
+model PaymentRefund {
+  id                String   @id @default(uuid())
+  paymentId         String   @map("payment_id")
+  providerRefundRef String   @unique @map("provider_refund_ref")
+  amount            Decimal  @db.Decimal(10, 2)
+  currency          String   @default("INR")
+  status            String   @default("PROCESSED")
+  reason            String?
+  processedAt       DateTime @default(now()) @map("processed_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId])
+  @@map("payment_refunds")
+}
+
+model PaymentIdempotencyRecord {
+  id              String   @id @default(uuid())
+  restaurantId    String   @map("restaurant_id")
+  operation       String
+  idempotencyKey  String   @map("idempotency_key")
+  requestHash     String   @map("request_hash")
+  responsePayload Json     @map("response_payload")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, operation, idempotencyKey])
+  @@index([restaurantId])
+  @@map("payment_idempotency_records")
 }
 
 // ----------------------------------------------------

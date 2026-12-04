@@ -1,4 +1,4 @@
-import { PlatformRole, Prisma, RestaurantRole } from '@prisma/client';
+import { PlatformRole, Prisma, RestaurantRole, RestaurantStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
 import { hashPassword } from '../../utils/password.js';
@@ -6,6 +6,7 @@ import { recordAuditLog } from '../../utils/audit.js';
 import { isSubscriptionCurrentlyActive } from '../../utils/subscription.js';
 import { invalidateGuestMenuCache } from '../guest/guestSession.service.js';
 import { realtimeEmitter } from '../../realtime/realtimeEmitter.js';
+import { revokeAllUserSessionsTx } from '../auth/sessionRevocation.js';
 import {
   CreateBranchInput,
   CreateStaffMemberInput,
@@ -32,6 +33,19 @@ export class RestaurantService {
         },
         taxRules: {
           where: { isActive: true },
+        },
+        paymentConfig: {
+          select: {
+            provider: true,
+            linkedAccountId: true,
+            onboardingStatus: true,
+            onlinePaymentEnabled: true,
+            platformSuspended: true,
+            suspensionReason: true,
+            connectionError: true,
+            lastVerifiedAt: true,
+            lastPaymentSuccessAt: true,
+          },
         },
       },
     });
@@ -296,7 +310,17 @@ export class RestaurantService {
       }
     }
 
-    return prisma.$transaction(async (tx) => {
+    const isDeactivation = Boolean(input.status && input.status !== 'ACTIVE');
+    const isRoleChange = Boolean(input.role && input.role !== membership.role);
+    const isRoleDowngrade = Boolean(
+      input.role &&
+        membership.role === RestaurantRole.OWNER &&
+        input.role !== RestaurantRole.OWNER
+    );
+    const requiresSessionRevocation = isDeactivation || isRoleDowngrade;
+    const requiresSocketSync = requiresSessionRevocation || isRoleChange;
+
+    const { updatedMembership, globalRevocation } = await prisma.$transaction(async (tx) => {
       const updated = await tx.restaurantMembership.update({
         where: { id: membershipId },
         data: {
@@ -310,6 +334,26 @@ export class RestaurantService {
         },
       });
 
+      let shouldGloballyRevoke = false;
+      if (requiresSessionRevocation) {
+        const otherActiveMemberships =
+          typeof (tx as any).restaurantMembership?.count === 'function'
+            ? await (tx as any).restaurantMembership.count({
+                where: {
+                  userId: membership.userId,
+                  restaurantId: { not: restaurantId },
+                  status: 'ACTIVE',
+                  restaurant: { status: RestaurantStatus.ACTIVE },
+                },
+              })
+            : 0;
+
+        if (otherActiveMemberships === 0) {
+          await revokeAllUserSessionsTx(tx, membership.userId);
+          shouldGloballyRevoke = true;
+        }
+      }
+
       await recordAuditLog(tx, {
         actorUserId,
         restaurantId,
@@ -319,8 +363,33 @@ export class RestaurantService {
         metadata: input as Prisma.InputJsonValue,
       });
 
-      return updated;
+      return { updatedMembership: updated, globalRevocation: shouldGloballyRevoke };
     });
+
+    if (requiresSocketSync) {
+      if (
+        globalRevocation &&
+        typeof (realtimeEmitter as any).disconnectUserSockets === 'function'
+      ) {
+        realtimeEmitter.disconnectUserSockets(
+          membership.userId,
+          isDeactivation
+            ? 'ACCOUNT_DEACTIVATED'
+            : isRoleDowngrade
+            ? 'ROLE_DOWNGRADED'
+            : 'ROLE_UPDATED'
+        );
+      } else if (
+        typeof (realtimeEmitter as any).syncUserRestaurantSocketAccess === 'function'
+      ) {
+        await realtimeEmitter.syncUserRestaurantSocketAccess(membership.userId, restaurantId, {
+          active: updatedMembership.status === 'ACTIVE',
+          role: updatedMembership.role,
+        });
+      }
+    }
+
+    return updatedMembership;
   }
 }
 

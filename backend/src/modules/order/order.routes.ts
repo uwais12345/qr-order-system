@@ -37,14 +37,14 @@ router.get(
 
 router.patch(
   '/:orderId/status',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER, RestaurantRole.KITCHEN] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER, RestaurantRole.KITCHEN], requireActiveRestaurant: true }),
   validateRequest({ params: orderParams, body: updateOrderStatusSchema }),
   updateOrderStatusHandler
 );
 
 router.patch(
   '/:orderId/estimate',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER, RestaurantRole.KITCHEN] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER, RestaurantRole.KITCHEN], requireActiveRestaurant: true }),
   validateRequest({ params: orderParams, body: updateOrderEstimateSchema }),
   updateOrderEstimateHandler
 );

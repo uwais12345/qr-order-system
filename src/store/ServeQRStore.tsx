@@ -2,9 +2,16 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { createInitialSeedState, DEFAULT_CATEGORIES } from '../domain/seedData';
 import {
   isBackendApiEnabled,
+  refreshStaffSessionTokens,
   serveqrApi,
+  subscribeStaffAuthInvalidated,
   tokenStore,
 } from '../services/apiClient';
+import {
+  DEFAULT_AUTH_SESSION,
+  verifyStaffSessionWithBackend,
+  type AuthSession,
+} from '../services/staffSessionSync';
 import {
   mapBackendAuditLogsToUiActivities,
   mapBackendMenuToUi,
@@ -25,6 +32,7 @@ import {
 import { serveqrSocket } from '../services/socketClient';
 import {
   addCategoryInState,
+  calculateAuthoritativeBillTotals,
   calculateBillTotals,
   calculateCartItemUnitPrice,
   calculateOrderTotals,
@@ -43,6 +51,7 @@ import {
   renameCategoryInState,
   resolvePaymentStatus,
   resolveScannableQrOrigin,
+  roundCurrency,
   slugifyRestaurantName,
   SUBSCRIPTION_PLANS,
   updateCatalogPlanPriceWithoutMutatingTenants,
@@ -74,22 +83,9 @@ const GUEST_SESSION_KEY = 'serveqr_guest_session_id';
 const GUEST_CART_KEY = 'serveqr_guest_carts_v1';
 const SYNC_CHANNEL_NAME = 'serveqr_realtime_sync';
 
-export interface AuthSession {
-  superAdminLoggedIn: boolean;
-  superAdminEmail: string;
-  restaurantOwnerLoggedIn: boolean;
-  restaurantId: string | null;
-  ownerEmail: string;
-  staffRole?: 'OWNER' | 'KITCHEN';
-}
+export type { AuthSession };
 
-const DEFAULT_AUTH: AuthSession = {
-  superAdminLoggedIn: false,
-  superAdminEmail: 'admin@serveqr.io',
-  restaurantOwnerLoggedIn: false,
-  restaurantId: null,
-  ownerEmail: '',
-};
+const DEFAULT_AUTH: AuthSession = DEFAULT_AUTH_SESSION;
 
 export interface CreateRestaurantInput {
   name: string;
@@ -152,6 +148,7 @@ export interface PublicDemoQrRestaurant {
 interface ServeQRContextValue {
   state: ServeQRState;
   auth: AuthSession;
+  authChecking: boolean;
   backendMode: boolean;
   backendSyncing: boolean;
   backendError: string | null;
@@ -286,7 +283,8 @@ interface ServeQRContextValue {
     paymentMethod: PaymentMethod;
     paidAmount: number;
     overridePaymentStatus?: PaymentStatus;
-  }) => Bill | null;
+    idempotencyKey?: string;
+  }) => Promise<Bill | null>;
   resetDemoData: () => void;
 }
 
@@ -429,7 +427,10 @@ function loadGuestCarts(): Record<string, CartItem[]> {
 export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const backendMode = isBackendApiEnabled();
   const [state, setState] = useState<ServeQRState>(() => loadPersistedState());
-  const [auth, setAuth] = useState<AuthSession>(() => loadAuthSession());
+  const [auth, setAuth] = useState<AuthSession>(() => (backendMode ? DEFAULT_AUTH : loadAuthSession()));
+  const [authChecking, setAuthChecking] = useState<boolean>(
+    () => backendMode && Boolean(tokenStore.getStaffAccessToken() || tokenStore.getStaffRefreshToken())
+  );
   const [backendSyncing, setBackendSyncing] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
   const [qrPathsByTableId, setQrPathsByTableId] = useState<Record<string, string>>({});
@@ -495,12 +496,64 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   useEffect(() => {
+    if (backendMode) {
+      try {
+        window.localStorage.removeItem(AUTH_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+      return;
+    }
     try {
       window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(auth));
     } catch {
       // ignore
     }
-  }, [auth]);
+  }, [auth, backendMode]);
+
+  useEffect(() => {
+    if (!backendMode) return;
+    let active = true;
+
+    const unsubscribe = subscribeStaffAuthInvalidated(() => {
+      if (!active) return;
+      serveqrSocket.disconnect();
+      setAuth(DEFAULT_AUTH);
+      setAuthChecking(false);
+    });
+
+    const hasStoredTokens = Boolean(
+      tokenStore.getStaffAccessToken() || tokenStore.getStaffRefreshToken()
+    );
+    if (!hasStoredTokens) {
+      setAuth(DEFAULT_AUTH);
+      setAuthChecking(false);
+      return () => {
+        active = false;
+        unsubscribe();
+      };
+    }
+
+    setAuthChecking(true);
+    void verifyStaffSessionWithBackend({
+      getAccessToken: tokenStore.getStaffAccessToken,
+      getRefreshToken: tokenStore.getStaffRefreshToken,
+      refreshSessionTokens: refreshStaffSessionTokens,
+      fetchCurrentUser: () => serveqrApi.auth.me(),
+      clearTokens: () => tokenStore.setStaffTokens(null, null),
+      disconnectSocket: () => serveqrSocket.disconnect(),
+      defaultAuth: DEFAULT_AUTH,
+    }).then((result) => {
+      if (!active) return;
+      setAuth(result.ok ? result.auth : DEFAULT_AUTH);
+      setAuthChecking(false);
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [backendMode]);
 
   useEffect(() => {
     try {
@@ -649,7 +702,11 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const refreshFromBackend = useCallback(async () => {
     if (!backendMode) return;
     const accessToken = tokenStore.getStaffAccessToken();
-    if (!accessToken) return;
+    const refreshToken = tokenStore.getStaffRefreshToken();
+    if (!accessToken && !refreshToken) {
+      setAuth(DEFAULT_AUTH);
+      return;
+    }
 
     setBackendSyncing(true);
     setBackendError(null);
@@ -840,22 +897,78 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }));
       }
     );
-    const unsubPayment = serveqrSocket.onPaymentUpdated<{ status: string }>((event) => {
+    const unsubPayment = serveqrSocket.onPaymentUpdated<{
+      status: string;
+      amount?: string;
+      isReconciliationExcess?: boolean;
+      paymentSummary?: {
+        paymentStatus: string;
+        paidAmount: string;
+        remainingBalance: string;
+        refundedAmount: string;
+        hasReconciliationExcess: boolean;
+      };
+    }>((event) => {
+      if (
+        event.payload.status === 'SUCCEEDED' ||
+        event.payload.status === 'REFUNDED' ||
+        event.payload.status === 'FAILED'
+      ) {
+        void refreshFromBackend();
+      }
+      const summary = event.payload.paymentSummary;
+      const mapBackendSummaryStatus = (raw: string): PaymentStatus => {
+        if (raw === 'PAID') return 'Paid';
+        if (raw === 'PARTIALLY_PAID') return 'Partially Paid';
+        if (raw === 'REFUNDED') return 'Refunded';
+        return 'Pending';
+      };
+
       commitState((prev) => ({
         ...prev,
-        orders: prev.orders.map((o) =>
-          o.id === event.resource.id
-            ? {
-                ...o,
-                paymentStatus:
-                  event.payload.status === 'SUCCEEDED'
-                    ? 'Paid'
-                    : event.payload.status === 'REFUNDED'
-                    ? 'Refunded'
-                    : o.paymentStatus,
-              }
-            : o
-        ),
+        orders: prev.orders.map((o) => {
+          if (o.id !== event.resource.id) return o;
+          if (summary) {
+            return {
+              ...o,
+              paymentStatus: mapBackendSummaryStatus(summary.paymentStatus),
+              paidAmount: Number(summary.paidAmount),
+              remainingBalance: Number(summary.remainingBalance),
+              refundedAmount: Number(summary.refundedAmount),
+              hasReconciliationExcess: Boolean(summary.hasReconciliationExcess),
+            };
+          }
+          if (event.payload.isReconciliationExcess) {
+            return {
+              ...o,
+              hasReconciliationExcess: true,
+            };
+          }
+          if (event.payload.status === 'REFUNDED') {
+            const refundedDelta = Number(event.payload.amount ?? 0);
+            const currentPaid = o.paidAmount ?? o.totalAmount;
+            const remainingAfter = Math.max(0, roundCurrency(currentPaid - refundedDelta));
+            return {
+              ...o,
+              paidAmount: remainingAfter,
+              remainingBalance: Math.max(0, roundCurrency(o.totalAmount - remainingAfter)),
+              paymentStatus: remainingAfter <= 0 ? 'Refunded' : 'Partially Paid',
+            };
+          }
+          if (event.payload.status === 'SUCCEEDED') {
+            const delta = Number(event.payload.amount ?? 0);
+            const nextPaid = Number.isFinite(delta)
+              ? Math.min(o.totalAmount, roundCurrency((o.paidAmount ?? 0) + delta))
+              : o.paidAmount ?? 0;
+            return {
+              ...o,
+              paidAmount: nextPaid,
+              remainingBalance: Math.max(0, roundCurrency(o.totalAmount - nextPaid)),
+              paymentStatus: resolvePaymentStatus(o.totalAmount, nextPaid),
+            };
+          }
+          return o;
+        }),
       }));
     });
     const unsubMenu = serveqrSocket.onMenuUpdated(() => {
@@ -1786,7 +1899,15 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
             ...(updates.section !== undefined ? { displayName: updates.section.trim() } : {}),
             ...(updates.capacity !== undefined ? { capacity: updates.capacity } : {}),
             ...(updates.status !== undefined
-              ? { status: updates.status === 'Reserved' ? 'INACTIVE' : 'ACTIVE' }
+              ? {
+                  occupancyStatus:
+                    updates.status === 'Reserved'
+                      ? 'RESERVED'
+                      : updates.status === 'Occupied'
+                      ? 'OCCUPIED'
+                      : 'AVAILABLE',
+                  status: 'ACTIVE',
+                }
               : {}),
           })
           .catch((err) => {
@@ -2009,7 +2130,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const createBillAndRecordPayment = useCallback(
-    (input: {
+    async (input: {
       restaurantId: string;
       branchId: string;
       tableNumber: string;
@@ -2019,23 +2140,176 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       paymentMethod: PaymentMethod;
       paidAmount: number;
       overridePaymentStatus?: PaymentStatus;
-    }): Bill | null => {
+      idempotencyKey?: string;
+    }): Promise<Bill | null> => {
       const targetOrders = state.orders.filter(
         (o) => o.restaurantId === input.restaurantId && input.orderIds.includes(o.id)
       );
       if (targetOrders.length === 0) return null;
 
       const restaurant = state.restaurants.find((r) => r.id === input.restaurantId);
-      const taxRate = restaurant?.settings.taxRatePercent ?? 5;
-      const calc = calculateBillTotals(targetOrders, taxRate, input.discountPercent);
-      const paymentStatus =
-        input.overridePaymentStatus ?? resolvePaymentStatus(calc.totalAmount, input.paidAmount);
-
+      const taxRate = restaurant?.settings.taxRatePercent ?? 0;
+      const calc = calculateAuthoritativeBillTotals(targetOrders, input.discountPercent, {
+        preservePersistedOrders: true,
+        fallbackTaxRatePercent: taxRate,
+      });
+      const alreadyPaidTotal = calc.alreadyPaidTotal;
       const billId = generateBillId(state.nextBillSeq);
       const receiptNumber = generateReceiptNumber(state.nextBillSeq);
       const customerNames = Array.from(
         new Set(targetOrders.map((o) => o.customerName || 'Walk-in Guest'))
       );
+
+      if (backendMode) {
+        if (
+          input.overridePaymentStatus === 'Pending' ||
+          input.overridePaymentStatus === 'Refunded' ||
+          input.paidAmount <= 0
+        ) {
+          setBackendError(
+            'Backend settlement requires a collected payment amount (> 0). Pending/Refunded overrides are disabled in live mode.'
+          );
+          return null;
+        }
+
+        const channel =
+          input.paymentMethod === 'UPI'
+            ? 'UPI_COUNTER'
+            : input.paymentMethod === 'Card'
+            ? 'CARD_POS'
+            : 'CASH';
+
+        try {
+          setBackendError(null);
+          const res = await serveqrApi.restaurant.settleCombinedOfflinePayment(input.restaurantId, {
+            orderIds: targetOrders.map((o) => o.id),
+            channel,
+            amount: roundCurrency(input.paidAmount),
+            discountPercent: calc.effectiveDiscountToApply,
+            reference: receiptNumber,
+            idempotencyKey: input.idempotencyKey,
+          });
+
+          const mapServerStatus = (s: string): PaymentStatus =>
+            s === 'PAID'
+              ? 'Paid'
+              : s === 'PARTIALLY_PAID'
+              ? 'Partially Paid'
+              : s === 'REFUNDED'
+              ? 'Refunded'
+              : 'Pending';
+
+          const serverSubtotal = roundCurrency(
+            res.orders.reduce((sum, item) => sum + Number(item.subtotal), 0)
+          );
+          const serverDiscountAmount = roundCurrency(
+            res.orders.reduce((sum, item) => sum + Number(item.discountTotal), 0)
+          );
+          const serverTaxAmount = roundCurrency(
+            res.orders.reduce((sum, item) => sum + Number(item.taxTotal), 0)
+          );
+          const serverTotalAmount = roundCurrency(
+            res.orders.reduce((sum, item) => sum + Number(item.grandTotal), 0)
+          );
+          const confirmedBill: Bill = {
+            id: billId,
+            receiptNumber,
+            restaurantId: input.restaurantId,
+            branchId: input.branchId,
+            tableNumber: input.tableNumber,
+            mode: input.mode,
+            orderIds: res.orders.map((o) => o.orderId),
+            customerSummary: customerNames.join(', '),
+            subtotal: serverSubtotal,
+            discountPercent: res.discountPercent,
+            discountAmount: serverDiscountAmount,
+            taxRatePercent: taxRate,
+            taxAmount: serverTaxAmount,
+            totalAmount: serverTotalAmount,
+            paidAmount: roundCurrency(Number(res.totalCollected)),
+            paymentMethod: input.paymentMethod,
+            paymentStatus: mapServerStatus(res.paymentStatus),
+            createdAt: new Date().toISOString(),
+          };
+
+          const settledByOrderId = new Map(res.orders.map((o) => [o.orderId, o]));
+          commitState((prev) => {
+            const updatedOrders = prev.orders.map((ord) => {
+              const hit = settledByOrderId.get(ord.id);
+              if (!hit) return ord;
+              const mappedStatus = mapServerStatus(hit.paymentStatus);
+              return {
+                ...ord,
+                subtotal: Number(hit.subtotal),
+                discountAmount: Number(hit.discountTotal ?? ord.discountAmount ?? 0),
+                taxAmount: Number(hit.taxTotal),
+                totalAmount: Number(hit.grandTotal),
+                paidAmount: Number(hit.paidAmount),
+                remainingBalance: Number(hit.remainingBalance),
+                paymentStatus: mappedStatus,
+                status: mappedStatus === 'Paid' ? ('Completed' as OrderStatus) : ord.status,
+                billId,
+                updatedAt: new Date().toISOString(),
+              };
+            });
+
+            const settledTableNumbers = new Set(targetOrders.map((o) => o.tableNumber));
+            const tablesStillWithUnpaid = new Set(
+              updatedOrders
+                .filter(
+                  (o) =>
+                    o.restaurantId === input.restaurantId &&
+                    o.status !== 'Cancelled' &&
+                    o.paymentStatus !== 'Paid'
+                )
+                .map((o) => o.tableNumber)
+            );
+            const tableActivityLabel =
+              settledTableNumbers.size > 1
+                ? `Tables ${input.tableNumber}`
+                : `Table ${input.tableNumber}`;
+
+            return {
+              ...prev,
+              orders: updatedOrders,
+              bills: [confirmedBill, ...prev.bills],
+              tables: prev.tables.map((t) =>
+                t.restaurantId === input.restaurantId &&
+                settledTableNumbers.has(t.tableNumber) &&
+                !tablesStillWithUnpaid.has(t.tableNumber)
+                  ? { ...t, status: 'Available' }
+                  : t
+              ),
+              activities: [
+                {
+                  id: `act-${Date.now()}`,
+                  timestamp: new Date().toISOString(),
+                  restaurantName: restaurant?.name ?? 'Restaurant',
+                  action: `Bill ${confirmedBill.paymentStatus}`,
+                  detail: `${receiptNumber} (${input.mode === 'combined' ? 'Combined Table' : 'Individual'}) for ${tableActivityLabel} via ${input.paymentMethod}`,
+                },
+                ...prev.activities,
+              ],
+              nextBillSeq: prev.nextBillSeq + 1,
+            };
+          });
+
+          return confirmedBill;
+        } catch (err) {
+          setBackendError(err instanceof Error ? err.message : 'Failed to settle bill payment');
+          void refreshFromBackend();
+          return null;
+        }
+      }
+
+      const cumulativeCollected = roundCurrency(alreadyPaidTotal + Math.max(0, input.paidAmount));
+      const remainingDueBeforeThisBill = Math.max(0, roundCurrency(calc.totalAmount - alreadyPaidTotal));
+      const computedPaymentStatus =
+        input.overridePaymentStatus === 'Pending' || input.overridePaymentStatus === 'Refunded'
+          ? input.overridePaymentStatus
+          : resolvePaymentStatus(remainingDueBeforeThisBill, input.paidAmount);
+      const paymentStatus =
+        input.overridePaymentStatus === 'Paid' ? 'Paid' : computedPaymentStatus;
 
       const newBill: Bill = {
         id: billId,
@@ -2058,14 +2332,45 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         createdAt: new Date().toISOString(),
       };
 
+      const adjByOrderId = new Map(calc.perOrderAdjustments.map((a) => [a.orderId, a]));
+
       commitState((prev) => {
+        let remainingBudget = Math.max(0, roundCurrency(input.paidAmount));
         const updatedOrders = prev.orders.map((o) => {
           if (!input.orderIds.includes(o.id)) return o;
+          const adj = adjByOrderId.get(o.id);
+          const nextOrderTotal = adj ? adj.totalAmount : o.totalAmount;
+          const nextOrderTax = adj ? adj.taxAmount : o.taxAmount;
+          const nextOrderDiscount = adj ? adj.discountAmount : o.discountAmount ?? 0;
+          const prevPaid =
+            o.paidAmount ??
+            (o.remainingBalance !== undefined
+              ? Math.max(0, roundCurrency(nextOrderTotal - o.remainingBalance))
+              : 0);
+          let nextOrderPaid = prevPaid;
+          let nextOrderStatus: PaymentStatus = paymentStatus;
+          if (paymentStatus === 'Paid') {
+            nextOrderPaid = nextOrderTotal;
+          } else if (paymentStatus === 'Partially Paid') {
+            const rem = Math.max(0, roundCurrency(nextOrderTotal - prevPaid));
+            const alloc = Math.min(rem, remainingBudget);
+            remainingBudget = roundCurrency(remainingBudget - alloc);
+            nextOrderPaid = roundCurrency(prevPaid + alloc);
+            nextOrderStatus = resolvePaymentStatus(nextOrderTotal, nextOrderPaid);
+          } else if (paymentStatus === 'Refunded') {
+            nextOrderPaid = 0;
+          }
+          const nextRemaining = Math.max(0, roundCurrency(nextOrderTotal - nextOrderPaid));
           return {
             ...o,
             billId,
-            paymentStatus,
-            status: paymentStatus === 'Paid' ? ('Completed' as OrderStatus) : o.status,
+            discountAmount: nextOrderDiscount,
+            taxAmount: nextOrderTax,
+            totalAmount: nextOrderTotal,
+            paidAmount: nextOrderPaid,
+            remainingBalance: nextRemaining,
+            paymentStatus: nextOrderStatus,
+            status: nextOrderStatus === 'Paid' ? ('Completed' as OrderStatus) : o.status,
             updatedAt: new Date().toISOString(),
           };
         });
@@ -2103,32 +2408,13 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
               timestamp: new Date().toISOString(),
               restaurantName: restaurant?.name ?? 'Restaurant',
               action: `Bill ${paymentStatus}`,
-              detail: `${receiptNumber} (${input.mode === 'combined' ? 'Combined Table' : 'Individual'}) for ${tableActivityLabel} via ${input.paymentMethod}`,
+              detail: `${receiptNumber} (${input.mode === 'combined' ? 'Combined Table' : 'Individual'}) for ${tableActivityLabel} via ${input.paymentMethod} (${cumulativeCollected > 0 ? 'collected' : 'recorded'})`,
             },
             ...prev.activities,
           ],
           nextBillSeq: prev.nextBillSeq + 1,
         };
       });
-
-      if (backendMode && paymentStatus === 'Paid') {
-        const channel =
-          input.paymentMethod === 'UPI'
-            ? 'UPI_COUNTER'
-            : input.paymentMethod === 'Card'
-            ? 'CARD_POS'
-            : 'CASH';
-        void Promise.all(
-          targetOrders
-            .filter((o) => o.paymentStatus !== 'Paid')
-            .map((o) =>
-              serveqrApi.restaurant.settleOfflinePayment(input.restaurantId, o.id, {
-                channel,
-                reference: receiptNumber,
-              })
-            )
-        ).catch(() => void refreshFromBackend());
-      }
 
       return newBill;
     },
@@ -2146,6 +2432,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
     () => ({
       state,
       auth,
+      authChecking,
       backendMode,
       backendSyncing,
       backendError,
@@ -2197,6 +2484,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [
       state,
       auth,
+      authChecking,
       backendMode,
       backendSyncing,
       backendError,

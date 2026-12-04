@@ -14,6 +14,7 @@ import type {
 } from '../domain/types';
 
 export type BackendOrderStatus =
+  | 'AWAITING_PAYMENT'
   | 'PENDING'
   | 'ACCEPTED'
   | 'PREPARING'
@@ -31,6 +32,8 @@ export type BackendPaymentStatus =
 
 export function mapBackendOrderStatusToUi(status: string): OrderStatus {
   switch (status.toUpperCase()) {
+    case 'AWAITING_PAYMENT':
+      return 'Awaiting Payment';
     case 'PENDING':
       return 'Pending';
     case 'ACCEPTED':
@@ -51,6 +54,8 @@ export function mapBackendOrderStatusToUi(status: string): OrderStatus {
 
 export function mapUiOrderStatusToBackend(status: OrderStatus): BackendOrderStatus {
   switch (status) {
+    case 'Awaiting Payment':
+      return 'AWAITING_PAYMENT';
     case 'Pending':
       return 'PENDING';
     case 'Accepted':
@@ -70,10 +75,51 @@ export function mapUiOrderStatusToBackend(status: OrderStatus): BackendOrderStat
 }
 
 export function mapBackendPaymentsToUiStatus(
-  payments?: { status?: string }[]
+  payments?: {
+    status?: string;
+    amount?: string | number;
+    refundedAmount?: string | number;
+    isReconciliationExcess?: boolean;
+  }[],
+  grandTotal?: number,
+  explicitBackendStatus?: string
 ): PaymentStatus {
+  if (explicitBackendStatus === 'PAID') return 'Paid';
+  if (explicitBackendStatus === 'PARTIALLY_PAID') return 'Partially Paid';
+  if (explicitBackendStatus === 'REFUNDED') return 'Refunded';
+  if (explicitBackendStatus === 'UNPAID') return 'Pending';
+
   if (!payments || payments.length === 0) return 'Pending';
-  if (payments.some((p) => p.status === 'SUCCEEDED')) return 'Paid';
+
+  const succeededPayments = payments.filter(
+    (p) => p.status === 'SUCCEEDED' && !p.isReconciliationExcess
+  );
+  if (succeededPayments.length > 0) {
+    const hasExplicitAmounts = succeededPayments.every(
+      (p) => p.amount !== undefined && p.amount !== null && Number.isFinite(Number(p.amount))
+    );
+    if (hasExplicitAmounts) {
+      const paidPaise = succeededPayments.reduce((sum, p) => {
+        const amt = Math.round(Number(p.amount) * 100);
+        const ref = Number.isFinite(Number(p.refundedAmount ?? 0))
+          ? Math.max(0, Math.round(Number(p.refundedAmount ?? 0) * 100))
+          : 0;
+        return sum + Math.max(0, amt - ref);
+      }, 0);
+      if (
+        paidPaise <= 0 &&
+        payments.some((p) => p.status === 'REFUNDED' || Number(p.refundedAmount ?? 0) > 0)
+      ) {
+        return 'Refunded';
+      }
+      if (typeof grandTotal === 'number' && Number.isFinite(grandTotal) && grandTotal > 0) {
+        const totalPaise = Math.round(grandTotal * 100);
+        return paidPaise >= totalPaise ? 'Paid' : paidPaise > 0 ? 'Partially Paid' : 'Pending';
+      }
+    }
+    return 'Paid';
+  }
+
   if (payments.some((p) => p.status === 'REFUNDED')) return 'Refunded';
   return 'Pending';
 }
@@ -132,10 +178,57 @@ export function extractOrderCancellationReason(dto: any): string | undefined {
 
 export function mapBackendOrderToUi(dto: any): Order {
   const subtotal = Number(dto.subtotal ?? 0);
+  const discountAmount = Number(dto.discountTotal ?? 0);
   const taxTotal = Number(dto.taxTotal ?? 0);
   const grandTotal = Number(dto.grandTotal ?? 0);
-  const taxRatePercent = subtotal > 0 ? Math.round((taxTotal / subtotal) * 10000) / 100 : 5;
+  const taxableBase = Math.max(0, subtotal - discountAmount);
+  const taxRatePercent =
+    taxableBase > 0 ? Math.round((taxTotal / taxableBase) * 10000) / 100 : 0;
   const cancellationReason = extractOrderCancellationReason(dto);
+
+  const dtoPayments: any[] = Array.isArray(dto.payments) ? dto.payments : [];
+  const computedPaid =
+    dtoPayments
+      .filter((p) => p?.status === 'SUCCEEDED' && !p?.isReconciliationExcess)
+      .reduce((sum, p) => {
+        const gross = Math.round(Number(p.amount ?? 0) * 100);
+        const ref = Math.round(Number(p.refundedAmount ?? 0) * 100);
+        return sum + Math.max(0, gross - Math.max(0, ref));
+      }, 0) / 100;
+  const computedRefunded = dtoPayments.reduce((sum, p) => {
+    if (p?.status === 'REFUNDED') {
+      const ref = Number(p.refundedAmount ?? 0);
+      return sum + (ref > 0 ? ref : Number(p.amount ?? 0));
+    }
+    if (p?.status === 'SUCCEEDED') {
+      return sum + Number(p.refundedAmount ?? 0);
+    }
+    return sum;
+  }, 0);
+  const computedExcess = dtoPayments
+    .filter((p) => p?.status === 'SUCCEEDED' && Boolean(p?.isReconciliationExcess))
+    .reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
+
+  const paidAmount =
+    dto.paidAmount !== undefined && dto.paidAmount !== null
+      ? Number(dto.paidAmount)
+      : Math.round(computedPaid * 100) / 100;
+  const remainingBalance =
+    dto.remainingBalance !== undefined && dto.remainingBalance !== null
+      ? Number(dto.remainingBalance)
+      : Math.max(0, Math.round((grandTotal - paidAmount) * 100) / 100);
+  const refundedAmount =
+    dto.refundedAmount !== undefined && dto.refundedAmount !== null
+      ? Number(dto.refundedAmount)
+      : Math.round(computedRefunded * 100) / 100;
+  const excessAmount =
+    dto.excessAmount !== undefined && dto.excessAmount !== null
+      ? Number(dto.excessAmount)
+      : Math.round(computedExcess * 100) / 100;
+  const hasReconciliationExcess =
+    dto.hasReconciliationExcess !== undefined
+      ? Boolean(dto.hasReconciliationExcess)
+      : excessAmount > 0;
 
   return {
     id: dto.id,
@@ -165,12 +258,18 @@ export function mapBackendOrderToUi(dto: any): Order {
       specialInstructions: item.notes ?? '',
     })),
     subtotal,
+    discountAmount,
     taxRatePercent,
     taxAmount: taxTotal,
     totalAmount: grandTotal,
     status: mapBackendOrderStatusToUi(dto.status),
     cancellationReason,
-    paymentStatus: mapBackendPaymentsToUiStatus(dto.payments),
+    paymentStatus: mapBackendPaymentsToUiStatus(dto.payments, grandTotal, dto.paymentStatus),
+    paidAmount,
+    remainingBalance,
+    refundedAmount,
+    hasReconciliationExcess,
+    excessAmount,
     orderPaymentMethod: mapBackendPaymentMethodToUi(dto.payments),
     estimatedPrepMinutes: Number(dto.estimatedPrepMinutes ?? 15),
     createdAt: dto.createdAt ?? new Date().toISOString(),
@@ -231,6 +330,17 @@ export function mapBackendMenuToUi(
 
 export function mapBackendTableToUi(restaurantId: string, dto: any): DiningTable {
   const activeQr = dto.qrTokens?.[0];
+  let status: DiningTable['status'] = 'Available';
+  if (dto.occupancyStatus === 'RESERVED') {
+    status = 'Reserved';
+  } else if (dto.occupancyStatus === 'OCCUPIED') {
+    status = 'Occupied';
+  } else if (dto.occupancyStatus === 'AVAILABLE') {
+    status = dto.status === 'ACTIVE' ? 'Available' : 'Reserved';
+  } else {
+    status = dto.status === 'ACTIVE' ? 'Available' : 'Reserved';
+  }
+
   return {
     id: dto.id,
     restaurantId,
@@ -238,7 +348,7 @@ export function mapBackendTableToUi(restaurantId: string, dto: any): DiningTable
     tableNumber: dto.tableCode,
     section: dto.displayName ?? 'Main Dining',
     capacity: Number(dto.capacity ?? 4),
-    status: dto.status === 'ACTIVE' ? 'Available' : 'Reserved',
+    status,
     qrVersion: 1,
     qrGeneratedAt: activeQr?.createdAt ?? dto.createdAt ?? new Date().toISOString(),
   };
@@ -268,10 +378,14 @@ export function mapBackendRestaurantToUi(dto: any, existing?: Restaurant): Resta
     isMain: idx === 0,
   }));
 
-  const taxTotalPercent = (dto.taxRules ?? []).reduce(
-    (sum: number, tr: any) => (tr.calculationType === 'PERCENTAGE' && tr.isActive ? sum + Number(tr.rate) : sum),
-    0
-  );
+  const hasExplicitTaxRules = Array.isArray(dto.taxRules);
+  const taxTotalPercent = hasExplicitTaxRules
+    ? dto.taxRules.reduce(
+        (sum: number, tr: any) =>
+          tr.calculationType === 'PERCENTAGE' && tr.isActive ? sum + Number(tr.rate) : sum,
+        0
+      )
+    : undefined;
 
   const ownerMembership = (dto.memberships ?? []).find((m: any) => m.role === 'OWNER');
 
@@ -317,9 +431,11 @@ export function mapBackendRestaurantToUi(dto: any, existing?: Restaurant): Resta
     mustChangePassword: false,
     emailVerified: true,
     branches: branches.length > 0 ? branches : existing?.branches ?? [],
+    paymentConfig: dto.paymentConfig ?? existing?.paymentConfig ?? null,
     settings: {
       operatingHours: existing?.settings.operatingHours ?? '11:00 AM – 11:00 PM (Daily)',
-      taxRatePercent: taxTotalPercent > 0 ? taxTotalPercent : existing?.settings.taxRatePercent ?? 5,
+      taxRatePercent:
+        taxTotalPercent !== undefined ? taxTotalPercent : existing?.settings.taxRatePercent ?? 5,
       taxLabel: existing?.settings.taxLabel ?? 'GST',
       currencySymbol: existing?.settings.currencySymbol ?? '₹',
       currencyCode: existing?.settings.currencyCode ?? 'INR',

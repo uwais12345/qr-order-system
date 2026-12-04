@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildTableQrPath,
   buildTableQrUrl,
+  calculateAuthoritativeBillTotals,
   calculateBillTotals,
   calculateCartItemUnitPrice,
   calculateOrderTotals,
@@ -1073,5 +1074,100 @@ test('resolveScannableQrOrigin rewrites localhost to LAN IP and respects custom 
     'https://my-cafe.trycloudflare.com'
   );
 });
+
+test('getAvailableCustomerPaymentMethods enforces multi-tenant online and offline availability', () => {
+  assert.deepEqual(getAvailableCustomerPaymentMethods(true, true), [
+    'Online Payment',
+    'Pay at Restaurant',
+  ]);
+  assert.deepEqual(getAvailableCustomerPaymentMethods(true, false), ['Pay at Restaurant']);
+  assert.deepEqual(getAvailableCustomerPaymentMethods(false, true), ['Online Payment']);
+  assert.deepEqual(getAvailableCustomerPaymentMethods(false, false), []);
+});
+
+test('P0 Cashier balance preserves discounted partial-payment remainingBalance and 0% tax without fallback recalculation', () => {
+  const initialOrder: Order = {
+    id: 'ord-p0-repro',
+    restaurantId: 'rst-1',
+    branchId: 'br-1',
+    tableId: 'tbl-1',
+    tableNumber: 'T01',
+    customerSessionId: 'gs-1',
+    items: [],
+    subtotal: 1000,
+    discountAmount: 0,
+    taxRatePercent: 5,
+    taxAmount: 50,
+    totalAmount: 1050,
+    status: 'Served',
+    paymentStatus: 'Pending',
+    paidAmount: 0,
+    remainingBalance: 1050,
+    estimatedPrepMinutes: 15,
+    createdAt: '2026-12-04T10:00:00Z',
+    updatedAt: '2026-12-04T10:00:00Z',
+  };
+
+  // Step 2-3: Apply 10% discount -> ₹945 total (₹100 discount, ₹45 tax)
+  const discountedPreview = calculateAuthoritativeBillTotals([initialOrder], 10, {
+    preservePersistedOrders: true,
+    fallbackTaxRatePercent: 5,
+  });
+  assert.equal(discountedPreview.subtotal, 1000);
+  assert.equal(discountedPreview.discountAmount, 100);
+  assert.equal(discountedPreview.taxAmount, 45);
+  assert.equal(discountedPreview.totalAmount, 945);
+  assert.equal(discountedPreview.remainingPayable, 945);
+  assert.equal(discountedPreview.discountLocked, false);
+
+  // Step 4-8: After collecting ₹500 partial, reopen order (even if restaurant tax setting later changes to 18%)
+  const reopenedPartialOrder: Order = {
+    ...initialOrder,
+    discountAmount: 100,
+    taxAmount: 45,
+    totalAmount: 945,
+    paidAmount: 500,
+    remainingBalance: 445,
+    paymentStatus: 'Partially Paid',
+  };
+  const reopenedPreview = calculateAuthoritativeBillTotals([reopenedPartialOrder], 25, {
+    preservePersistedOrders: true,
+    fallbackTaxRatePercent: 18,
+  });
+  assert.equal(reopenedPreview.discountLocked, true);
+  assert.equal(reopenedPreview.effectiveDiscountToApply, 0);
+  assert.equal(reopenedPreview.discountAmount, 100);
+  assert.equal(reopenedPreview.taxAmount, 45);
+  assert.equal(reopenedPreview.totalAmount, 945);
+  assert.equal(reopenedPreview.alreadyPaidTotal, 500);
+  assert.equal(reopenedPreview.remainingPayable, 445);
+
+  // 0% tax restaurant order retains 0% tax even when discounted or when fallback is non-zero
+  const zeroTaxOrder: Order = {
+    ...initialOrder,
+    id: 'ord-zero-tax',
+    subtotal: 800,
+    taxRatePercent: 0,
+    taxAmount: 0,
+    totalAmount: 800,
+    remainingBalance: 800,
+  };
+  const zeroTaxBill = calculateAuthoritativeBillTotals([zeroTaxOrder], 0, {
+    preservePersistedOrders: true,
+    fallbackTaxRatePercent: 0,
+  });
+  assert.equal(zeroTaxBill.taxAmount, 0);
+  assert.equal(zeroTaxBill.totalAmount, 800);
+  assert.equal(zeroTaxBill.remainingPayable, 800);
+
+  const zeroTaxDiscounted = calculateAuthoritativeBillTotals([zeroTaxOrder], 10, {
+    preservePersistedOrders: true,
+    fallbackTaxRatePercent: 0,
+  });
+  assert.equal(zeroTaxDiscounted.discountAmount, 80);
+  assert.equal(zeroTaxDiscounted.taxAmount, 0);
+  assert.equal(zeroTaxDiscounted.totalAmount, 720);
+});
+
 
 

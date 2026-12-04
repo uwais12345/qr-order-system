@@ -52,6 +52,25 @@ function setStorageItem(storage: Storage | undefined, key: string, value: string
   }
 }
 
+const staffAuthInvalidatedListeners = new Set<() => void>();
+
+export function subscribeStaffAuthInvalidated(listener: () => void): () => void {
+  staffAuthInvalidatedListeners.add(listener);
+  return () => {
+    staffAuthInvalidatedListeners.delete(listener);
+  };
+}
+
+function notifyStaffAuthInvalidated(): void {
+  for (const listener of staffAuthInvalidatedListeners) {
+    try {
+      listener();
+    } catch {
+      // Ignore subscriber cleanup errors
+    }
+  }
+}
+
 export const tokenStore = {
   getStaffAccessToken: () =>
     getStorageItem(typeof window !== 'undefined' ? window.localStorage : undefined, STAFF_ACCESS_KEY),
@@ -80,6 +99,55 @@ export const tokenStore = {
     setStorageItem(window.sessionStorage, GUEST_TOKEN_KEY, null);
   },
 };
+
+let staffRefreshInFlight: Promise<boolean> | null = null;
+
+export async function refreshStaffSessionTokens(): Promise<boolean> {
+  if (staffRefreshInFlight) {
+    return staffRefreshInFlight;
+  }
+
+  const refreshToken = tokenStore.getStaffRefreshToken();
+  if (!refreshToken) {
+    tokenStore.setStaffTokens(null, null);
+    notifyStaffAuthInvalidated();
+    return false;
+  }
+
+  staffRefreshInFlight = (async () => {
+    try {
+      const refreshRes = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      });
+
+      if (refreshRes.ok) {
+        const refreshEnvelope = (await refreshRes.json()) as ApiEnvelope<{
+          accessToken: string;
+          refreshToken: string;
+        }>;
+        if (refreshEnvelope.success && refreshEnvelope.data) {
+          tokenStore.setStaffTokens(
+            refreshEnvelope.data.accessToken,
+            refreshEnvelope.data.refreshToken
+          );
+          return true;
+        }
+      }
+    } catch {
+      // Network or parse failure invalidates active staff tokens
+    }
+
+    tokenStore.setStaffTokens(null, null);
+    notifyStaffAuthInvalidated();
+    return false;
+  })().finally(() => {
+    staffRefreshInFlight = null;
+  });
+
+  return staffRefreshInFlight;
+}
 
 async function requestJson<T>(
   path: string,
@@ -110,28 +178,9 @@ async function requestJson<T>(
   });
 
   if (response.status === 401 && authMode === 'staff' && retryOn401) {
-    const refreshToken = tokenStore.getStaffRefreshToken();
-    if (refreshToken) {
-      const refreshRes = await fetch(`${API_BASE_URL}/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
-      });
-
-      if (refreshRes.ok) {
-        const refreshEnvelope = (await refreshRes.json()) as ApiEnvelope<{
-          accessToken: string;
-          refreshToken: string;
-        }>;
-        if (refreshEnvelope.success && refreshEnvelope.data) {
-          tokenStore.setStaffTokens(
-            refreshEnvelope.data.accessToken,
-            refreshEnvelope.data.refreshToken
-          );
-          return requestJson<T>(path, { ...options, retryOn401: false });
-        }
-      }
-      tokenStore.setStaffTokens(null, null);
+    const refreshed = await refreshStaffSessionTokens();
+    if (refreshed) {
+      return requestJson<T>(path, { ...options, retryOn401: false });
     }
   }
 
@@ -260,6 +309,35 @@ export const serveqrApi = {
       }>('/super-admin/otp/email/verify', {
         method: 'POST',
         body: JSON.stringify({ email, code }),
+      }),
+    listRestaurantPaymentStatuses: (filters?: {
+      onboardingStatus?: string;
+      platformSuspended?: boolean;
+      search?: string;
+    }) => {
+      const qs = new URLSearchParams();
+      if (filters?.onboardingStatus) qs.set('onboardingStatus', filters.onboardingStatus);
+      if (filters?.platformSuspended !== undefined) {
+        qs.set('platformSuspended', String(filters.platformSuspended));
+      }
+      if (filters?.search) qs.set('search', filters.search);
+      const q = qs.toString();
+      return requestJson<any[]>(`/super-admin/restaurants/payment-status${q ? `?${q}` : ''}`);
+    },
+    getRestaurantPaymentStatus: (restaurantId: string) =>
+      requestJson<any>(`/super-admin/restaurants/${restaurantId}/payment-status`),
+    updateRestaurantPaymentAccess: (
+      restaurantId: string,
+      payload: {
+        platformSuspended?: boolean;
+        suspensionReason?: string;
+        platformFeeBps?: number;
+        settlementHoldHours?: number;
+      }
+    ) =>
+      requestJson<any>(`/super-admin/restaurants/${restaurantId}/payment-access`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
       }),
   },
 
@@ -446,15 +524,83 @@ export const serveqrApi = {
     settleOfflinePayment: (
       restaurantId: string,
       orderId: string,
-      payload: { channel: 'CASH' | 'UPI_COUNTER' | 'CARD_POS'; reference?: string }
+      payload: {
+        channel: 'CASH' | 'UPI_COUNTER' | 'CARD_POS';
+        amount?: number;
+        reference?: string;
+        idempotencyKey?: string;
+      }
     ) =>
       requestJson<any>(`/restaurants/${restaurantId}/payments/orders/${orderId}/settle-offline`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    settleCombinedOfflinePayment: (
+      restaurantId: string,
+      payload: {
+        orderIds: string[];
+        channel: 'CASH' | 'UPI_COUNTER' | 'CARD_POS';
+        amount?: number;
+        discountPercent?: number;
+        reference?: string;
+        idempotencyKey?: string;
+      }
+    ) =>
+      requestJson<{
+        idempotentReplay: boolean;
+        totalCollected: string;
+        totalRemainingBalance: string;
+        paymentStatus: 'PAID' | 'PARTIALLY_PAID' | 'UNPAID' | 'REFUNDED';
+        discountPercent: number;
+        orders: Array<{
+          orderId: string;
+          orderNumber: string;
+          subtotal: string;
+          discountTotal: string;
+          taxTotal: string;
+          grandTotal: string;
+          paidAmount: string;
+          remainingBalance: string;
+          paymentStatus: string;
+          allocatedAmount: string;
+        }>;
+        payments: any[];
+      }>(`/restaurants/${restaurantId}/payments/settle-combined-offline`, {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
     getPaymentSummary: (restaurantId: string, branchId?: string) =>
       requestJson<any>(
         `/restaurants/${restaurantId}/payments/summary${branchId ? `?branchId=${branchId}` : ''}`
+      ),
+    getPaymentSettings: (restaurantId: string) =>
+      requestJson<any>(`/restaurants/${restaurantId}/payments/settings`),
+    updatePaymentSettings: (
+      restaurantId: string,
+      payload: { onlinePaymentEnabled?: boolean; payAtRestaurantEnabled?: boolean }
+    ) =>
+      requestJson<any>(`/restaurants/${restaurantId}/payments/settings`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    connectRouteAccount: (restaurantId: string, payload: Record<string, unknown>) =>
+      requestJson<any>(`/restaurants/${restaurantId}/payments/connect`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    syncRouteOnboarding: (restaurantId: string) =>
+      requestJson<any>(`/restaurants/${restaurantId}/payments/sync`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }),
+    disconnectRouteAccount: (restaurantId: string) =>
+      requestJson<any>(`/restaurants/${restaurantId}/payments/disconnect`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }),
+    listPaymentTransactions: (restaurantId: string, limit = 25, offset = 0) =>
+      requestJson<{ items: any[]; total: number; limit: number; offset: number }>(
+        `/restaurants/${restaurantId}/payments/transactions?limit=${limit}&offset=${offset}`
       ),
     signMediaUpload: (
       restaurantId: string,
@@ -513,6 +659,14 @@ export const serveqrApi = {
       return data;
     },
     getMenu: () => requestJson<any>('/guest/menu', { authMode: 'guest' }),
+    getPaymentMethods: () =>
+      requestJson<{
+        restaurantId: string;
+        onlinePaymentAvailable: boolean;
+        payAtRestaurantAvailable: boolean;
+        availablePaymentMethods: ('ONLINE' | 'PAY_AT_RESTAURANT')[];
+        unavailableReason: string | null;
+      }>('/guest/payment-methods', { authMode: 'guest' }),
     getCart: () => requestJson<any>('/guest/cart', { authMode: 'guest' }),
     addCartItem: (payload: {
       menuItemId: string;

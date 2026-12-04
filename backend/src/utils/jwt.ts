@@ -8,6 +8,8 @@ export interface UserTokenPayload {
   userId: string;
   email: string;
   platformRole: PlatformRole;
+  tokenVersion?: number;
+  sessionId?: string;
 }
 
 export function generateAccessToken(payload: UserTokenPayload): string {
@@ -47,4 +49,12 @@ export function verifyRefreshToken(token: string): UserTokenPayload {
     }
     throw new UnauthorizedError('Invalid refresh token');
   }
+}
+
+export function getTokenExpiryDate(token: string, fallbackTtlMs = 7 * 24 * 60 * 60 * 1000): Date {
+  const decoded = jwt.decode(token) as { exp?: number } | null;
+  if (decoded && typeof decoded.exp === 'number') {
+    return new Date(decoded.exp * 1000);
+  }
+  return new Date(Date.now() + fallbackTtlMs);
 }

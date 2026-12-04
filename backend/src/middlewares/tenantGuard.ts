@@ -7,10 +7,15 @@ import { canRestaurantReceiveOrders, isSubscriptionCurrentlyActive } from '../ut
 interface RequireTenantOptions {
   allowedRoles?: RestaurantRole[];
   enforceActiveSubscription?: boolean;
+  requireActiveRestaurant?: boolean;
 }
 
 export function requireTenant(options: RequireTenantOptions = {}) {
-  const { allowedRoles, enforceActiveSubscription = false } = options;
+  const {
+    allowedRoles,
+    enforceActiveSubscription = false,
+    requireActiveRestaurant = false,
+  } = options;
 
   return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
     try {
@@ -91,7 +96,18 @@ export function requireTenant(options: RequireTenantOptions = {}) {
         );
       }
 
-      // 6. Subscription & Restaurant status enforcement (BR-04: Block operational actions if inactive)
+      // 6. Restaurant status enforcement (separate from subscription validity)
+      if (
+        requireActiveRestaurant &&
+        restaurant.status !== undefined &&
+        restaurant.status !== RestaurantStatus.ACTIVE
+      ) {
+        throw new ForbiddenError(
+          `Restaurant is ${String(restaurant.status).toLowerCase()}; operational actions are disabled.`
+        );
+      }
+
+      // 7. Subscription & Restaurant status enforcement (BR-04: Block operational actions if inactive)
       if (enforceActiveSubscription && !isOperational) {
         throw new SubscriptionInactiveError(
           `Restaurant is ${restaurant.status} with subscription ${activeSub?.status || 'INACTIVE'}. This action cannot be performed.`

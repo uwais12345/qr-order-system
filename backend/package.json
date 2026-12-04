@@ -13,6 +13,7 @@
     "prisma:seed": "tsx prisma/seed.ts",
     "prisma:studio": "prisma studio",
     "test": "vitest run",
+    "test:pg": "vitest run --config vitest.integration.config.ts",
     "test:watch": "vitest"
   },
   "prisma": {

@@ -50,25 +50,25 @@ router.get(
 // Categories
 router.post(
   '/categories',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ body: createCategorySchema }),
   createCategoryHandler
 );
 router.post(
   '/categories/reorder',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ body: reorderCategoriesSchema }),
   reorderCategoriesHandler
 );
 router.patch(
   '/categories/:categoryId',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ params: categoryParams, body: updateCategorySchema }),
   updateCategoryHandler
 );
 router.delete(
   '/categories/:categoryId',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ params: categoryParams, query: deleteCategoryQuerySchema }),
   deleteCategoryHandler
 );
@@ -76,25 +76,25 @@ router.delete(
 // Menu Items
 router.post(
   '/items',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ body: createMenuItemSchema }),
   createMenuItemHandler
 );
 router.patch(
   '/items/:itemId',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ params: itemParams, body: updateMenuItemSchema }),
   updateMenuItemHandler
 );
 router.patch(
   '/items/:itemId/availability',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER, RestaurantRole.KITCHEN] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER, RestaurantRole.KITCHEN], requireActiveRestaurant: true }),
   validateRequest({ params: itemParams, body: updateItemAvailabilitySchema }),
   updateItemAvailabilityHandler
 );
 router.delete(
   '/items/:itemId',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ params: itemParams }),
   deleteMenuItemHandler
 );
@@ -102,13 +102,13 @@ router.delete(
 // Modifier Groups
 router.post(
   '/modifier-groups',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ body: createModifierGroupSchema }),
   createModifierGroupHandler
 );
 router.patch(
   '/modifier-groups/:groupId',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ params: groupParams, body: updateModifierGroupSchema }),
   updateModifierGroupHandler
 );
@@ -116,13 +116,13 @@ router.patch(
 // Tax Rules
 router.post(
   '/tax-rules',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ body: createTaxRuleSchema }),
   createTaxRuleHandler
 );
 router.patch(
   '/tax-rules/:taxRuleId',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ params: taxParams, body: updateTaxRuleSchema }),
   updateTaxRuleHandler
 );

@@ -9,15 +9,19 @@ import {
   PaymentStatus,
   RestaurantStatus,
   SubscriptionStatus,
+  TableOccupancyStatus,
   TableStatus,
   TaxCalculationType,
 } from '@prisma/client';
 import { createApp } from '../../src/app.js';
+import { env } from '../../src/config/env.js';
 import { prisma } from '../../src/config/prisma.js';
-import { hashGuestToken } from '../../src/utils/token.js';
+import { generateNextOrderNumber } from '../../src/utils/orderHelpers.js';
+import { hashGuestToken, signTableQrToken } from '../../src/utils/token.js';
 
 vi.mock('../../src/config/prisma.js', () => ({
   prisma: {
+    restaurant: { findMany: vi.fn() },
     qRToken: { findUnique: vi.fn() },
     guestSession: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
     cart: { findFirst: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
@@ -70,6 +74,16 @@ describe('Guest QR Ordering, Cart & Atomic Checkout API', () => {
           logoUrl: null,
           status: RestaurantStatus.ACTIVE,
           payAtRestaurantEnabled: false,
+          paymentConfig: {
+            id: 'cfg-guest-1',
+            provider: 'RAZORPAY',
+            linkedAccountId: 'acc_guest_test_001',
+            onboardingStatus: 'ACTIVE',
+            onlinePaymentEnabled: true,
+            platformSuspended: false,
+            platformFeeBps: 0,
+            settlementHoldHours: 0,
+          },
           subscriptions: [
             {
               status: SubscriptionStatus.ACTIVE,
@@ -521,5 +535,129 @@ describe('Guest QR Ordering, Cart & Atomic Checkout API', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.idempotentReplay).toBe(true);
     expect(res.body.data.order.id).toBe(orderId);
+  });
+
+  it('disables GET /guest/demo-qr by default and scopes enabled discovery strictly to allowlisted slugs (F-01)', async () => {
+    const prevEnabled = env.IS_PUBLIC_DEMO_QRS_ENABLED;
+    const prevSlugs = [...env.ALLOWED_DEMO_QR_SLUGS];
+
+    try {
+      // 1. Default disabled -> 404, zero restaurant DB queries
+      (env as any).IS_PUBLIC_DEMO_QRS_ENABLED = false;
+      const disabledRes = await request(app).get('/api/v1/guest/demo-qr');
+      expect(disabledRes.status).toBe(404);
+      expect(prisma.restaurant.findMany).not.toHaveBeenCalled();
+
+      // 2. Enabled -> filters strictly by ALLOWED_DEMO_QR_SLUGS and never returns production tenants
+      (env as any).IS_PUBLIC_DEMO_QRS_ENABLED = true;
+      (env as any).ALLOWED_DEMO_QR_SLUGS = ['abc-restaurant'];
+      (prisma.restaurant.findMany as any).mockResolvedValueOnce([
+        {
+          id: rstId,
+          name: 'ABC Restaurant',
+          slug: 'abc-restaurant',
+          status: RestaurantStatus.ACTIVE,
+          subscriptions: [{ status: SubscriptionStatus.ACTIVE, endsAt: null }],
+          branches: [
+            {
+              id: branchId,
+              name: 'Main Branch',
+              tables: [
+                {
+                  id: tableId,
+                  tableCode: 'T01',
+                  displayName: 'Table T01',
+                  qrTokens: [{ id: 'qr-demo-1', expiresAt: null }],
+                },
+              ],
+            },
+          ],
+        },
+      ]);
+
+      const enabledRes = await request(app).get('/api/v1/guest/demo-qr');
+      expect(enabledRes.status).toBe(200);
+      expect(prisma.restaurant.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            status: RestaurantStatus.ACTIVE,
+            slug: { in: ['abc-restaurant'] },
+          },
+        })
+      );
+      expect(enabledRes.body.data.restaurants).toHaveLength(1);
+      expect(enabledRes.body.data.restaurants[0].slug).toBe('abc-restaurant');
+      expect(enabledRes.body.data.restaurants[0].tables[0].qrPath).toContain('abc-restaurant');
+    } finally {
+      (env as any).IS_PUBLIC_DEMO_QRS_ENABLED = prevEnabled;
+      (env as any).ALLOWED_DEMO_QR_SLUGS = prevSlugs;
+    }
+  });
+
+  it('generates SQ-10000+ via PostgreSQL global sequence without lexicographical collision (F-07)', async () => {
+    const mockTx = {
+      $queryRaw: vi.fn().mockResolvedValueOnce([{ seq: 10000n }]).mockResolvedValueOnce([{ seq: 10001n }]),
+      customerOrder: { findFirst: vi.fn() },
+    } as any;
+
+    const first = await generateNextOrderNumber(mockTx);
+    const second = await generateNextOrderNumber(mockTx);
+
+    expect(first).toBe('SQ-10000');
+    expect(second).toBe('SQ-10001');
+    expect(mockTx.customerOrder.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('blocks new QR scans on RESERVED tables with 403 while keeping existing guest order tracking functional (F-08)', async () => {
+    const qrTokenId = '99999999-9999-4999-8999-999999999999';
+    const signedQr = signTableQrToken(qrTokenId);
+
+    (prisma.qRToken.findUnique as any).mockResolvedValueOnce({
+      id: qrTokenId,
+      status: 'ACTIVE',
+      revokedAt: null,
+      expiresAt: null,
+      diningTable: {
+        id: tableId,
+        tableCode: 'T01',
+        displayName: 'Table T01',
+        status: TableStatus.ACTIVE,
+        occupancyStatus: TableOccupancyStatus.RESERVED,
+        branch: {
+          id: branchId,
+          name: 'Main Branch',
+          status: 'ACTIVE',
+          restaurant: activeGuestSessionRecord.diningTable.branch.restaurant,
+        },
+      },
+    });
+
+    const scanRes = await request(app)
+      .post('/api/v1/guest/sessions')
+      .send({ token: signedQr });
+
+    expect(scanRes.status).toBe(403);
+    expect(scanRes.body.error.message).toBe(
+      'This table is currently reserved. Please check with restaurant staff.'
+    );
+    expect(prisma.guestSession.create).not.toHaveBeenCalled();
+
+    // Existing guest session on the now-RESERVED table keeps tracking orders cleanly
+    (prisma.guestSession.findUnique as any).mockResolvedValueOnce({
+      ...activeGuestSessionRecord,
+      diningTable: {
+        ...activeGuestSessionRecord.diningTable,
+        status: TableStatus.ACTIVE,
+        occupancyStatus: TableOccupancyStatus.RESERVED,
+      },
+    });
+    (prisma.customerOrder.findMany as any).mockResolvedValueOnce([]);
+
+    const trackRes = await request(app)
+      .get('/api/v1/guest/orders')
+      .set('x-guest-token', rawGuestToken);
+
+    expect(trackRes.status).toBe(200);
+    expect(trackRes.body.data).toEqual([]);
   });
 });

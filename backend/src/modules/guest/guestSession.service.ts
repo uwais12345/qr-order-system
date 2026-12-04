@@ -2,11 +2,15 @@ import {
   CartStatus,
   GuestSessionStatus,
   ItemAvailability,
+  MerchantOnboardingStatus,
   PaymentMethod,
   RestaurantStatus,
+  TableOccupancyStatus,
   TableStatus,
 } from '@prisma/client';
+import { evaluateGuestPaymentMethods } from '../payment/paymentValidation.service.js';
 import { prisma } from '../../config/prisma.js';
+import { env } from '../../config/env.js';
 import {
   BadRequestError,
   ForbiddenError,
@@ -99,11 +103,23 @@ export function invalidateGuestMenuCache(restaurantId: string): void {
 
 export class GuestSessionService {
   async getPublicDemoQrs() {
+    if (!env.IS_PUBLIC_DEMO_QRS_ENABLED) {
+      throw new NotFoundError('Public demo QR discovery is disabled');
+    }
+
+    const allowedSlugs = env.ALLOWED_DEMO_QR_SLUGS;
+    if (allowedSlugs.length === 0) {
+      throw new NotFoundError('Public demo QR discovery is disabled');
+    }
+
     const now = new Date();
     const lanHosts = getLocalLanIpv4Hosts();
 
     const rows = await prisma.restaurant.findMany({
-      where: { status: RestaurantStatus.ACTIVE },
+      where: {
+        status: RestaurantStatus.ACTIVE,
+        slug: { in: allowedSlugs },
+      },
       orderBy: { createdAt: 'asc' },
       include: {
         subscriptions: {
@@ -235,6 +251,10 @@ export class GuestSessionService {
       throw new ForbiddenError('This dining table or branch is currently unavailable');
     }
 
+    if (table.occupancyStatus === TableOccupancyStatus.RESERVED) {
+      throw new ForbiddenError('This table is currently reserved. Please check with restaurant staff.');
+    }
+
     const latestSub = restaurant.subscriptions[0] ?? null;
     if (!canRestaurantReceiveOrders(restaurant.status as RestaurantStatus, latestSub, now)) {
       throw new SubscriptionInactiveError(
@@ -338,9 +358,18 @@ export class GuestSessionService {
 
     const { categories, taxRules } = menuData;
 
-    const availablePaymentMethods = guestSession.payAtRestaurantEnabled
-      ? [PaymentMethod.ONLINE, PaymentMethod.PAY_AT_RESTAURANT]
-      : [PaymentMethod.ONLINE];
+    const paymentAvailability = evaluateGuestPaymentMethods({
+      payAtRestaurantEnabled: guestSession.payAtRestaurantEnabled,
+      paymentConfig: guestSession.paymentConfig
+        ? {
+            onboardingStatus: guestSession.paymentConfig.onboardingStatus as MerchantOnboardingStatus,
+            linkedAccountId: guestSession.paymentConfig.linkedAccountId,
+            onlinePaymentEnabled: guestSession.paymentConfig.onlinePaymentEnabled,
+            platformSuspended: guestSession.paymentConfig.platformSuspended,
+            suspensionReason: guestSession.paymentConfig.suspensionReason,
+          }
+        : null,
+    });
 
     return {
       restaurant: {
@@ -349,6 +378,7 @@ export class GuestSessionService {
         slug: guestSession.restaurantSlug,
         logoUrl: guestSession.restaurantLogoUrl,
         payAtRestaurantEnabled: guestSession.payAtRestaurantEnabled,
+        onlinePaymentEnabled: paymentAvailability.onlinePaymentAvailable,
         otpVerificationEnabled: Boolean(guestSession.otpVerificationEnabled),
       },
       branch: {
@@ -360,7 +390,8 @@ export class GuestSessionService {
         tableCode: guestSession.tableCode,
         displayName: guestSession.tableDisplayName,
       },
-      availablePaymentMethods,
+      availablePaymentMethods: paymentAvailability.availablePaymentMethods,
+      paymentAvailability,
       categories: categories.map((cat) => ({
         id: cat.id,
         name: cat.name,

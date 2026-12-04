@@ -5,6 +5,7 @@ import {
   changePasswordSchema,
   confirmPasswordResetSchema,
   loginSchema,
+  logoutSchema,
   refreshSchema,
   requestPasswordResetSchema,
 } from './auth.schema.js';
@@ -23,7 +24,7 @@ const router = Router();
 router.post('/login', validateRequest({ body: loginSchema }), loginHandler);
 router.post('/refresh', validateRequest({ body: refreshSchema }), refreshHandler);
 router.get('/me', requireAuth, meHandler);
-router.post('/logout', requireAuth, logoutHandler);
+router.post('/logout', requireAuth, validateRequest({ body: logoutSchema }), logoutHandler);
 router.post(
   '/password-reset/request',
   validateRequest({ body: requestPasswordResetSchema }),

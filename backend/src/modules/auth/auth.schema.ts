@@ -9,6 +9,17 @@ export const refreshSchema = z.object({
   refreshToken: z.string().min(1, 'Refresh token is required'),
 });
 
+export const logoutSchema = z
+  .object({
+    refreshToken: z
+      .string({ invalid_type_error: 'Refresh token must be a string' })
+      .trim()
+      .min(1, 'Refresh token cannot be empty')
+      .optional(),
+  })
+  .optional()
+  .default({});
+
 export const requestPasswordResetSchema = z.object({
   email: z.string().email('Valid email address is required'),
 });

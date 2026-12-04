@@ -99,6 +99,17 @@ export function errorHandler(
       });
       return;
     }
+
+    if (err.code === 'P2034') {
+      res.status(409).json({
+        success: false,
+        error: {
+          message: 'Transaction conflict occurred; please retry.',
+          statusCode: 409,
+        },
+      });
+      return;
+    }
   }
 
   // 3b. Prisma Initialization / Database Connectivity Errors

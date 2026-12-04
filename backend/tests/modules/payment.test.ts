@@ -25,7 +25,9 @@ vi.mock('../../src/config/prisma.js', () => ({
     user: { findUnique: vi.fn() },
     restaurant: { findFirst: vi.fn() },
     guestSession: { findUnique: vi.fn() },
-    customerOrder: { findFirst: vi.fn() },
+    customerOrder: { findFirst: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
+    orderStatusHistory: { create: vi.fn() },
+    restaurantPaymentConfig: { findUnique: vi.fn(), update: vi.fn() },
     payment: {
       findFirst: vi.fn(),
       update: vi.fn(),
@@ -131,6 +133,16 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
     logoUrl: null,
     status: RestaurantStatus.ACTIVE,
     payAtRestaurantEnabled: true,
+    paymentConfig: {
+      id: 'cfg-pay-1',
+      provider: 'RAZORPAY',
+      linkedAccountId: 'acc_pay_test_001',
+      onboardingStatus: 'ACTIVE',
+      onlinePaymentEnabled: true,
+      platformSuspended: false,
+      platformFeeBps: 0,
+      settlementHoldHours: 0,
+    },
     subscriptions: [
       {
         id: 'sub-1',
@@ -174,8 +186,9 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
       id: orderId,
       orderNumber: 'SQ-1006',
       restaurantId: rstId,
-      status: OrderStatus.PENDING,
+      status: OrderStatus.AWAITING_PAYMENT,
       grandTotal: '672.00',
+      restaurant: restaurantRecord,
       payments: [
         {
           id: paymentId,
@@ -267,6 +280,14 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
       amount: '672.00',
       verifiedAt,
     });
+    (prisma.$transaction as any).mockImplementationOnce(async (cb: any) =>
+      cb({
+        payment: prisma.payment,
+        customerOrder: prisma.customerOrder,
+        orderStatusHistory: prisma.orderStatusHistory,
+        restaurantPaymentConfig: prisma.restaurantPaymentConfig,
+      })
+    );
 
     const okRes = await request(app)
       .post('/api/v1/guest/payments/verify')
@@ -542,5 +563,298 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.paymentStatus).toBeNull();
     expect(txMock.payment.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects currency mismatches in webhook capture without confirming payment (F-06)', async () => {
+    const payloadStr = JSON.stringify({
+      event: 'payment.captured',
+      payload: {
+        payment: {
+          entity: {
+            id: 'pay_usd_1',
+            order_id: 'order_usd_1',
+            amount: 67200,
+            currency: 'USD',
+            status: 'captured',
+          },
+        },
+      },
+    });
+    const validSig = signWebhook(payloadStr);
+    const updateManyMock = vi.fn();
+
+    (prisma.$transaction as any).mockImplementationOnce(async (cb: any) =>
+      cb({
+        paymentWebhookEvent: {
+          findUnique: vi.fn().mockResolvedValueOnce(null),
+          create: vi.fn().mockResolvedValueOnce({ id: 'wh-usd-1' }),
+          update: vi.fn().mockResolvedValueOnce({}),
+        },
+        payment: {
+          findFirst: vi.fn().mockResolvedValueOnce({
+            id: paymentId,
+            orderId,
+            method: PaymentMethod.ONLINE,
+            status: PaymentStatus.INITIATED,
+            amount: '672.00',
+            currency: 'INR',
+            providerOrderRef: 'order_usd_1',
+            order: {
+              id: orderId,
+              orderNumber: 'SQ-1007',
+              restaurantId: rstId,
+              branchId,
+              diningTableId: tableId,
+              guestSessionId: sessionId,
+              status: OrderStatus.AWAITING_PAYMENT,
+              estimatedPrepMinutes: 15,
+            },
+          }),
+          updateMany: updateManyMock,
+          findUnique: vi.fn(),
+        },
+      })
+    );
+
+    const res = await request(app)
+      .post('/api/v1/webhooks/razorpay')
+      .set('Content-Type', 'application/json')
+      .set('x-razorpay-signature', validSig)
+      .set('x-razorpay-event-id', 'evt_usd_1')
+      .send(payloadStr);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.paymentStatus).toBeNull();
+    expect(res.body.data.promotedToKds).toBe(false);
+    expect(updateManyMock).not.toHaveBeenCalled();
+    expect(realtimeEmitter.emitOrderCreated).not.toHaveBeenCalled();
+  });
+
+  it('preserves late captured state and creates reconciliation audit without entering KDS on CANCELLED orders (F-06)', async () => {
+    const rzpOrderId = 'order_late_cancel_1';
+    const rzpPaymentId = 'pay_late_cancel_1';
+    const validSig = signCheckout(rzpOrderId, rzpPaymentId);
+    const auditCreateMock = vi.fn().mockResolvedValue({ id: 'aud-late-1' });
+    const orderUpdateManyMock = vi.fn();
+
+    (prisma.guestSession.findUnique as any).mockResolvedValueOnce(activeGuestSession);
+    (prisma.customerOrder.findFirst as any).mockResolvedValueOnce({
+      id: orderId,
+      orderNumber: 'SQ-1008',
+      restaurantId: rstId,
+      branchId,
+      diningTableId: tableId,
+      guestSessionId: sessionId,
+      status: OrderStatus.CANCELLED,
+      estimatedPrepMinutes: 15,
+      grandTotal: '672.00',
+      payments: [
+        {
+          id: paymentId,
+          method: PaymentMethod.ONLINE,
+          status: PaymentStatus.INITIATED,
+          amount: '672.00',
+          currency: 'INR',
+          providerOrderRef: rzpOrderId,
+        },
+      ],
+    });
+
+    (prisma.$transaction as any).mockImplementationOnce(async (cb: any) =>
+      cb({
+        payment: {
+          updateMany: vi.fn().mockResolvedValueOnce({ count: 1 }),
+          findUnique: vi.fn().mockResolvedValueOnce({
+            id: paymentId,
+            method: PaymentMethod.ONLINE,
+            status: PaymentStatus.SUCCEEDED,
+            amount: '672.00',
+            providerPaymentRef: rzpPaymentId,
+            verifiedAt: new Date(),
+          }),
+        },
+        customerOrder: { updateMany: orderUpdateManyMock },
+        auditLog: { create: auditCreateMock },
+      })
+    );
+
+    const res = await request(app)
+      .post('/api/v1/guest/payments/verify')
+      .set('x-guest-token', rawGuestToken)
+      .send({
+        orderId,
+        razorpayOrderId: rzpOrderId,
+        razorpayPaymentId: rzpPaymentId,
+        razorpaySignature: validSig,
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.payment.status).toBe(PaymentStatus.SUCCEEDED);
+    expect(orderUpdateManyMock).not.toHaveBeenCalled();
+    expect(realtimeEmitter.emitOrderCreated).not.toHaveBeenCalled();
+    expect(auditCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'PAYMENT_LATE_CAPTURE_REQUIRES_RECONCILIATION',
+          entityType: 'Payment',
+          entityId: paymentId,
+          restaurantId: rstId,
+        }),
+      })
+    );
+  });
+
+  it('prevents payment.failed webhook from overwriting SUCCEEDED/REFUNDED and resolves refund.processed via refund.entity.payment_id (F-06)', async () => {
+    // 1. payment.failed race against an already-SUCCEEDED payment
+    const failPayload = JSON.stringify({
+      event: 'payment.failed',
+      payload: {
+        payment: {
+          entity: {
+            id: 'pay_race_1',
+            order_id: 'order_race_1',
+            amount: 67200,
+            status: 'failed',
+            error_description: 'Late failure event',
+          },
+        },
+      },
+    });
+    const failUpdateMany = vi.fn().mockResolvedValueOnce({ count: 0 });
+    (prisma.$transaction as any).mockImplementationOnce(async (cb: any) =>
+      cb({
+        paymentWebhookEvent: {
+          findUnique: vi.fn().mockResolvedValueOnce(null),
+          create: vi.fn().mockResolvedValueOnce({ id: 'wh-fail-race' }),
+          update: vi.fn().mockResolvedValueOnce({}),
+        },
+        payment: {
+          findFirst: vi.fn().mockResolvedValueOnce({
+            id: paymentId,
+            status: PaymentStatus.SUCCEEDED,
+            method: PaymentMethod.ONLINE,
+            amount: '672.00',
+            currency: 'INR',
+            providerOrderRef: 'order_race_1',
+            order: {
+              id: orderId,
+              orderNumber: 'SQ-1009',
+              restaurantId: rstId,
+              branchId,
+              diningTableId: tableId,
+              guestSessionId: sessionId,
+              status: OrderStatus.PENDING,
+              estimatedPrepMinutes: 15,
+            },
+          }),
+          updateMany: failUpdateMany,
+        },
+      })
+    );
+
+    const failRes = await request(app)
+      .post('/api/v1/webhooks/razorpay')
+      .set('Content-Type', 'application/json')
+      .set('x-razorpay-signature', signWebhook(failPayload))
+      .set('x-razorpay-event-id', 'evt_fail_race_1')
+      .send(failPayload);
+    expect(failRes.status).toBe(200);
+    expect(failRes.body.data.paymentStatus).toBeNull();
+    expect(failUpdateMany).not.toHaveBeenCalled();
+
+    // 2. refund.processed payload containing only refund.entity.payment_id
+    const refundPayload = JSON.stringify({
+      event: 'refund.processed',
+      payload: {
+        refund: {
+          entity: {
+            id: 'rfnd_only_1',
+            payment_id: 'pay_ref_lookup_1',
+            amount: 67200,
+            status: 'processed',
+          },
+        },
+      },
+    });
+    const refundFindFirst = vi.fn().mockResolvedValueOnce({
+      id: paymentId,
+      status: PaymentStatus.SUCCEEDED,
+      method: PaymentMethod.ONLINE,
+      amount: '672.00',
+      currency: 'INR',
+      providerPaymentRef: 'pay_ref_lookup_1',
+      order: {
+        id: orderId,
+        orderNumber: 'SQ-1009',
+        restaurantId: rstId,
+        branchId,
+        diningTableId: tableId,
+        guestSessionId: sessionId,
+        status: OrderStatus.CANCELLED,
+        estimatedPrepMinutes: 15,
+      },
+    });
+    (prisma.$transaction as any).mockImplementationOnce(async (cb: any) =>
+      cb({
+        paymentWebhookEvent: {
+          findUnique: vi.fn().mockResolvedValueOnce(null),
+          create: vi.fn().mockResolvedValueOnce({ id: 'wh-rfnd-lookup' }),
+          update: vi.fn().mockResolvedValueOnce({}),
+        },
+        payment: {
+          findFirst: refundFindFirst,
+          updateMany: vi.fn().mockResolvedValueOnce({ count: 1 }),
+          findUnique: vi.fn().mockResolvedValueOnce({
+            id: paymentId,
+            method: PaymentMethod.ONLINE,
+            status: PaymentStatus.REFUNDED,
+            amount: '672.00',
+            verifiedAt: new Date(),
+          }),
+        },
+      })
+    );
+
+    const rfndRes = await request(app)
+      .post('/api/v1/webhooks/razorpay')
+      .set('Content-Type', 'application/json')
+      .set('x-razorpay-signature', signWebhook(refundPayload))
+      .set('x-razorpay-event-id', 'evt_rfnd_lookup_1')
+      .send(refundPayload);
+    expect(rfndRes.status).toBe(200);
+    expect(rfndRes.body.data.paymentStatus).toBe(PaymentStatus.REFUNDED);
+    expect(refundFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { providerPaymentRef: 'pay_ref_lookup_1' },
+      })
+    );
+  });
+
+  it('rejects concurrent settleOfflinePayment conflicts with 409 ConflictError (F-04)', async () => {
+    (prisma.user.findUnique as any).mockResolvedValueOnce({
+      id: 'owner-1',
+      email: 'owner@abc.in',
+      displayName: 'Rahul',
+      platformRole: PlatformRole.RESTAURANT_USER,
+      status: 'ACTIVE',
+      memberships: [
+        {
+          id: 'mem-o',
+          restaurantId: rstId,
+          role: RestaurantRole.OWNER,
+          status: 'ACTIVE',
+          restaurant: restaurantRecord,
+        },
+      ],
+    });
+    (prisma.restaurant.findFirst as any).mockResolvedValueOnce(restaurantRecord);
+    (prisma.$transaction as any).mockRejectedValueOnce({ code: 'P2002' });
+
+    const res = await request(app)
+      .post(`/api/v1/restaurants/${rstId}/payments/orders/${orderId}/settle-offline`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ channel: 'CASH', reference: 'REG-1' });
+
+    expect(res.status).toBe(409);
   });
 });
