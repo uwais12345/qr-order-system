@@ -2,30 +2,27 @@ import crypto from 'crypto';
 import { OtpPurpose } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { hashPassword, verifyPassword } from '../../utils/password.js';
-import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from '../../utils/jwt.js';
+import {
+  generateAccessToken,
+  generateRefreshToken,
+  getTokenExpiryDate,
+  verifyRefreshToken,
+} from '../../utils/jwt.js';
 import { BadRequestError, TooManyRequestsError, UnauthorizedError } from '../../utils/errors.js';
 import { recordAuditLog } from '../../utils/audit.js';
+import { realtimeEmitter } from '../../realtime/realtimeEmitter.js';
 import { otpService } from '../otp/otp.service.js';
+import {
+  hashRefreshToken,
+  revokeAllUserSessionsTx,
+  revokeRefreshSessionById,
+  revokeSingleRefreshSession,
+} from './sessionRevocation.js';
 import {
   ChangePasswordInput,
   ConfirmPasswordResetInput,
   LoginInput,
 } from './auth.schema.js';
-
-const revokedRefreshTokens = new Map<string, number>();
-
-function hashToken(token: string): string {
-  return crypto.createHash('sha256').update(token).digest('hex');
-}
-
-function pruneRevokedTokens(nowMs: number): void {
-  if (revokedRefreshTokens.size < 500) return;
-  for (const [key, expMs] of revokedRefreshTokens.entries()) {
-    if (expMs <= nowMs) {
-      revokedRefreshTokens.delete(key);
-    }
-  }
-}
 
 export class AuthService {
   async login(input: LoginInput) {
@@ -70,14 +67,31 @@ export class AuthService {
       throw new UnauthorizedError('Invalid email or password');
     }
 
+    const sessionId = crypto.randomUUID();
+    const tokenVersion = (user as { tokenVersion?: number }).tokenVersion ?? 1;
     const tokenPayload = {
       userId: user.id,
       email: user.email,
       platformRole: user.platformRole,
+      tokenVersion,
+      sessionId,
     };
 
     const accessToken = generateAccessToken(tokenPayload);
     const refreshToken = generateRefreshToken(tokenPayload);
+    const tokenFamilyId = crypto.randomUUID();
+
+    if (typeof (prisma as any).refreshSession?.create === 'function') {
+      await (prisma as any).refreshSession.create({
+        data: {
+          id: sessionId,
+          userId: user.id,
+          tokenHash: hashRefreshToken(refreshToken),
+          tokenFamilyId,
+          expiresAt: getTokenExpiryDate(refreshToken),
+        },
+      });
+    }
 
     return {
       tokens: {
@@ -101,32 +115,110 @@ export class AuthService {
     };
   }
 
-  revokeRefreshToken(refreshToken?: string): void {
-    if (!refreshToken || typeof refreshToken !== 'string') return;
-    const trimmed = refreshToken.trim();
-    if (!trimmed) return;
-    const nowMs = Date.now();
-    pruneRevokedTokens(nowMs);
-    let expiresAtMs = nowMs + 7 * 24 * 60 * 60 * 1000;
-    try {
-      const payload = verifyRefreshToken(trimmed) as { exp?: number };
-      if (typeof payload.exp === 'number') {
-        expiresAtMs = payload.exp * 1000;
-      }
-    } catch {
-      // Still record hash briefly if token format was passed on logout
+  async revokeRefreshToken(
+    refreshToken?: string,
+    actorUserId?: string,
+    authSessionId?: string
+  ): Promise<void> {
+    const trimmed = typeof refreshToken === 'string' ? refreshToken.trim() : undefined;
+    if (refreshToken !== undefined && !trimmed) {
+      throw new BadRequestError('Refresh token cannot be empty');
     }
-    revokedRefreshTokens.set(hashToken(trimmed), expiresAtMs);
+
+    if (!trimmed && !authSessionId) {
+      throw new BadRequestError('Refresh token or active session identifier is required to log out');
+    }
+
+    if (typeof (prisma as any).refreshSession?.updateMany !== 'function') return;
+
+    if (trimmed) {
+      // Verify cryptographic refresh JWT before trusting or matching DB session
+      const refreshPayload = verifyRefreshToken(trimmed);
+      if (actorUserId && refreshPayload.userId !== actorUserId) {
+        throw new UnauthorizedError('Refresh token does not belong to the authenticated user');
+      }
+
+      const result = await revokeSingleRefreshSession(prisma, trimmed, actorUserId);
+      if (!result.found || result.foreign) {
+        throw new UnauthorizedError('Invalid or unrecognized refresh token for this account');
+      }
+
+      if (
+        result.sessionId &&
+        typeof (realtimeEmitter as any).disconnectSessionSockets === 'function'
+      ) {
+        realtimeEmitter.disconnectSessionSockets(actorUserId ?? '', result.sessionId, 'LOGOUT');
+      }
+      return;
+    }
+
+    if (!authSessionId || !actorUserId) {
+      throw new BadRequestError('Active session identifier is required to log out');
+    }
+
+    const byIdResult = await revokeRefreshSessionById(prisma, authSessionId, actorUserId);
+    if (!byIdResult.found || byIdResult.foreign) {
+      throw new UnauthorizedError('Active session not found or already invalid');
+    }
+
+    if (
+      byIdResult.sessionId &&
+      typeof (realtimeEmitter as any).disconnectSessionSockets === 'function'
+    ) {
+      realtimeEmitter.disconnectSessionSockets(actorUserId, byIdResult.sessionId, 'LOGOUT');
+    }
   }
 
   async refreshToken(refreshToken: string) {
-    const tokenHash = hashToken(refreshToken);
-    const revokedUntil = revokedRefreshTokens.get(tokenHash);
-    if (revokedUntil && revokedUntil > Date.now()) {
+    const payload = verifyRefreshToken(refreshToken);
+    const tokenHash = hashRefreshToken(refreshToken);
+    const now = new Date();
+
+    const existingSession = await (prisma as any).refreshSession.findUnique({
+      where: { tokenHash },
+    });
+
+    if (!existingSession) {
+      throw new UnauthorizedError('Refresh session not found or revoked');
+    }
+
+    if (existingSession.revokedAt || existingSession.replacedBySessionId) {
+      // Reuse of a rotated/logged-out refresh token compromises the session family:
+      // revoke family, bump User.tokenVersion (revoking all access JWTs), and record security audit atomically.
+      await prisma.$transaction(async (tx) => {
+        await (tx as any).refreshSession.updateMany({
+          where: {
+            tokenFamilyId: existingSession.tokenFamilyId,
+            revokedAt: null,
+          },
+          data: { revokedAt: now },
+        });
+        await revokeAllUserSessionsTx(tx, existingSession.userId);
+        if (typeof (tx as any).auditLog?.create === 'function') {
+          await recordAuditLog(tx, {
+            actorUserId: existingSession.userId,
+            action: 'REFRESH_TOKEN_REUSE_DETECTED',
+            entityType: 'RefreshSession',
+            entityId: existingSession.id,
+            metadata: { tokenFamilyId: existingSession.tokenFamilyId },
+          });
+        }
+      });
+
+      if (typeof (realtimeEmitter as any).disconnectUserSockets === 'function') {
+        realtimeEmitter.disconnectUserSockets(existingSession.userId, 'REFRESH_TOKEN_REUSE');
+      }
+
       throw new UnauthorizedError('Refresh token has been revoked');
     }
 
-    const payload = verifyRefreshToken(refreshToken);
+    if (existingSession.expiresAt <= now) {
+      await (prisma as any).refreshSession.updateMany({
+        where: { id: existingSession.id, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      throw new UnauthorizedError('Refresh token expired');
+    }
 
     const user = await prisma.user.findUnique({
       where: { id: payload.userId },
@@ -135,22 +227,92 @@ export class AuthService {
         email: true,
         platformRole: true,
         status: true,
+        tokenVersion: true,
       },
     });
 
     if (!user || user.status !== 'ACTIVE') {
+      await (prisma as any).refreshSession.updateMany({
+        where: { userId: existingSession.userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
       throw new UnauthorizedError('User account not found or deactivated');
     }
 
+    const dbTokenVersion = (user as { tokenVersion?: number }).tokenVersion ?? 1;
+    const jwtTokenVersion = payload.tokenVersion ?? 1;
+    if (dbTokenVersion !== jwtTokenVersion) {
+      await (prisma as any).refreshSession.updateMany({
+        where: { id: existingSession.id, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      throw new UnauthorizedError('Refresh token has been revoked');
+    }
+
+    const nextSessionId = crypto.randomUUID();
     const tokenPayload = {
       userId: user.id,
       email: user.email,
       platformRole: user.platformRole,
+      tokenVersion: dbTokenVersion,
+      sessionId: nextSessionId,
     };
 
     const newAccessToken = generateAccessToken(tokenPayload);
     const newRefreshToken = generateRefreshToken(tokenPayload);
-    this.revokeRefreshToken(refreshToken);
+
+    const rotateResult = await prisma.$transaction(async (tx) => {
+      const claimed = await (tx as any).refreshSession.updateMany({
+        where: {
+          id: existingSession.id,
+          revokedAt: null,
+          replacedBySessionId: null,
+        },
+        data: {
+          revokedAt: now,
+          replacedBySessionId: nextSessionId,
+        },
+      });
+
+      if (!claimed || claimed.count === 0) {
+        await (tx as any).refreshSession.updateMany({
+          where: {
+            tokenFamilyId: existingSession.tokenFamilyId,
+            revokedAt: null,
+          },
+          data: { revokedAt: now },
+        });
+        await revokeAllUserSessionsTx(tx, existingSession.userId);
+        if (typeof (tx as any).auditLog?.create === 'function') {
+          await recordAuditLog(tx, {
+            actorUserId: existingSession.userId,
+            action: 'REFRESH_TOKEN_REUSE_DETECTED',
+            entityType: 'RefreshSession',
+            entityId: existingSession.id,
+            metadata: { tokenFamilyId: existingSession.tokenFamilyId },
+          });
+        }
+        return { compromiseDetected: true as const };
+      }
+
+      await (tx as any).refreshSession.create({
+        data: {
+          id: nextSessionId,
+          userId: user.id,
+          tokenHash: hashRefreshToken(newRefreshToken),
+          tokenFamilyId: existingSession.tokenFamilyId,
+          expiresAt: getTokenExpiryDate(newRefreshToken),
+        },
+      });
+      return { compromiseDetected: false as const };
+    });
+
+    if (rotateResult?.compromiseDetected) {
+      if (typeof (realtimeEmitter as any).disconnectUserSockets === 'function') {
+        realtimeEmitter.disconnectUserSockets(existingSession.userId, 'REFRESH_TOKEN_REUSE');
+      }
+      throw new UnauthorizedError('Refresh token has been revoked');
+    }
 
     return {
       accessToken: newAccessToken,
@@ -262,6 +424,7 @@ export class AuthService {
         where: { id: user.id },
         data: { passwordHash },
       });
+      await revokeAllUserSessionsTx(tx, user.id);
       await recordAuditLog(tx, {
         actorUserId: user.id,
         action: 'PASSWORD_RESET_COMPLETED',
@@ -270,6 +433,10 @@ export class AuthService {
         metadata: { email: normalizedEmail },
       });
     });
+
+    if (typeof (realtimeEmitter as any).disconnectUserSockets === 'function') {
+      realtimeEmitter.disconnectUserSockets(user.id, 'PASSWORD_RESET');
+    }
 
     return { reset: true };
   }
@@ -299,6 +466,7 @@ export class AuthService {
         where: { id: user.id },
         data: { passwordHash },
       });
+      await revokeAllUserSessionsTx(tx, user.id);
       await recordAuditLog(tx, {
         actorUserId: user.id,
         action: 'PASSWORD_CHANGED',
@@ -307,6 +475,10 @@ export class AuthService {
         metadata: { email: user.email },
       });
     });
+
+    if (typeof (realtimeEmitter as any).disconnectUserSockets === 'function') {
+      realtimeEmitter.disconnectUserSockets(user.id, 'PASSWORD_CHANGED');
+    }
 
     return { changed: true };
   }

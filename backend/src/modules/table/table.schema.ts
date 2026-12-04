@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TableStatus } from '@prisma/client';
+import { TableOccupancyStatus, TableStatus } from '@prisma/client';
 
 export const listTablesQuerySchema = z.object({
   branchId: z.string().uuid().optional(),
@@ -14,6 +14,7 @@ export const createTableSchema = z.object({
     .regex(/^[A-Za-z0-9_-]+$/, 'Table code must be alphanumeric (e.g., T01)'),
   displayName: z.string().min(1).max(60),
   capacity: z.coerce.number().int().min(1).max(50).default(4),
+  occupancyStatus: z.nativeEnum(TableOccupancyStatus).default(TableOccupancyStatus.AVAILABLE),
   expiresAt: z.string().datetime().optional(),
 });
 
@@ -21,6 +22,7 @@ export const updateTableSchema = z.object({
   displayName: z.string().min(1).max(60).optional(),
   capacity: z.coerce.number().int().min(1).max(50).optional(),
   status: z.nativeEnum(TableStatus).optional(),
+  occupancyStatus: z.nativeEnum(TableOccupancyStatus).optional(),
 });
 
 export const rotateQrSchema = z.object({

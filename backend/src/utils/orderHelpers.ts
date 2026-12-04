@@ -18,8 +18,20 @@ export function mapOrderStatusToCustomerStage(status: OrderStatus) {
 
 /**
  * Generates a unique human-readable order number (e.g. SQ-1001) inside a transaction.
+ * Uses the global PostgreSQL sequence `customer_order_seq` for lock-free concurrency & rollover >9999.
  */
 export async function generateNextOrderNumber(tx: Prisma.TransactionClient): Promise<string> {
+  if (typeof (tx as any).$queryRaw === 'function') {
+    const rows = await (tx as any).$queryRaw<Array<{ seq: bigint | number | string }>>`
+      SELECT nextval('customer_order_seq')::bigint AS seq
+    `;
+    const rawSeq = rows?.[0]?.seq;
+    if (rawSeq !== undefined && rawSeq !== null) {
+      return `SQ-${rawSeq.toString()}`;
+    }
+  }
+
+  // Fallback only for partial unit-test transaction mocks without $queryRaw
   const latestOrder = await tx.customerOrder.findFirst({
     where: {
       orderNumber: { startsWith: 'SQ-' },
@@ -40,9 +52,76 @@ export async function generateNextOrderNumber(tx: Prisma.TransactionClient): Pro
 }
 
 /**
+ * Computes authoritative collected balance, refund total, and excess reconciliation metrics
+ * from persisted payments.
+ * Excess or closed-order captures awaiting manual reconciliation are excluded from normal
+ * collected order balance (`isReconciliationExcess = true`).
+ */
+export function summarizeOrderPayments(
+  payments: any[] | undefined,
+  grandTotal: Prisma.Decimal | string | number
+) {
+  const list = Array.isArray(payments) ? payments : [];
+  const totalDec = new Decimal(grandTotal ?? 0);
+  const totalPaise = totalDec.times(100).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
+
+  let paidPaise = 0;
+  let totalRefundedPaise = 0;
+  let excessPaise = 0;
+  let hasReconciliationExcess = false;
+  let hasRefundedStatus = false;
+
+  const toPaiseVal = (v: unknown) =>
+    new Decimal((v as Prisma.Decimal | string | number) ?? 0)
+      .times(100)
+      .toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+      .toNumber();
+
+  for (const p of list) {
+    if (!p) continue;
+    if (p.status === 'SUCCEEDED') {
+      const grossPaise = toPaiseVal(p.amount ?? 0);
+      const refPaise = Math.min(grossPaise, Math.max(0, toPaiseVal(p.refundedAmount ?? 0)));
+      if (p.isReconciliationExcess) {
+        hasReconciliationExcess = true;
+        excessPaise += Math.max(0, grossPaise - refPaise);
+      } else {
+        paidPaise += Math.max(0, grossPaise - refPaise);
+      }
+      totalRefundedPaise += refPaise;
+    } else if (p.status === 'REFUNDED') {
+      hasRefundedStatus = true;
+      const grossPaise = toPaiseVal(p.amount ?? 0);
+      const explicitRefPaise = toPaiseVal(p.refundedAmount ?? 0);
+      totalRefundedPaise += explicitRefPaise > 0 ? Math.min(grossPaise, explicitRefPaise) : grossPaise;
+    }
+  }
+
+  const remainingPaise = Math.max(0, totalPaise - paidPaise);
+  const paymentStatus =
+    paidPaise <= 0
+      ? hasRefundedStatus || totalRefundedPaise > 0
+        ? 'REFUNDED'
+        : 'UNPAID'
+      : remainingPaise === 0
+      ? 'PAID'
+      : 'PARTIALLY_PAID';
+
+  return {
+    paidAmount: new Decimal(paidPaise).div(100).toFixed(2),
+    remainingBalance: new Decimal(remainingPaise).div(100).toFixed(2),
+    refundedAmount: new Decimal(totalRefundedPaise).div(100).toFixed(2),
+    hasReconciliationExcess,
+    excessAmount: new Decimal(excessPaise).div(100).toFixed(2),
+    paymentStatus,
+  };
+}
+
+/**
  * Shared serializer for CustomerOrder payloads across Guest and Restaurant/KDS endpoints.
  */
 export function serializeOrder(order: any) {
+  const paymentSummary = summarizeOrderPayments(order.payments, order.grandTotal);
   return {
     id: order.id,
     orderNumber: order.orderNumber,
@@ -51,6 +130,12 @@ export function serializeOrder(order: any) {
     diningTableId: order.diningTableId,
     guestSessionId: order.guestSessionId,
     status: order.status,
+    paymentStatus: paymentSummary.paymentStatus,
+    paidAmount: paymentSummary.paidAmount,
+    remainingBalance: paymentSummary.remainingBalance,
+    refundedAmount: paymentSummary.refundedAmount,
+    hasReconciliationExcess: paymentSummary.hasReconciliationExcess,
+    excessAmount: paymentSummary.excessAmount,
     customerStage: mapOrderStatusToCustomerStage(order.status),
     customerName: order.customerName,
     customerPhone: order.customerPhone,
@@ -109,6 +194,10 @@ export function serializeOrder(order: any) {
       status: p.status,
       amount: new Decimal(p.amount).toFixed(2),
       currency: p.currency,
+      isReconciliationExcess: Boolean(p.isReconciliationExcess),
+      refundedAmount: new Decimal(p.refundedAmount ?? 0).toFixed(2),
+      refundedAt: p.refundedAt ?? null,
+      reservedUntil: p.reservedUntil ?? null,
       verifiedAt: p.verifiedAt,
     })),
     statusHistory: order.statusHistory ?? [],

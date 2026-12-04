@@ -282,3 +282,144 @@ test('mappers map AWAITING_PAYMENT orders and restaurant paymentConfig summary s
   assert.equal(mappedRest.paymentConfig?.onboardingStatus, 'ACTIVE');
   assert.equal(mappedRest.paymentConfig?.isOnlineCheckoutReady, true);
 });
+
+test('mapBackendTableToUi preserves AVAILABLE, OCCUPIED, and RESERVED occupancy states (F-08)', () => {
+  const base = {
+    id: 'tbl-occ-1',
+    branchId: 'br-1',
+    tableCode: 'T05',
+    displayName: 'Window Booth',
+    capacity: 4,
+    status: 'ACTIVE',
+  };
+
+  assert.equal(mapBackendTableToUi('rst-1', { ...base, occupancyStatus: 'AVAILABLE' }).status, 'Available');
+  assert.equal(mapBackendTableToUi('rst-1', { ...base, occupancyStatus: 'OCCUPIED' }).status, 'Occupied');
+  assert.equal(mapBackendTableToUi('rst-1', { ...base, occupancyStatus: 'RESERVED' }).status, 'Reserved');
+  assert.equal(mapBackendTableToUi('rst-1', { ...base, status: 'INACTIVE', occupancyStatus: 'AVAILABLE' }).status, 'Reserved');
+});
+
+test('mapBackendPaymentsToUiStatus distinguishes Partially Paid from Paid across split settlements (F-04)', () => {
+  const partialOrder = mapBackendOrderToUi({
+    id: 'ord-split-1',
+    subtotal: '1000.00',
+    taxTotal: '0.00',
+    grandTotal: '1000.00',
+    status: 'SERVED',
+    payments: [
+      { id: 'p1', method: 'PAY_AT_RESTAURANT', status: 'SUCCEEDED', amount: '400.00' },
+    ],
+  });
+  assert.equal(partialOrder.paymentStatus, 'Partially Paid');
+
+  const fullSplitOrder = mapBackendOrderToUi({
+    id: 'ord-split-2',
+    subtotal: '1000.00',
+    taxTotal: '0.00',
+    grandTotal: '1000.00',
+    status: 'SERVED',
+    payments: [
+      { id: 'p1', method: 'ONLINE', status: 'SUCCEEDED', amount: '400.00' },
+      { id: 'p2', method: 'PAY_AT_RESTAURANT', status: 'SUCCEEDED', amount: '300.00' },
+      { id: 'p3', method: 'PAY_AT_RESTAURANT', status: 'SUCCEEDED', amount: '300.00' },
+    ],
+  });
+  assert.equal(fullSplitOrder.paymentStatus, 'Paid');
+  assert.equal(fullSplitOrder.paidAmount, 1000);
+  assert.equal(fullSplitOrder.remainingBalance, 0);
+
+  const partialRefundOrder = mapBackendOrderToUi({
+    id: 'ord-refund-partial',
+    subtotal: '1000.00',
+    taxTotal: '0.00',
+    grandTotal: '1000.00',
+    status: 'SERVED',
+    payments: [
+      {
+        id: 'p1',
+        method: 'ONLINE',
+        status: 'SUCCEEDED',
+        amount: '1000.00',
+        refundedAmount: '300.00',
+      },
+    ],
+  });
+  assert.equal(partialRefundOrder.paymentStatus, 'Partially Paid');
+  assert.equal(partialRefundOrder.paidAmount, 700);
+  assert.equal(partialRefundOrder.remainingBalance, 300);
+  assert.equal(partialRefundOrder.refundedAmount, 300);
+
+  const excessReconcileOrder = mapBackendOrderToUi({
+    id: 'ord-excess-1',
+    subtotal: '1000.00',
+    taxTotal: '0.00',
+    grandTotal: '1000.00',
+    status: 'CANCELLED',
+    payments: [
+      {
+        id: 'p1',
+        method: 'ONLINE',
+        status: 'SUCCEEDED',
+        amount: '1000.00',
+        isReconciliationExcess: true,
+      },
+    ],
+  });
+  assert.equal(excessReconcileOrder.paymentStatus, 'Pending');
+  assert.equal(excessReconcileOrder.paidAmount, 0);
+  assert.equal(excessReconcileOrder.remainingBalance, 1000);
+  assert.equal(excessReconcileOrder.hasReconciliationExcess, true);
+  assert.equal(excessReconcileOrder.excessAmount, 1000);
+});
+
+test('mappers preserve discountAmount and 0% tax rates without artificial 5% fallback', () => {
+  const discountedPartial = mapBackendOrderToUi({
+    id: 'ord-disc-part',
+    subtotal: '1000.00',
+    discountTotal: '100.00',
+    taxTotal: '45.00',
+    grandTotal: '945.00',
+    paidAmount: '500.00',
+    remainingBalance: '445.00',
+    paymentStatus: 'PARTIALLY_PAID',
+    status: 'SERVED',
+  });
+  assert.equal(discountedPartial.subtotal, 1000);
+  assert.equal(discountedPartial.discountAmount, 100);
+  assert.equal(discountedPartial.taxAmount, 45);
+  assert.equal(discountedPartial.totalAmount, 945);
+  assert.equal(discountedPartial.paidAmount, 500);
+  assert.equal(discountedPartial.remainingBalance, 445);
+  assert.equal(discountedPartial.taxRatePercent, 5);
+  assert.equal(discountedPartial.paymentStatus, 'Partially Paid');
+
+  const zeroTaxOrder = mapBackendOrderToUi({
+    id: 'ord-zero-tax',
+    subtotal: '500.00',
+    discountTotal: '0.00',
+    taxTotal: '0.00',
+    grandTotal: '500.00',
+    status: 'SERVED',
+  });
+  assert.equal(zeroTaxOrder.taxRatePercent, 0);
+  assert.equal(zeroTaxOrder.taxAmount, 0);
+  assert.equal(zeroTaxOrder.totalAmount, 500);
+
+  const zeroTaxRestaurant = mapBackendRestaurantToUi({
+    id: 'rst-zero-tax',
+    slug: 'zero-tax-cafe',
+    name: 'Zero Tax Cafe',
+    status: 'ACTIVE',
+    taxRules: [],
+  });
+  assert.equal(zeroTaxRestaurant.settings.taxRatePercent, 0);
+
+  const inactiveRuleRestaurant = mapBackendRestaurantToUi({
+    id: 'rst-inactive-tax',
+    slug: 'inactive-tax-cafe',
+    name: 'Inactive Tax Cafe',
+    status: 'ACTIVE',
+    taxRules: [{ rate: '18.00', calculationType: 'PERCENTAGE', isActive: false }],
+  });
+  assert.equal(inactiveRuleRestaurant.settings.taxRatePercent, 0);
+});

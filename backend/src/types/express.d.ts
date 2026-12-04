@@ -70,6 +70,7 @@ declare global {
   namespace Express {
     interface Request {
       user?: AuthUser;
+      authSessionId?: string;
       tenantContext?: TenantContext;
       guestSession?: GuestSessionContext;
     }

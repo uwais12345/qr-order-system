@@ -5,10 +5,12 @@ import {
   MerchantOnboardingStatus,
   PaymentMethod,
   RestaurantStatus,
+  TableOccupancyStatus,
   TableStatus,
 } from '@prisma/client';
 import { evaluateGuestPaymentMethods } from '../payment/paymentValidation.service.js';
 import { prisma } from '../../config/prisma.js';
+import { env } from '../../config/env.js';
 import {
   BadRequestError,
   ForbiddenError,
@@ -101,11 +103,23 @@ export function invalidateGuestMenuCache(restaurantId: string): void {
 
 export class GuestSessionService {
   async getPublicDemoQrs() {
+    if (!env.IS_PUBLIC_DEMO_QRS_ENABLED) {
+      throw new NotFoundError('Public demo QR discovery is disabled');
+    }
+
+    const allowedSlugs = env.ALLOWED_DEMO_QR_SLUGS;
+    if (allowedSlugs.length === 0) {
+      throw new NotFoundError('Public demo QR discovery is disabled');
+    }
+
     const now = new Date();
     const lanHosts = getLocalLanIpv4Hosts();
 
     const rows = await prisma.restaurant.findMany({
-      where: { status: RestaurantStatus.ACTIVE },
+      where: {
+        status: RestaurantStatus.ACTIVE,
+        slug: { in: allowedSlugs },
+      },
       orderBy: { createdAt: 'asc' },
       include: {
         subscriptions: {
@@ -235,6 +249,10 @@ export class GuestSessionService {
 
     if (table.status !== TableStatus.ACTIVE || branch.status !== 'ACTIVE') {
       throw new ForbiddenError('This dining table or branch is currently unavailable');
+    }
+
+    if (table.occupancyStatus === TableOccupancyStatus.RESERVED) {
+      throw new ForbiddenError('This table is currently reserved. Please check with restaurant staff.');
     }
 
     const latestSub = restaurant.subscriptions[0] ?? null;

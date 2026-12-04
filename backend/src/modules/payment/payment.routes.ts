@@ -11,6 +11,7 @@ import {
   createGatewayOrderSchema,
   paymentSummaryQuerySchema,
   paymentTransactionsQuerySchema,
+  settleCombinedOfflinePaymentSchema,
   settleOfflinePaymentSchema,
   updateRestaurantPaymentSettingsSchema,
   verifyGatewayPaymentSchema,
@@ -23,6 +24,7 @@ import {
   getRestaurantPaymentSettingsHandler,
   listRestaurantTransactionsHandler,
   razorpayWebhookHandler,
+  settleCombinedOfflinePaymentHandler,
   settleOfflinePaymentHandler,
   syncOnboardingStatusHandler,
   updateRestaurantPaymentSettingsHandler,
@@ -96,27 +98,27 @@ restaurantPaymentRouter.get(
 );
 restaurantPaymentRouter.patch(
   '/settings',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ body: updateRestaurantPaymentSettingsSchema }),
   updateRestaurantPaymentSettingsHandler
 );
 restaurantPaymentRouter.post(
   '/connect',
   onboardingLimiter,
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ body: connectRouteAccountSchema }),
   connectRouteAccountHandler
 );
 restaurantPaymentRouter.post(
   '/sync',
   onboardingLimiter,
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   syncOnboardingStatusHandler
 );
 restaurantPaymentRouter.post(
   '/disconnect',
   onboardingLimiter,
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   disconnectRouteAccountHandler
 );
 restaurantPaymentRouter.get(
@@ -134,7 +136,13 @@ restaurantPaymentRouter.get(
 );
 restaurantPaymentRouter.post(
   '/orders/:orderId/settle-offline',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ params: orderPaymentParams, body: settleOfflinePaymentSchema }),
   settleOfflinePaymentHandler
+);
+restaurantPaymentRouter.post(
+  '/settle-combined-offline',
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
+  validateRequest({ body: settleCombinedOfflinePaymentSchema }),
+  settleCombinedOfflinePaymentHandler
 );

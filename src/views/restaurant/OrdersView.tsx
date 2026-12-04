@@ -179,6 +179,18 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                             {order.paymentStatus}
                           </span>
                         </p>
+                        {order.paymentStatus === 'Partially Paid' &&
+                          order.remainingBalance !== undefined && (
+                            <p className="text-[10px] font-mono text-slate-500 mt-0.5">
+                              Paid {formatCurrency(order.paidAmount ?? 0, cur)} · Due{' '}
+                              {formatCurrency(order.remainingBalance, cur)}
+                            </p>
+                          )}
+                        {order.hasReconciliationExcess && (
+                          <p className="inline-block mt-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-semibold">
+                            Excess capture · Reconcile
+                          </p>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 font-mono text-xs text-slate-500 whitespace-nowrap tabular-nums">
                         {new Date(order.createdAt).toLocaleTimeString([], {
@@ -324,6 +336,18 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                     <p className="text-[10px] text-slate-400 mt-0.5">
                       {order.orderPaymentMethod ?? 'Pay at Restaurant'}
                     </p>
+                    {order.paymentStatus === 'Partially Paid' &&
+                      order.remainingBalance !== undefined && (
+                        <p className="text-[10px] font-mono text-slate-500 mt-0.5">
+                          Paid {formatCurrency(order.paidAmount ?? 0, cur)} · Due{' '}
+                          {formatCurrency(order.remainingBalance, cur)}
+                        </p>
+                      )}
+                    {order.hasReconciliationExcess && (
+                      <p className="mt-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-semibold inline-block">
+                        Excess capture · Reconcile
+                      </p>
+                    )}
                   </div>
                 </div>
 

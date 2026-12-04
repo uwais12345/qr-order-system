@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Printer, Receipt, X } from 'lucide-react';
 import {
-  calculateBillTotals,
+  calculateAuthoritativeBillTotals,
   formatBillingTableHeading,
   formatCurrency,
   formatOrderDisplayId,
+  roundCurrency,
   scopeBillsByRestaurant,
   scopeOrdersByRestaurant,
   selectOrdersForBilling,
@@ -21,7 +22,7 @@ interface BillingCashierViewProps {
 const PAYMENT_METHODS: PaymentMethod[] = ['UPI', 'Card', 'Cash', 'Online Payment'];
 
 export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaurant }) => {
-  const { state, createBillAndRecordPayment } = useServeQR();
+  const { state, backendMode, createBillAndRecordPayment } = useServeQR();
   const orders = scopeOrdersByRestaurant(state.orders, restaurant.id);
   const bills = scopeBillsByRestaurant(state.bills, restaurant.id);
   const cur = restaurant.settings.currencySymbol;
@@ -68,6 +69,15 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
   const [paymentStatusChoice, setPaymentStatusChoice] = useState<PaymentStatus>('Paid');
   const [partialAmount, setPartialAmount] = useState<string>('');
   const [activeReceipt, setActiveReceipt] = useState<Bill | null>(null);
+  const [isSettling, setIsSettling] = useState<boolean>(false);
+  const createNewSettlementKey = useCallback(
+    () =>
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `cashier-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    []
+  );
+  const [settlementKey, setSettlementKey] = useState<string>(() => createNewSettlementKey());
 
   const openTableNumbers = useMemo(
     () => tablesWithUnpaid.map(([tn]) => tn),
@@ -112,33 +122,77 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
   };
 
   const parsedDiscount = Math.min(100, Math.max(0, Number(discountPercent) || 0));
-  const calc = calculateBillTotals(selectedOrdersForBill, taxRate, parsedDiscount);
+  const calc = useMemo(
+    () =>
+      calculateAuthoritativeBillTotals(selectedOrdersForBill, parsedDiscount, {
+        preservePersistedOrders: true,
+        fallbackTaxRatePercent: taxRate,
+      }),
+    [parsedDiscount, selectedOrdersForBill, taxRate]
+  );
+  const alreadyPaidTotal = calc.alreadyPaidTotal;
+  const remainingPayable = calc.remainingPayable;
+  const hasReconciliationAlert = selectedOrdersForBill.some((o) => Boolean(o.hasReconciliationExcess));
 
-  const handleRecordPayment = () => {
-    if (selectedOrdersForBill.length === 0) return;
+  const effectivePaymentStatusChoice: PaymentStatus =
+    backendMode && (paymentStatusChoice === 'Pending' || paymentStatusChoice === 'Refunded')
+      ? 'Paid'
+      : paymentStatusChoice;
+
+  const attemptSignature = [
+    restaurant.id,
+    billingMode,
+    selectedOrdersForBill.map((o) => o.id).join(','),
+    calc.effectiveDiscountToApply,
+    effectivePaymentStatusChoice,
+    effectivePaymentStatusChoice === 'Partially Paid' ? partialAmount : '',
+    paymentMethod,
+  ].join('|');
+
+  const prevSignatureRef = useRef<string>(attemptSignature);
+  useEffect(() => {
+    if (prevSignatureRef.current !== attemptSignature) {
+      prevSignatureRef.current = attemptSignature;
+      setSettlementKey(createNewSettlementKey());
+    }
+  }, [attemptSignature, createNewSettlementKey]);
+
+  const refreshSettlementKey = () => {
+    setSettlementKey(createNewSettlementKey());
+  };
+
+  const handleRecordPayment = async () => {
+    if (selectedOrdersForBill.length === 0 || isSettling) return;
     const paidAmount =
-      paymentStatusChoice === 'Paid'
-        ? calc.totalAmount
-        : paymentStatusChoice === 'Partially Paid'
-        ? Math.min(calc.totalAmount, Math.max(0, Number(partialAmount) || Math.round(calc.totalAmount / 2)))
+      effectivePaymentStatusChoice === 'Paid'
+        ? remainingPayable
+        : effectivePaymentStatusChoice === 'Partially Paid'
+        ? Math.min(remainingPayable, Math.max(0, Number(partialAmount) || Math.round(remainingPayable / 2)))
         : 0;
 
-    const bill = createBillAndRecordPayment({
-      restaurantId: restaurant.id,
-      branchId: restaurant.branches[0]?.id ?? selectedOrdersForBill[0].branchId,
-      tableNumber: activeTableLabel || selectedOrdersForBill[0].tableNumber,
-      mode: billingMode,
-      orderIds: selectedOrdersForBill.map((o) => o.id),
-      discountPercent: parsedDiscount,
-      paymentMethod,
-      paidAmount,
-      overridePaymentStatus: paymentStatusChoice,
-    });
+    setIsSettling(true);
+    try {
+      const bill = await createBillAndRecordPayment({
+        restaurantId: restaurant.id,
+        branchId: restaurant.branches[0]?.id ?? selectedOrdersForBill[0].branchId,
+        tableNumber: activeTableLabel || selectedOrdersForBill[0].tableNumber,
+        mode: billingMode,
+        orderIds: selectedOrdersForBill.map((o) => o.id),
+        discountPercent: calc.effectiveDiscountToApply,
+        paymentMethod,
+        paidAmount,
+        overridePaymentStatus: effectivePaymentStatusChoice,
+        idempotencyKey: settlementKey,
+      });
 
-    if (bill) {
-      setActiveReceipt(bill);
-      setDiscountPercent('0');
-      setPartialAmount('');
+      if (bill) {
+        setActiveReceipt(bill);
+        setDiscountPercent('0');
+        setPartialAmount('');
+        refreshSettlementKey();
+      }
+    } finally {
+      setIsSettling(false);
     }
   };
 
@@ -232,7 +286,14 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
             <div className="space-y-2.5">
               {tablesWithUnpaid.map(([tableNum, tableOrders]) => {
                 const selected = effectiveSelectedTables.includes(tableNum);
-                const combinedTotal = tableOrders.reduce((s, o) => s + o.totalAmount, 0);
+                const combinedRemaining = roundCurrency(
+                  tableOrders.reduce(
+                    (s, o) =>
+                      s +
+                      (o.remainingBalance ?? Math.max(0, roundCurrency(o.totalAmount - (o.paidAmount ?? 0)))),
+                    0
+                  )
+                );
                 return (
                   <label
                     key={tableNum}
@@ -255,7 +316,7 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
                           Table {tableNum}
                         </span>
                         <span className="font-mono font-bold text-[#087F5B] tabular-nums">
-                          {formatCurrency(combinedTotal, cur)}
+                          {formatCurrency(combinedRemaining, cur)}
                         </span>
                       </div>
                       <p className="text-xs text-slate-600 mt-1">
@@ -271,6 +332,10 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
             <div className="space-y-2.5">
               {unpaidOrders.map((order) => {
                 const selected = order.id === effectiveIndividualOrder?.id;
+                const dueAmount =
+                  order.remainingBalance ??
+                  Math.max(0, roundCurrency(order.totalAmount - (order.paidAmount ?? 0)));
+                const paidSoFar = Math.max(0, roundCurrency(order.totalAmount - dueAmount));
                 return (
                   <button
                     key={order.id}
@@ -287,13 +352,19 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
                         {formatOrderDisplayId(order)} · Table {order.tableNumber}
                       </span>
                       <span className="font-mono font-bold text-[#087F5B] tabular-nums">
-                        {formatCurrency(order.totalAmount, cur)}
+                        {formatCurrency(dueAmount, cur)}
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 mt-1">
                       {order.customerName || 'Walk-in Guest'} · {order.items.length} item
                       {order.items.length > 1 ? 's' : ''} · {order.status}
+                      {paidSoFar > 0 ? ` · Paid ${formatCurrency(paidSoFar, cur)}` : ''}
                     </p>
+                    {order.hasReconciliationExcess && (
+                      <p className="mt-1 inline-block px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[11px] font-semibold">
+                        Excess capture requires reconciliation
+                      </p>
+                    )}
                   </button>
                 );
               })}
@@ -328,7 +399,7 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
                   </p>
                 </div>
                 <span className="text-xs text-slate-500">
-                  Tax: {restaurant.settings.taxLabel} ({taxRate}%)
+                  Tax: {restaurant.settings.taxLabel} ({calc.taxRatePercent}%)
                 </span>
               </div>
 
@@ -369,18 +440,24 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
                 </div>
 
                 <div className="flex items-center justify-between gap-4 text-slate-600">
-                  <label htmlFor="bill-discount" className="text-sm">
-                    Discount (%)
-                  </label>
+                  <div>
+                    <label htmlFor="bill-discount" className="text-sm">
+                      Discount (%)
+                    </label>
+                    {calc.discountLocked && calc.discountLockReason && (
+                      <p className="text-[11px] text-amber-700">{calc.discountLockReason}</p>
+                    )}
+                  </div>
                   <div className="flex items-center gap-3">
                     <input
                       id="bill-discount"
                       type="number"
                       min="0"
                       max="100"
-                      value={discountPercent}
+                      disabled={calc.discountLocked}
+                      value={calc.discountLocked ? String(calc.discountPercent) : discountPercent}
                       onChange={(e) => setDiscountPercent(e.target.value)}
-                      className="w-20 px-2.5 py-1 text-right font-mono text-sm border border-slate-300 rounded-md"
+                      className="w-20 px-2.5 py-1 text-right font-mono text-sm border border-slate-300 rounded-md disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                     />
                     <span className="font-mono text-xs text-slate-500 tabular-nums w-20 text-right">
                       -{formatCurrency(calc.discountAmount, cur)}
@@ -398,12 +475,36 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
                 </div>
 
                 <div className="pt-3 border-t border-slate-200 flex items-center justify-between text-base font-bold text-[#172B4D]">
-                  <span>Total Payable</span>
-                  <span className="font-mono text-xl text-[#087F5B] tabular-nums">
+                  <span>Bill Total</span>
+                  <span className="font-mono text-lg text-[#172B4D] tabular-nums">
                     {formatCurrency(calc.totalAmount, cur)}
                   </span>
                 </div>
+                {alreadyPaidTotal > 0 && (
+                  <>
+                    <div className="flex items-center justify-between text-sm text-emerald-700">
+                      <span>Already Paid</span>
+                      <span className="font-mono tabular-nums">
+                        -{formatCurrency(alreadyPaidTotal, cur)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-base font-bold text-[#172B4D]">
+                      <span>Remaining Balance Due</span>
+                      <span className="font-mono text-xl text-[#087F5B] tabular-nums">
+                        {formatCurrency(remainingPayable, cur)}
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
+
+              {hasReconciliationAlert && (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                  <strong>Reconciliation Required:</strong> An excess or late gateway capture on one
+                  of the selected orders is excluded from collected totals and requires manual
+                  reconciliation.
+                </div>
+              )}
 
               {/* Payment Method & Status */}
               <div className="pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -439,14 +540,22 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
                     </label>
                     <select
                       id="pay-status-select"
-                      value={paymentStatusChoice}
-                      onChange={(e) => setPaymentStatusChoice(e.target.value as PaymentStatus)}
+                      value={
+                        backendMode &&
+                        (paymentStatusChoice === 'Pending' || paymentStatusChoice === 'Refunded')
+                          ? 'Paid'
+                          : paymentStatusChoice
+                      }
+                      onChange={(e) => {
+                        setPaymentStatusChoice(e.target.value as PaymentStatus);
+                        refreshSettlementKey();
+                      }}
                       className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                     >
                       <option value="Paid">Paid (Full Settlement)</option>
                       <option value="Partially Paid">Partially Paid</option>
-                      <option value="Pending">Pending</option>
-                      <option value="Refunded">Refunded</option>
+                      {!backendMode && <option value="Pending">Pending</option>}
+                      {!backendMode && <option value="Refunded">Refunded</option>}
                     </select>
                   </div>
 
@@ -462,10 +571,10 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
                         id="partial-amt"
                         type="number"
                         min="1"
-                        max={calc.totalAmount}
+                        max={remainingPayable}
                         value={partialAmount}
                         onChange={(e) => setPartialAmount(e.target.value)}
-                        placeholder={String(Math.round(calc.totalAmount / 2))}
+                        placeholder={String(Math.round(remainingPayable / 2))}
                         className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
                       />
                     </div>
@@ -475,11 +584,14 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
 
               <button
                 type="button"
+                disabled={isSettling}
                 onClick={handleRecordPayment}
-                className="w-full py-3 px-4 text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-3 px-4 text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 disabled:cursor-not-allowed rounded-lg transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Receipt className="w-4 h-4" />
-                Record Payment &amp; Generate Receipt ({formatCurrency(calc.totalAmount, cur)})
+                {isSettling
+                  ? 'Recording Settlement...'
+                  : `Record Payment & Generate Receipt (${formatCurrency(remainingPayable, cur)})`}
               </button>
             </div>
           )}

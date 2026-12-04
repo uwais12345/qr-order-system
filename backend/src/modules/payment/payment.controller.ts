@@ -60,6 +60,23 @@ export async function settleOfflinePaymentHandler(req: Request, res: Response, n
   }
 }
 
+export async function settleCombinedOfflinePaymentHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const result = await paymentService.settleCombinedOfflinePayment(
+      req.tenantContext!.restaurantId,
+      req.body,
+      req.user!.id
+    );
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function getPaymentSummaryHandler(req: Request, res: Response, next: NextFunction) {
   try {
     const branchId = typeof req.query.branchId === 'string' ? req.query.branchId : undefined;

@@ -153,6 +153,7 @@ const {
           passwordHash: data.passwordHash,
           platformRole: data.platformRole,
           status: 'ACTIVE',
+          tokenVersion: 1,
           memberships: [],
         };
         userMap.set(row.id, row);
@@ -161,7 +162,15 @@ const {
       update: vi.fn(async ({ where, data }: any) => {
         const user = userMap.get(where.id);
         if (!user) throw new Error('User not found');
-        Object.assign(user, data);
+        const nextData = { ...data };
+        if (
+          data.tokenVersion &&
+          typeof data.tokenVersion === 'object' &&
+          'increment' in data.tokenVersion
+        ) {
+          nextData.tokenVersion = (user.tokenVersion ?? 1) + Number(data.tokenVersion.increment || 1);
+        }
+        Object.assign(user, nextData);
         return user;
       }),
     },
@@ -291,6 +300,7 @@ describe('OTP Verification End-to-End Scenarios', () => {
       passwordHash: await hashPassword('serveqr2026'),
       platformRole: PlatformRole.SUPER_ADMIN,
       status: 'ACTIVE',
+      tokenVersion: 1,
       memberships: [],
     });
 
@@ -301,6 +311,7 @@ describe('OTP Verification End-to-End Scenarios', () => {
       passwordHash: await hashPassword('InitialPass#1'),
       platformRole: PlatformRole.RESTAURANT_USER,
       status: 'ACTIVE',
+      tokenVersion: 1,
       memberships: [],
     });
 
@@ -566,10 +577,23 @@ describe('OTP Verification End-to-End Scenarios', () => {
       });
     expect(replayConfirm.status).toBe(400);
 
+    // Prior access token is immediately rejected after password reset (F-02 tokenVersion bump)
+    const staleMeRes = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${staffToken}`);
+    expect(staleMeRes.status).toBe(401);
+
+    const postResetStaffToken = generateAccessToken({
+      userId: ownerUserId,
+      email: 'owner@abc.in',
+      platformRole: PlatformRole.RESTAURANT_USER,
+      tokenVersion: updatedUser.tokenVersion,
+    });
+
     // Change password checks current password and uniqueness
     const wrongCurrent = await request(app)
       .post('/api/v1/auth/change-password')
-      .set('Authorization', `Bearer ${staffToken}`)
+      .set('Authorization', `Bearer ${postResetStaffToken}`)
       .send({
         currentPassword: 'WrongPassword',
         newPassword: 'FinalPassword#22',
@@ -578,7 +602,7 @@ describe('OTP Verification End-to-End Scenarios', () => {
 
     const samePassword = await request(app)
       .post('/api/v1/auth/change-password')
-      .set('Authorization', `Bearer ${staffToken}`)
+      .set('Authorization', `Bearer ${postResetStaffToken}`)
       .send({
         currentPassword: 'UpdatedPassword#99',
         newPassword: 'UpdatedPassword#99',
@@ -587,7 +611,7 @@ describe('OTP Verification End-to-End Scenarios', () => {
 
     const changedOk = await request(app)
       .post('/api/v1/auth/change-password')
-      .set('Authorization', `Bearer ${staffToken}`)
+      .set('Authorization', `Bearer ${postResetStaffToken}`)
       .send({
         currentPassword: 'UpdatedPassword#99',
         newPassword: 'FinalPassword#22',

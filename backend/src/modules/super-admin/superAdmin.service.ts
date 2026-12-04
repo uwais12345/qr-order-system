@@ -363,6 +363,13 @@ export class SuperAdminService {
       status: updated.status,
       payAtRestaurantEnabled: updated.payAtRestaurantEnabled,
     });
+    if (
+      updated.status !== existing.status &&
+      updated.status === RestaurantStatus.INACTIVE &&
+      typeof (realtimeEmitter as any).evictRestaurantStaffSockets === 'function'
+    ) {
+      await realtimeEmitter.evictRestaurantStaffSockets(restaurantId, 'RESTAURANT_SUSPENDED');
+    }
     return updated;
   }
 

@@ -21,6 +21,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
         displayName: true,
         platformRole: true,
         status: true,
+        tokenVersion: true,
         memberships: {
           where: { status: 'ACTIVE' },
           select: {
@@ -55,7 +56,32 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
       throw new UnauthorizedError('User account not found or deactivated');
     }
 
+    const dbTokenVersion = (user as { tokenVersion?: number }).tokenVersion ?? 1;
+    const jwtTokenVersion = payload.tokenVersion ?? 1;
+    if (dbTokenVersion !== jwtTokenVersion) {
+      throw new UnauthorizedError('Session has been revoked; please sign in again');
+    }
+
+    if (
+      payload.sessionId &&
+      typeof (prisma as any).refreshSession?.findUnique === 'function'
+    ) {
+      const boundSession = await (prisma as any).refreshSession.findUnique({
+        where: { id: payload.sessionId },
+        select: { id: true, userId: true, revokedAt: true, expiresAt: true },
+      });
+      if (
+        boundSession &&
+        (boundSession.userId !== user.id ||
+          boundSession.revokedAt !== null ||
+          (boundSession.expiresAt && new Date(boundSession.expiresAt) <= new Date()))
+      ) {
+        throw new UnauthorizedError('Session has been revoked; please sign in again');
+      }
+    }
+
     req.user = user;
+    req.authSessionId = payload.sessionId;
     next();
   } catch (error) {
     next(error);

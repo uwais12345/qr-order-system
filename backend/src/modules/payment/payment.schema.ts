@@ -3,6 +3,7 @@ import { MerchantOnboardingStatus } from '@prisma/client';
 
 export const createGatewayOrderSchema = z.object({
   orderId: z.string().uuid('Valid orderId is required'),
+  amount: z.coerce.number().positive('Payment amount must be positive').finite().optional(),
   idempotencyKey: z.string().min(8).max(120).optional(),
 });
 
@@ -15,7 +16,18 @@ export const verifyGatewayPaymentSchema = z.object({
 
 export const settleOfflinePaymentSchema = z.object({
   channel: z.enum(['CASH', 'UPI_COUNTER', 'CARD_POS']).default('CASH'),
+  amount: z.coerce.number().positive('Settlement amount must be positive').finite().optional(),
   reference: z.string().trim().max(120).optional(),
+  idempotencyKey: z.string().trim().min(8).max(120).optional(),
+});
+
+export const settleCombinedOfflinePaymentSchema = z.object({
+  orderIds: z.array(z.string().uuid('Valid orderId is required')).min(1).max(50),
+  channel: z.enum(['CASH', 'UPI_COUNTER', 'CARD_POS']).default('CASH'),
+  amount: z.coerce.number().positive('Settlement amount must be positive').finite().optional(),
+  discountPercent: z.coerce.number().min(0).max(100).finite().optional().default(0),
+  reference: z.string().trim().max(120).optional(),
+  idempotencyKey: z.string().trim().min(8).max(120).optional(),
 });
 
 export const paymentSummaryQuerySchema = z.object({
@@ -120,6 +132,9 @@ export const superAdminPaymentAccessSchema = z
 export type CreateGatewayOrderInput = z.infer<typeof createGatewayOrderSchema>;
 export type VerifyGatewayPaymentInput = z.infer<typeof verifyGatewayPaymentSchema>;
 export type SettleOfflinePaymentInput = z.infer<typeof settleOfflinePaymentSchema>;
+export type SettleCombinedOfflinePaymentInput = z.infer<
+  typeof settleCombinedOfflinePaymentSchema
+>;
 export type ConnectRouteAccountInput = z.infer<typeof connectRouteAccountSchema>;
 export type UpdateRestaurantPaymentSettingsInput = z.infer<
   typeof updateRestaurantPaymentSettingsSchema

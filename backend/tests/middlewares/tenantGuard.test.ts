@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Request, Response, NextFunction } from 'express';
-import { PlatformRole, RestaurantRole, SubscriptionStatus } from '@prisma/client';
+import { PlatformRole, RestaurantRole, RestaurantStatus, SubscriptionStatus } from '@prisma/client';
 import { requireTenant } from '../../src/middlewares/tenantGuard.js';
 import { prisma } from '../../src/config/prisma.js';
 import { ForbiddenError, SubscriptionInactiveError, UnauthorizedError } from '../../src/utils/errors.js';
@@ -186,5 +186,73 @@ describe('Tenant Isolation Middleware (requireTenant)', () => {
     await middleware(mockReq as Request, mockRes as Response, nextFn);
 
     expect(nextFn).toHaveBeenCalledWith(expect.any(SubscriptionInactiveError));
+  });
+
+  it('blocks operational mutations on INACTIVE (suspended) restaurants while preserving SUPER_ADMIN and subscription separation (F-02)', async () => {
+    (prisma.restaurant.findFirst as any).mockResolvedValue({
+      id: 'rst-susp',
+      tenantId: 'tenant-s',
+      name: 'Suspended Diner',
+      slug: 'suspended-diner',
+      status: RestaurantStatus.INACTIVE,
+      subscriptions: [{ id: 's-ok', status: SubscriptionStatus.ACTIVE, endsAt: null }],
+    });
+
+    mockReq = {
+      user: {
+        id: 'owner-s',
+        email: 'owner@susp.in',
+        displayName: 'Suspended Owner',
+        platformRole: PlatformRole.RESTAURANT_USER,
+        memberships: [
+          {
+            id: 'mem-s',
+            restaurantId: 'rst-susp',
+            role: RestaurantRole.OWNER,
+            status: 'ACTIVE',
+            restaurant: {
+              id: 'rst-susp',
+              tenantId: 'tenant-s',
+              name: 'Suspended Diner',
+              slug: 'suspended-diner',
+              status: 'INACTIVE',
+              subscriptions: [{ id: 's-ok', status: SubscriptionStatus.ACTIVE, endsAt: null }],
+            },
+          },
+        ],
+      },
+      params: { restaurantId: 'rst-susp' },
+    };
+
+    const strictMiddleware = requireTenant({
+      allowedRoles: [RestaurantRole.OWNER],
+      requireActiveRestaurant: true,
+    });
+    await strictMiddleware(mockReq as Request, mockRes as Response, nextFn);
+    expect(nextFn).toHaveBeenCalledWith(expect.any(ForbiddenError));
+
+    // Read-only route without requireActiveRestaurant still allows inspection
+    const readNext = vi.fn();
+    const readMiddleware = requireTenant({ allowedRoles: [RestaurantRole.OWNER] });
+    await readMiddleware(mockReq as Request, mockRes as Response, readNext);
+    expect(readNext).toHaveBeenCalledWith();
+
+    // SUPER_ADMIN bypasses suspension on strict operational routes too
+    const saNext = vi.fn();
+    await strictMiddleware(
+      {
+        user: {
+          id: 'sa-1',
+          email: 'sa@serveqr.io',
+          displayName: 'Super Admin',
+          platformRole: PlatformRole.SUPER_ADMIN,
+          memberships: [],
+        },
+        params: { restaurantId: 'rst-susp' },
+      } as unknown as Request,
+      mockRes as Response,
+      saNext
+    );
+    expect(saNext).toHaveBeenCalledWith();
   });
 });

@@ -28,7 +28,7 @@ router.use(requireAuth);
 router.post(
   '/sign-upload',
   mediaUploadLimiter,
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ body: signMediaUploadSchema }),
   signMediaUploadHandler
 );

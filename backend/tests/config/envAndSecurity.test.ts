@@ -208,4 +208,34 @@ describe('Production Secret Readiness & Single-Node Guard (Tasks 2 & 3)', () => 
       expect(validFull.data.IS_CLOUDINARY_CONFIGURED).toBe(true);
     }
   });
+
+  it('disables public demo QRs by default and requires explicit allowlisted slugs when enabled (F-01)', () => {
+    const defaultEnv = parseAndValidateEnv(VALID_PROD_ENV);
+    expect(defaultEnv.success).toBe(true);
+    if (defaultEnv.success) {
+      expect(defaultEnv.data.IS_PUBLIC_DEMO_QRS_ENABLED).toBe(false);
+      expect(defaultEnv.data.ALLOWED_DEMO_QR_SLUGS).toEqual(['abc-restaurant']);
+    }
+
+    const emptyAllowlist = parseAndValidateEnv({
+      ...VALID_PROD_ENV,
+      ENABLE_PUBLIC_DEMO_QRS: 'true',
+      DEMO_QR_SLUGS: '   ',
+    });
+    expect(emptyAllowlist.success).toBe(false);
+
+    const explicitAllowlist = parseAndValidateEnv({
+      ...VALID_PROD_ENV,
+      ENABLE_PUBLIC_DEMO_QRS: 'true',
+      DEMO_QR_SLUGS: 'abc-restaurant, Demo-Bistro ',
+    });
+    expect(explicitAllowlist.success).toBe(true);
+    if (explicitAllowlist.success) {
+      expect(explicitAllowlist.data.IS_PUBLIC_DEMO_QRS_ENABLED).toBe(true);
+      expect(explicitAllowlist.data.ALLOWED_DEMO_QR_SLUGS).toEqual([
+        'abc-restaurant',
+        'demo-bistro',
+      ]);
+    }
+  });
 });

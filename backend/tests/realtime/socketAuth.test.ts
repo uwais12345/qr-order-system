@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { GuestSessionStatus, PlatformRole, RestaurantRole } from '@prisma/client';
+import { GuestSessionStatus, PlatformRole, RestaurantRole, RestaurantStatus } from '@prisma/client';
 import { prisma } from '../../src/config/prisma.js';
 import { generateAccessToken } from '../../src/utils/jwt.js';
 import { hashGuestToken } from '../../src/utils/token.js';
@@ -12,6 +12,7 @@ import { RealtimeRooms } from '../../src/realtime/rooms.js';
 vi.mock('../../src/config/prisma.js', () => ({
   prisma: {
     user: { findUnique: vi.fn() },
+    refreshSession: { findUnique: vi.fn() },
     guestSession: { findUnique: vi.fn() },
     customerOrder: { findFirst: vi.fn(), findUnique: vi.fn() },
     branch: { findFirst: vi.fn() },
@@ -75,6 +76,7 @@ describe('Socket.IO Authentication & Room Authorization (FR-RT-02)', () => {
     await authenticateSocketConnection(socket as any, next);
 
     expect(next).toHaveBeenCalledWith();
+    expect(socket.join).toHaveBeenCalledWith(RealtimeRooms.user('owner-1'));
     expect(socket.join).toHaveBeenCalledWith(RealtimeRooms.restaurantKitchen('rst-abc'));
     expect(socket.join).toHaveBeenCalledWith(RealtimeRooms.restaurantAdmin('rst-abc'));
   });
@@ -162,6 +164,123 @@ describe('Socket.IO Authentication & Room Authorization (FR-RT-02)', () => {
     await authenticateSocketConnection(socket as any, next);
 
     expect(next).toHaveBeenCalledWith();
+    expect(socket.join).toHaveBeenCalledWith(RealtimeRooms.user('sa-1'));
     expect(socket.join).toHaveBeenCalledWith(RealtimeRooms.superAdmin());
+  });
+
+  it('rejects staff socket handshakes when JWT tokenVersion lags behind DB tokenVersion (F-02)', async () => {
+    const staleToken = generateAccessToken({
+      userId: 'owner-revoked',
+      email: 'owner@abc.in',
+      platformRole: PlatformRole.RESTAURANT_USER,
+      tokenVersion: 1,
+    });
+    (prisma.user.findUnique as any).mockResolvedValueOnce({
+      id: 'owner-revoked',
+      platformRole: PlatformRole.RESTAURANT_USER,
+      status: 'ACTIVE',
+      tokenVersion: 2,
+      memberships: [{ restaurantId: 'rst-abc', role: RestaurantRole.OWNER }],
+    });
+
+    const socket = createMockSocket({ token: staleToken });
+    const next = vi.fn();
+
+    await authenticateSocketConnection(socket as any, next);
+
+    expect(next).toHaveBeenCalledWith(expect.any(Error));
+    expect(socket.join).not.toHaveBeenCalled();
+  });
+
+  it('rejects staff socket handshakes when all restaurants are INACTIVE (suspended) and blocks suspended subscribe:order/branch (F-02)', async () => {
+    const token = generateAccessToken({
+      userId: 'owner-susp',
+      email: 'owner@susp.in',
+      platformRole: PlatformRole.RESTAURANT_USER,
+      tokenVersion: 1,
+    });
+    (prisma.user.findUnique as any).mockResolvedValueOnce({
+      id: 'owner-susp',
+      platformRole: PlatformRole.RESTAURANT_USER,
+      status: 'ACTIVE',
+      tokenVersion: 1,
+      memberships: [
+        {
+          restaurantId: 'rst-susp',
+          role: RestaurantRole.OWNER,
+          restaurant: { status: RestaurantStatus.INACTIVE },
+        },
+      ],
+    });
+
+    const socket = createMockSocket({ token });
+    const next = vi.fn();
+    await authenticateSocketConnection(socket as any, next);
+
+    expect(next).toHaveBeenCalledWith(expect.any(Error));
+    expect(socket.join).not.toHaveBeenCalled();
+
+    // Multi-restaurant staff joins ONLY active restaurant rooms and is blocked from subscribing to suspended branch/order
+    (prisma.user.findUnique as any).mockResolvedValueOnce({
+      id: 'owner-multi',
+      platformRole: PlatformRole.RESTAURANT_USER,
+      status: 'ACTIVE',
+      tokenVersion: 1,
+      memberships: [
+        {
+          restaurantId: 'rst-active',
+          role: RestaurantRole.OWNER,
+          restaurant: { status: RestaurantStatus.ACTIVE },
+        },
+        {
+          restaurantId: 'rst-susp',
+          role: RestaurantRole.OWNER,
+          restaurant: { status: RestaurantStatus.INACTIVE },
+        },
+      ],
+    });
+    const multiSocket = createMockSocket({ token });
+    const multiNext = vi.fn();
+    await authenticateSocketConnection(multiSocket as any, multiNext);
+    expect(multiNext).toHaveBeenCalledWith();
+    expect(multiSocket.join).toHaveBeenCalledWith(RealtimeRooms.restaurantAdmin('rst-active'));
+    expect(multiSocket.join).not.toHaveBeenCalledWith(RealtimeRooms.restaurantAdmin('rst-susp'));
+    expect(multiSocket.join).not.toHaveBeenCalledWith(RealtimeRooms.restaurantKitchen('rst-susp'));
+  });
+
+  it('rejects staff socket handshakes when bound RefreshSession has been revoked via single-device logout (F-02)', async () => {
+    const token = generateAccessToken({
+      userId: 'staff-logged-out',
+      email: 'staff@abc.in',
+      platformRole: PlatformRole.RESTAURANT_USER,
+      tokenVersion: 1,
+      sessionId: 'sess-revoked-1',
+    });
+    (prisma.user.findUnique as any).mockResolvedValueOnce({
+      id: 'staff-logged-out',
+      platformRole: PlatformRole.RESTAURANT_USER,
+      status: 'ACTIVE',
+      tokenVersion: 1,
+      memberships: [
+        {
+          restaurantId: 'rst-abc',
+          role: RestaurantRole.KITCHEN,
+          restaurant: { status: RestaurantStatus.ACTIVE },
+        },
+      ],
+    });
+    ((prisma as any).refreshSession.findUnique as any).mockResolvedValueOnce({
+      id: 'sess-revoked-1',
+      userId: 'staff-logged-out',
+      revokedAt: new Date(),
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+
+    const socket = createMockSocket({ token });
+    const next = vi.fn();
+    await authenticateSocketConnection(socket as any, next);
+
+    expect(next).toHaveBeenCalledWith(expect.any(Error));
+    expect(socket.join).not.toHaveBeenCalled();
   });
 });

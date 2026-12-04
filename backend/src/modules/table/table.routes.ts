@@ -33,35 +33,35 @@ router.get(
 
 router.post(
   '/',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ body: createTableSchema }),
   createTableHandler
 );
 
 router.patch(
   '/:tableId',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ params: tableParams, body: updateTableSchema }),
   updateTableHandler
 );
 
 router.delete(
   '/:tableId',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ params: tableParams }),
   deleteTableHandler
 );
 
 router.post(
   '/:tableId/qr-rotate',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ params: tableParams, body: rotateQrSchema }),
   rotateQrHandler
 );
 
 router.post(
   '/:tableId/qr-revoke',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
   validateRequest({ params: tableParams }),
   revokeQrHandler
 );

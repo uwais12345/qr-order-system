@@ -268,12 +268,18 @@ export interface Order {
   otpVerified?: boolean;
   items: OrderItem[];
   subtotal: number;
+  discountAmount?: number;
   taxRatePercent: number;
   taxAmount: number;
   totalAmount: number;
   status: OrderStatus;
   cancellationReason?: string;
   paymentStatus: PaymentStatus;
+  paidAmount?: number;
+  remainingBalance?: number;
+  refundedAmount?: number;
+  hasReconciliationExcess?: boolean;
+  excessAmount?: number;
   orderPaymentMethod?: OrderCheckoutPaymentMethod;
   onlinePaymentRef?: string;
   billId?: string;

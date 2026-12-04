@@ -1,4 +1,4 @@
-import { GuestSessionStatus, PlatformRole, RestaurantRole } from '@prisma/client';
+import { GuestSessionStatus, PlatformRole, RestaurantRole, RestaurantStatus } from '@prisma/client';
 import { Socket } from 'socket.io';
 import { prisma } from '../config/prisma.js';
 import { verifyAccessToken } from '../utils/jwt.js';
@@ -62,9 +62,14 @@ export async function authenticateSocketConnection(
           id: true,
           platformRole: true,
           status: true,
+          tokenVersion: true,
           memberships: {
             where: { status: 'ACTIVE' },
-            select: { restaurantId: true, role: true },
+            select: {
+              restaurantId: true,
+              role: true,
+              restaurant: { select: { status: true } },
+            },
           },
         },
       });
@@ -74,19 +79,68 @@ export async function authenticateSocketConnection(
         return;
       }
 
+      const dbTokenVersion = (user as { tokenVersion?: number }).tokenVersion ?? 1;
+      const jwtTokenVersion = payload.tokenVersion ?? 1;
+      if (dbTokenVersion !== jwtTokenVersion) {
+        next(new Error('Unauthorized: session has been revoked'));
+        return;
+      }
+
+      if (
+        payload.sessionId &&
+        typeof (prisma as any).refreshSession?.findUnique === 'function'
+      ) {
+        const boundSession = await (prisma as any).refreshSession.findUnique({
+          where: { id: payload.sessionId },
+          select: { id: true, userId: true, revokedAt: true, expiresAt: true },
+        });
+        if (
+          boundSession &&
+          (boundSession.userId !== user.id ||
+            boundSession.revokedAt !== null ||
+            (boundSession.expiresAt && new Date(boundSession.expiresAt) <= new Date()))
+        ) {
+          next(new Error('Unauthorized: session has been revoked'));
+          return;
+        }
+      }
+
+      const activeMemberships = user.memberships.filter(
+        (m: any) => ((m as any).restaurant?.status ?? RestaurantStatus.ACTIVE) === RestaurantStatus.ACTIVE
+      );
+
+      if (
+        user.platformRole !== PlatformRole.SUPER_ADMIN &&
+        user.memberships.length > 0 &&
+        activeMemberships.length === 0
+      ) {
+        next(new Error('Unauthorized: restaurant is suspended or inactive'));
+        return;
+      }
+
       const actor: SocketActor = {
         type: 'STAFF',
         userId: user.id,
         platformRole: user.platformRole,
-        memberships: user.memberships,
+        memberships: activeMemberships.map((m) => ({
+          restaurantId: m.restaurantId,
+          role: m.role,
+        })),
       };
       socket.data.actor = actor;
+      if (payload.sessionId) {
+        socket.data.sessionId = payload.sessionId;
+      }
 
-      // Join server-authorized platform or restaurant rooms
+      // Join server-authorized user, session, platform, and active restaurant rooms
+      await socket.join(RealtimeRooms.user(user.id));
+      if (payload.sessionId) {
+        await socket.join(RealtimeRooms.session(payload.sessionId));
+      }
       if (user.platformRole === PlatformRole.SUPER_ADMIN) {
         await socket.join(RealtimeRooms.superAdmin());
       }
-      for (const m of user.memberships) {
+      for (const m of activeMemberships) {
         await socket.join(RealtimeRooms.restaurantKitchen(m.restaurantId));
         if (m.role === RestaurantRole.OWNER) {
           await socket.join(RealtimeRooms.restaurantAdmin(m.restaurantId));
@@ -175,13 +229,20 @@ export function registerSocketHandlers(socket: Socket): void {
       if (actor.type === 'GUEST') {
         const order = await prisma.customerOrder.findFirst({
           where: { id: orderId, guestSessionId: actor.guestSessionId },
-          select: { id: true },
+          select: { id: true, restaurantId: true },
         });
         if (!order) {
           ack?.({ ok: false, error: 'Forbidden: order does not belong to this guest session' });
           return;
         }
         await socket.join(RealtimeRooms.order(order.id));
+        if (!socket.data.orderRoomsByRestaurant) {
+          socket.data.orderRoomsByRestaurant = {};
+        }
+        socket.data.orderRoomsByRestaurant[order.restaurantId] = [
+          ...(socket.data.orderRoomsByRestaurant[order.restaurantId] ?? []),
+          RealtimeRooms.order(order.id),
+        ];
         ack?.({ ok: true, room: RealtimeRooms.order(order.id) });
         return;
       }
@@ -189,18 +250,31 @@ export function registerSocketHandlers(socket: Socket): void {
       if (actor.type === 'STAFF') {
         const order = await prisma.customerOrder.findUnique({
           where: { id: orderId },
-          select: { id: true, restaurantId: true },
+          select: { id: true, restaurantId: true, restaurant: { select: { status: true } } },
         });
+        const isSuperAdmin = actor.platformRole === PlatformRole.SUPER_ADMIN;
         const isAuthorized =
-          actor.platformRole === PlatformRole.SUPER_ADMIN ||
+          isSuperAdmin ||
           (order && actor.memberships.some((m) => m.restaurantId === order.restaurantId));
 
         if (!order || !isAuthorized) {
           ack?.({ ok: false, error: 'Forbidden: order is outside your restaurant scope' });
           return;
         }
+        const restStatus = (order as any).restaurant?.status ?? RestaurantStatus.ACTIVE;
+        if (!isSuperAdmin && restStatus !== RestaurantStatus.ACTIVE) {
+          ack?.({ ok: false, error: 'Forbidden: restaurant is suspended or inactive' });
+          return;
+        }
 
         await socket.join(RealtimeRooms.order(order.id));
+        if (!socket.data.orderRoomsByRestaurant) {
+          socket.data.orderRoomsByRestaurant = {};
+        }
+        socket.data.orderRoomsByRestaurant[order.restaurantId] = [
+          ...(socket.data.orderRoomsByRestaurant[order.restaurantId] ?? []),
+          RealtimeRooms.order(order.id),
+        ];
         ack?.({ ok: true, room: RealtimeRooms.order(order.id) });
       }
     } catch (error) {
@@ -225,8 +299,9 @@ export function registerSocketHandlers(socket: Socket): void {
           return;
         }
 
+        const isSuperAdmin = actor.platformRole === PlatformRole.SUPER_ADMIN;
         const hasRestaurantAccess =
-          actor.platformRole === PlatformRole.SUPER_ADMIN ||
+          isSuperAdmin ||
           actor.memberships.some((m) => m.restaurantId === restaurantId);
 
         if (!hasRestaurantAccess) {
@@ -236,7 +311,7 @@ export function registerSocketHandlers(socket: Socket): void {
 
         const branch = await prisma.branch.findFirst({
           where: { id: branchId, restaurantId },
-          select: { id: true },
+          select: { id: true, restaurant: { select: { status: true } } },
         });
 
         if (!branch) {
@@ -244,7 +319,20 @@ export function registerSocketHandlers(socket: Socket): void {
           return;
         }
 
+        const restStatus = (branch as any).restaurant?.status ?? RestaurantStatus.ACTIVE;
+        if (!isSuperAdmin && restStatus !== RestaurantStatus.ACTIVE) {
+          ack?.({ ok: false, error: 'Forbidden: restaurant is suspended or inactive' });
+          return;
+        }
+
         await socket.join(RealtimeRooms.branchKitchen(branch.id));
+        if (!socket.data.branchRoomsByRestaurant) {
+          socket.data.branchRoomsByRestaurant = {};
+        }
+        socket.data.branchRoomsByRestaurant[restaurantId] = [
+          ...(socket.data.branchRoomsByRestaurant[restaurantId] ?? []),
+          RealtimeRooms.branchKitchen(branch.id),
+        ];
         ack?.({ ok: true, room: RealtimeRooms.branchKitchen(branch.id) });
       } catch (error) {
         logger.error({ err: error }, 'Error in subscribe:branch handler');
