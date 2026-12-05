@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { OtpPurpose } from '@prisma/client';
+import { OtpPurpose, PlatformRole, RestaurantRole, RestaurantStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { hashPassword, verifyPassword } from '../../utils/password.js';
 import {
@@ -8,7 +8,7 @@ import {
   getTokenExpiryDate,
   verifyRefreshToken,
 } from '../../utils/jwt.js';
-import { BadRequestError, TooManyRequestsError, UnauthorizedError } from '../../utils/errors.js';
+import { BadRequestError, NotFoundError, TooManyRequestsError, UnauthorizedError } from '../../utils/errors.js';
 import { recordAuditLog } from '../../utils/audit.js';
 import { realtimeEmitter } from '../../realtime/realtimeEmitter.js';
 import { otpService } from '../otp/otp.service.js';
@@ -19,12 +19,48 @@ import {
   revokeSingleRefreshSession,
 } from './sessionRevocation.js';
 import {
+  AcceptInviteInput,
   ChangePasswordInput,
   ConfirmPasswordResetInput,
   LoginInput,
 } from './auth.schema.js';
 
 export class AuthService {
+  private async issueSessionTokens(user: {
+    id: string;
+    email: string;
+    platformRole: PlatformRole;
+    tokenVersion?: number | null;
+  }) {
+    const sessionId = crypto.randomUUID();
+    const tokenVersion = user.tokenVersion ?? 1;
+    const tokenPayload = {
+      userId: user.id,
+      email: user.email,
+      platformRole: user.platformRole,
+      tokenVersion,
+      sessionId,
+    };
+
+    const accessToken = generateAccessToken(tokenPayload);
+    const refreshToken = generateRefreshToken(tokenPayload);
+    const tokenFamilyId = crypto.randomUUID();
+
+    if (typeof (prisma as any).refreshSession?.create === 'function') {
+      await (prisma as any).refreshSession.create({
+        data: {
+          id: sessionId,
+          userId: user.id,
+          tokenHash: hashRefreshToken(refreshToken),
+          tokenFamilyId,
+          expiresAt: getTokenExpiryDate(refreshToken),
+        },
+      });
+    }
+
+    return { accessToken, refreshToken };
+  }
+
   async login(input: LoginInput) {
     const user = await prisma.user.findUnique({
       where: { email: input.email.toLowerCase().trim() },
@@ -67,37 +103,10 @@ export class AuthService {
       throw new UnauthorizedError('Invalid email or password');
     }
 
-    const sessionId = crypto.randomUUID();
-    const tokenVersion = (user as { tokenVersion?: number }).tokenVersion ?? 1;
-    const tokenPayload = {
-      userId: user.id,
-      email: user.email,
-      platformRole: user.platformRole,
-      tokenVersion,
-      sessionId,
-    };
-
-    const accessToken = generateAccessToken(tokenPayload);
-    const refreshToken = generateRefreshToken(tokenPayload);
-    const tokenFamilyId = crypto.randomUUID();
-
-    if (typeof (prisma as any).refreshSession?.create === 'function') {
-      await (prisma as any).refreshSession.create({
-        data: {
-          id: sessionId,
-          userId: user.id,
-          tokenHash: hashRefreshToken(refreshToken),
-          tokenFamilyId,
-          expiresAt: getTokenExpiryDate(refreshToken),
-        },
-      });
-    }
+    const tokens = await this.issueSessionTokens(user);
 
     return {
-      tokens: {
-        accessToken,
-        refreshToken,
-      },
+      tokens,
       user: {
         id: user.id,
         email: user.email,
@@ -466,6 +475,18 @@ export class AuthService {
         where: { id: user.id },
         data: { passwordHash },
       });
+      if (typeof (tx as any).restaurant?.updateMany === 'function') {
+        await (tx as any).restaurant.updateMany({
+          where: {
+            memberships: { some: { userId: user.id, role: RestaurantRole.OWNER, status: 'ACTIVE' } },
+            mustChangePassword: true,
+          },
+          data: {
+            mustChangePassword: false,
+            inviteSetupCompleted: true,
+          },
+        });
+      }
       await revokeAllUserSessionsTx(tx, user.id);
       await recordAuditLog(tx, {
         actorUserId: user.id,
@@ -481,6 +502,109 @@ export class AuthService {
     }
 
     return { changed: true };
+  }
+
+  async getInviteDetails(inviteToken: string) {
+    const restaurant = await prisma.restaurant.findUnique({
+      where: { inviteToken: inviteToken.trim() },
+      include: {
+        memberships: {
+          where: { role: RestaurantRole.OWNER, status: 'ACTIVE' },
+          include: {
+            user: { select: { id: true, email: true, displayName: true, status: true } },
+          },
+        },
+      },
+    });
+
+    const ownerUser = restaurant?.memberships?.[0]?.user;
+    if (!restaurant || restaurant.inviteSetupCompleted || !ownerUser || ownerUser.status !== 'ACTIVE') {
+      throw new NotFoundError('Onboarding invitation link is invalid or has already been completed.');
+    }
+
+    return {
+      restaurantId: restaurant.id,
+      restaurantName: restaurant.name,
+      ownerName: ownerUser.displayName,
+      ownerEmail: ownerUser.email,
+    };
+  }
+
+  async acceptInvite(input: AcceptInviteInput) {
+    const restaurant = await prisma.restaurant.findUnique({
+      where: { inviteToken: input.inviteToken.trim() },
+      include: {
+        memberships: {
+          where: { role: RestaurantRole.OWNER, status: 'ACTIVE' },
+          include: {
+            user: true,
+          },
+        },
+        subscriptions: {
+          take: 1,
+          orderBy: { createdAt: 'desc' },
+          select: { id: true, status: true, endsAt: true },
+        },
+      },
+    });
+
+    const ownerMembership = restaurant?.memberships?.[0];
+    const ownerUser = ownerMembership?.user;
+    if (!restaurant || restaurant.inviteSetupCompleted || !ownerUser || ownerUser.status !== 'ACTIVE') {
+      throw new NotFoundError('Onboarding invitation link is invalid or has already been completed.');
+    }
+
+    const passwordHash = await hashPassword(input.newPassword);
+    const shouldActivateRestaurant = restaurant.accountStatus === 'SETUP_PENDING';
+
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: ownerUser.id },
+        data: { passwordHash },
+      });
+
+      await tx.restaurant.update({
+        where: { id: restaurant.id },
+        data: {
+          inviteSetupCompleted: true,
+          mustChangePassword: false,
+          ...(shouldActivateRestaurant
+            ? { accountStatus: 'ACTIVE', status: RestaurantStatus.ACTIVE }
+            : {}),
+        },
+      });
+
+      await recordAuditLog(tx, {
+        actorUserId: ownerUser.id,
+        restaurantId: restaurant.id,
+        action: 'OWNER_INVITE_ACCEPTED',
+        entityType: 'Restaurant',
+        entityId: restaurant.id,
+        metadata: { ownerEmail: ownerUser.email },
+      });
+    });
+
+    const tokens = await this.issueSessionTokens(ownerUser);
+
+    return {
+      tokens,
+      user: {
+        id: ownerUser.id,
+        email: ownerUser.email,
+        displayName: ownerUser.displayName,
+        platformRole: ownerUser.platformRole,
+        memberships: [
+          {
+            membershipId: ownerMembership.id,
+            restaurantId: restaurant.id,
+            restaurantName: restaurant.name,
+            restaurantSlug: restaurant.slug,
+            role: ownerMembership.role,
+            subscription: restaurant.subscriptions?.[0] ?? null,
+          },
+        ],
+      },
+    };
   }
 }
 

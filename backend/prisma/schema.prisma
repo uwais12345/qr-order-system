@@ -162,7 +162,17 @@ model Restaurant {
   name                   String
   slug                   String           @unique
   logoUrl                String?          @map("logo_url")
+  businessType           String?          @map("business_type")
+  contactEmail           String?          @map("contact_email")
+  contactPhone           String?          @map("contact_phone")
+  ownerPhone             String?          @map("owner_phone")
   status                 RestaurantStatus @default(ACTIVE)
+  accountStatus          String           @default("ACTIVE") @map("account_status")
+  currencyCode           String           @default("INR") @map("currency_code")
+  currencySymbol         String           @default("₹") @map("currency_symbol")
+  inviteToken            String?          @unique @map("invite_token")
+  inviteSetupCompleted   Boolean          @default(true) @map("invite_setup_completed")
+  mustChangePassword     Boolean          @default(false) @map("must_change_password")
   payAtRestaurantEnabled Boolean          @default(false) @map("pay_at_restaurant_enabled")
   otpVerificationEnabled Boolean          @default(false) @map("otp_verification_enabled")
   createdAt              DateTime         @default(now()) @map("created_at")
@@ -277,6 +287,7 @@ model SubscriptionPlan {
   name          String
   code          String   @unique
   price         Decimal  @db.Decimal(10, 2)
+  annualPrice   Decimal? @map("annual_price") @db.Decimal(10, 2)
   billingPeriod String   @default("MONTHLY") @map("billing_period")
   featureConfig Json?    @map("feature_config")
   status        String   @default("ACTIVE")
@@ -288,15 +299,19 @@ model SubscriptionPlan {
 }
 
 model RestaurantSubscription {
-  id                String             @id @default(uuid())
-  restaurantId      String             @map("restaurant_id")
-  planId            String             @map("plan_id")
-  status            SubscriptionStatus @default(ACTIVE)
-  startsAt          DateTime           @map("starts_at")
-  endsAt            DateTime?          @map("ends_at")
-  providerReference String?            @map("provider_reference")
-  createdAt         DateTime           @default(now()) @map("created_at")
-  updatedAt         DateTime           @updatedAt @map("updated_at")
+  id                 String             @id @default(uuid())
+  restaurantId       String             @map("restaurant_id")
+  planId             String             @map("plan_id")
+  status             SubscriptionStatus @default(ACTIVE)
+  billingCycle       String             @default("MONTHLY") @map("billing_cycle")
+  customMonthlyPrice Decimal?           @map("custom_monthly_price") @db.Decimal(10, 2)
+  customAnnualPrice  Decimal?           @map("custom_annual_price") @db.Decimal(10, 2)
+  paymentStatus      String             @default("PAID") @map("payment_status")
+  startsAt           DateTime           @map("starts_at")
+  endsAt             DateTime?          @map("ends_at")
+  providerReference  String?            @map("provider_reference")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
 
   restaurant Restaurant       @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   plan       SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
@@ -848,4 +863,20 @@ model OtpChallenge {
   @@index([guestSessionId, purpose])
   @@index([userId, purpose])
   @@map("otp_challenges")
+}
+
+// ----------------------------------------------------
+// PLATFORM SETTINGS
+// ----------------------------------------------------
+
+model PlatformSettings {
+  id                    String   @id @default("default")
+  defaultCurrencyCode   String   @default("INR") @map("default_currency_code")
+  defaultCurrencySymbol String   @default("₹") @map("default_currency_symbol")
+  defaultTaxRate        Decimal  @default(5.00) @map("default_tax_rate") @db.Decimal(5, 2)
+  updatedByUserId       String?  @map("updated_by_user_id")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_settings")
 }

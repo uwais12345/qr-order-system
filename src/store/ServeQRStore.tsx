@@ -20,6 +20,7 @@ import {
   mapBackendPlansToUi,
   mapBackendRestaurantToUi,
   mapBackendTableToUi,
+  mapUiAccountStatusToBackend,
   mapUiOrderStatusToBackend,
   mapUiSubscriptionStatusToBackend,
 } from '../services/mappers';
@@ -67,6 +68,7 @@ import type {
   OrderStatus,
   PaymentMethod,
   PaymentStatus,
+  PlatformSettings,
   Restaurant,
   RestaurantSettings,
   RestaurantStatus,
@@ -152,6 +154,17 @@ interface ServeQRContextValue {
   backendMode: boolean;
   backendSyncing: boolean;
   backendError: string | null;
+  superAdminDashboardStats: {
+    totalOrders: number;
+    totalRevenue: number;
+    activeTablesCount: number;
+    ordersByRestaurant: Array<{ restaurantId: string; orderCount: number; orderRevenue: number }>;
+  } | null;
+  platformSettings: PlatformSettings;
+  updatePlatformSettings: (next: {
+    defaultCurrencyCode: 'INR' | 'USD' | 'EUR';
+    defaultTaxRate: number;
+  }) => Promise<{ ok: boolean; error?: string }>;
   qrPathsByTableId: Record<string, string>;
   lanHost: string | null;
   scannableOrigin: string;
@@ -163,6 +176,10 @@ interface ServeQRContextValue {
     email: string,
     password: string,
     expectedRole: 'super-admin' | 'restaurant-owner'
+  ) => Promise<{ ok: boolean; error?: string }>;
+  completeOwnerInviteLogin: (
+    inviteToken: string,
+    newPassword: string
   ) => Promise<{ ok: boolean; error?: string }>;
   refreshFromBackend: () => Promise<void>;
   clearBackendError: () => void;
@@ -179,7 +196,7 @@ interface ServeQRContextValue {
   };
   logoutRestaurantOwner: () => void;
   completeOwnerFirstLoginPasswordChange: (restaurantId: string) => void;
-  createRestaurant: (input: CreateRestaurantInput) => Restaurant;
+  createRestaurant: (input: CreateRestaurantInput) => Promise<Restaurant>;
   updateRestaurantStatus: (restaurantId: string, status: RestaurantStatus) => void;
   updateSubscriptionStatus: (restaurantId: string, status: SubscriptionStatus) => void;
   updateRestaurantBilling: (
@@ -433,6 +450,17 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
   const [backendSyncing, setBackendSyncing] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
+  const [superAdminDashboardStats, setSuperAdminDashboardStats] = useState<{
+    totalOrders: number;
+    totalRevenue: number;
+    activeTablesCount: number;
+    ordersByRestaurant: Array<{ restaurantId: string; orderCount: number; orderRevenue: number }>;
+  } | null>(null);
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettings>({
+    defaultCurrencyCode: 'INR',
+    defaultCurrencySymbol: '₹',
+    defaultTaxRate: 5,
+  });
   const [qrPathsByTableId, setQrPathsByTableId] = useState<Record<string, string>>({});
   const [lanHost, setLanHost] = useState<string | null>(null);
   const [demoQrRestaurants, setDemoQrRestaurants] = useState<PublicDemoQrRestaurant[]>([]);
@@ -631,6 +659,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       void serveqrApi.auth.logout();
       serveqrSocket.disconnect();
     }
+    setSuperAdminDashboardStats(null);
     setAuth((prev) => ({
       ...prev,
       superAdminLoggedIn: false,
@@ -683,6 +712,73 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setBackendError(null);
   }, []);
 
+  const updatePlatformSettings = useCallback(
+    async (next: {
+      defaultCurrencyCode: 'INR' | 'USD' | 'EUR';
+      defaultTaxRate: number;
+    }): Promise<{ ok: boolean; error?: string }> => {
+      const symbolByCode: Record<'INR' | 'USD' | 'EUR', string> = {
+        INR: '₹',
+        USD: '$',
+        EUR: '€',
+      };
+      const optimistic: PlatformSettings = {
+        defaultCurrencyCode: next.defaultCurrencyCode,
+        defaultCurrencySymbol: symbolByCode[next.defaultCurrencyCode],
+        defaultTaxRate: next.defaultTaxRate,
+      };
+      setPlatformSettings(optimistic);
+
+      if (backendMode && auth.superAdminLoggedIn) {
+        try {
+          const saved = await serveqrApi.superAdmin.updateSettings(next);
+          setPlatformSettings({
+            defaultCurrencyCode: saved.defaultCurrencyCode,
+            defaultCurrencySymbol: saved.defaultCurrencySymbol,
+            defaultTaxRate: Number(saved.defaultTaxRate),
+          });
+          return { ok: true };
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Failed to save platform settings';
+          setBackendError(msg);
+          return { ok: false, error: msg };
+        }
+      }
+
+      return { ok: true };
+    },
+    [auth.superAdminLoggedIn, backendMode]
+  );
+
+  const completeOwnerInviteLogin = useCallback(
+    async (inviteToken: string, newPassword: string): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const result = await serveqrApi.auth.acceptInvite(inviteToken, newPassword);
+        const membership = result.user.memberships[0];
+        if (!membership) {
+          await serveqrApi.auth.logout();
+          return { ok: false, error: 'No active restaurant workspace found for this invite.' };
+        }
+        setAuth((prev) => ({
+          ...prev,
+          superAdminLoggedIn: false,
+          superAdminEmail: '',
+          restaurantOwnerLoggedIn: true,
+          restaurantId: membership.restaurantId,
+          ownerEmail: result.user.email,
+          staffRole: membership.role === 'KITCHEN' ? 'KITCHEN' : 'OWNER',
+        }));
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Unable to complete onboarding setup.',
+        };
+      }
+    },
+    []
+  );
+
   const refreshDemoQrs = useCallback(async () => {
     if (!backendMode) return;
     try {
@@ -712,31 +808,69 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setBackendError(null);
     try {
       if (auth.superAdminLoggedIn) {
-        const [remoteRestaurants, remotePlans, remoteAuditLogs] = await Promise.all([
+        const [
+          remoteRestaurants,
+          remotePlans,
+          remoteAuditLogs,
+          remoteDashboard,
+          remoteSettings,
+        ] = await Promise.all([
           serveqrApi.superAdmin.listRestaurants(),
           serveqrApi.superAdmin.listPlans().catch(() => []),
           serveqrApi.superAdmin.listAuditLogs().catch(() => ({ items: [] })),
+          serveqrApi.superAdmin.getDashboard().catch(() => null),
+          serveqrApi.superAdmin.getSettings().catch(() => null),
         ]);
+        if (remoteSettings) {
+          setPlatformSettings({
+            defaultCurrencyCode: remoteSettings.defaultCurrencyCode,
+            defaultCurrencySymbol: remoteSettings.defaultCurrencySymbol,
+            defaultTaxRate: Number(remoteSettings.defaultTaxRate),
+          });
+        }
+        if (remoteDashboard) {
+          setSuperAdminDashboardStats({
+            totalOrders: Number(remoteDashboard.orders?.total ?? 0),
+            totalRevenue: Number(
+              remoteDashboard.grossOrderVolume ?? remoteDashboard.verifiedPaymentRevenue ?? 0
+            ),
+            activeTablesCount: Number(remoteDashboard.activeTablesCount ?? 0),
+            ordersByRestaurant: Array.isArray(remoteDashboard.ordersByRestaurant)
+              ? remoteDashboard.ordersByRestaurant
+              : [],
+          });
+        }
         commitState((prev) => {
           const mappedPlans =
             Array.isArray(remotePlans) && remotePlans.length > 0
               ? mapBackendPlansToUi(remotePlans, prev.planCatalog)
               : { planCatalog: prev.planCatalog, planIdByCode: planIdsByCodeRef.current };
           planIdsByCodeRef.current = mappedPlans.planIdByCode;
-          const mappedActivities =
-            Array.isArray(remoteAuditLogs?.items) && remoteAuditLogs.items.length > 0
-              ? mapBackendAuditLogsToUiActivities(remoteAuditLogs.items)
-              : prev.activities;
+          const rawAuditLogs = Array.isArray(remoteAuditLogs?.items)
+            ? remoteAuditLogs.items
+            : Array.isArray(remoteDashboard?.recentAuditLogs)
+            ? remoteDashboard.recentAuditLogs
+            : [];
+          const mappedActivities = mapBackendAuditLogsToUiActivities(rawAuditLogs);
+          const mappedRestaurants = remoteRestaurants.map((r) =>
+            mapBackendRestaurantToUi(
+              r,
+              prev.restaurants.find((ex) => ex.id === r.id || ex.slug === r.slug)
+            )
+          );
+          const remoteIds = new Set(mappedRestaurants.map((r) => r.id));
 
           return {
             ...prev,
             planCatalog: mappedPlans.planCatalog,
             activities: mappedActivities,
-            restaurants: remoteRestaurants.map((r) =>
-              mapBackendRestaurantToUi(
-                r,
-                prev.restaurants.find((ex) => ex.id === r.id || ex.slug === r.slug)
-              )
+            restaurants: mappedRestaurants,
+            orders: prev.orders.filter((o) => remoteIds.has(o.restaurantId)),
+            tables: prev.tables.filter((t) => remoteIds.has(t.restaurantId)),
+            bills: prev.bills.filter((b) => remoteIds.has(b.restaurantId)),
+            menuItems: prev.menuItems.filter((m) => remoteIds.has(m.restaurantId)),
+            categoriesByRestaurant: Object.fromEntries(
+              Object.entries(prev.categoriesByRestaurant).filter(([id]) => remoteIds.has(id))
             ),
           };
         });
@@ -862,6 +996,29 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const accessToken = tokenStore.getStaffAccessToken();
     if (!accessToken || (!auth.superAdminLoggedIn && !auth.restaurantOwnerLoggedIn)) {
       return;
+    }
+
+    if (auth.superAdminLoggedIn) {
+      commitState((prev) => {
+        const hasSeedRows =
+          prev.restaurants.some((r) => /^RST-100[1-3]$/.test(r.id)) ||
+          prev.activities.some((a) => /^act-[1-4]$/.test(a.id));
+        if (!hasSeedRows) return prev;
+        const nonSeedRestaurants = prev.restaurants.filter((r) => !/^RST-100[1-3]$/.test(r.id));
+        const validIds = new Set(nonSeedRestaurants.map((r) => r.id));
+        return {
+          ...prev,
+          restaurants: nonSeedRestaurants,
+          orders: prev.orders.filter((o) => validIds.has(o.restaurantId)),
+          tables: prev.tables.filter((t) => validIds.has(t.restaurantId)),
+          bills: prev.bills.filter((b) => validIds.has(b.restaurantId)),
+          menuItems: prev.menuItems.filter((m) => validIds.has(m.restaurantId)),
+          categoriesByRestaurant: Object.fromEntries(
+            Object.entries(prev.categoriesByRestaurant).filter(([id]) => validIds.has(id))
+          ),
+          activities: prev.activities.filter((a) => !/^act-[1-4]$/.test(a.id)),
+        };
+      });
     }
 
     void refreshFromBackend();
@@ -1027,7 +1184,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const createRestaurant = useCallback(
-    (input: CreateRestaurantInput): Restaurant => {
+    async (input: CreateRestaurantInput): Promise<Restaurant> => {
       const seq = state.nextRestaurantSeq;
       const restaurantId = generateRestaurantId(seq);
       const baseSlug = slugifyRestaurantName(input.name);
@@ -1051,6 +1208,50 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
           : planCfg.annualPriceInr;
       const hasCustomPricing =
         customMonthly !== planCfg.monthlyPriceInr || customAnnual !== planCfg.annualPriceInr;
+
+      if (backendMode && auth.superAdminLoggedIn) {
+        try {
+          const range = buildIsoRangeFromDates(startDate, expiryDate);
+          const res = await serveqrApi.superAdmin.createRestaurant({
+            name: input.name.trim(),
+            slug,
+            logoUrl: input.logoImageUrl ?? null,
+            businessType: input.businessType.trim(),
+            contactEmail: input.email.trim(),
+            contactPhone: input.phone.trim(),
+            ownerName: input.ownerName.trim(),
+            ownerEmail: input.ownerEmail.trim(),
+            ownerPhone: input.ownerPhone.trim(),
+            accountStatus: mapUiAccountStatusToBackend(input.accountStatus ?? 'Setup Pending'),
+            branchName: `Main Branch – ${input.city.trim()}`,
+            addressLine1: input.address.trim(),
+            city: input.city.trim(),
+            state: input.state.trim(),
+            pincode: input.postalCode.trim(),
+            planCode: input.subscriptionPlan.toUpperCase(),
+            billingCycle: input.billingCycle === 'Annual' ? 'ANNUAL' : 'MONTHLY',
+            customMonthlyPrice: customMonthly,
+            customAnnualPrice: customAnnual,
+            subscriptionStatus: mapUiSubscriptionStatusToBackend(input.subscriptionStatus),
+            ...(range.startsAt ? { subscriptionStartsAt: range.startsAt } : {}),
+            ...(range.endsAt ? { subscriptionEndsAt: range.endsAt } : {}),
+            subscriptionPaymentStatus: 'PAID',
+            ...(input.emailVerificationId ? { emailVerificationId: input.emailVerificationId } : {}),
+          });
+
+          const createdMapped = mapBackendRestaurantToUi(res.restaurant);
+          commitState((prev) => ({
+            ...prev,
+            restaurants: [createdMapped, ...prev.restaurants.filter((r) => r.id !== createdMapped.id)],
+          }));
+          void refreshFromBackend();
+          return createdMapped;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Failed to create restaurant';
+          setBackendError(msg);
+          throw err;
+        }
+      }
 
       const billedAmount = input.billingCycle === 'Annual' ? customAnnual : customMonthly;
 
@@ -1121,10 +1322,10 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ],
         settings: {
           operatingHours: '11:00 AM – 11:00 PM (Daily)',
-          taxRatePercent: 5,
-          taxLabel: 'GST',
-          currencySymbol: '₹',
-          currencyCode: 'INR',
+          taxRatePercent: platformSettings.defaultTaxRate,
+          taxLabel: platformSettings.defaultCurrencyCode === 'INR' ? 'GST' : 'Tax',
+          currencySymbol: platformSettings.defaultCurrencySymbol,
+          currencyCode: platformSettings.defaultCurrencyCode,
           autoAcceptOrders: false,
           estimatedPrepBufferMin: 3,
           welcomeMessage: `Welcome to ${input.name.trim()}. Scan, browse our digital menu, and order straight from your table.`,
@@ -1159,30 +1360,20 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         nextRestaurantSeq: prev.nextRestaurantSeq + 1,
       }));
 
-      if (backendMode && auth.superAdminLoggedIn) {
-        void serveqrApi.superAdmin
-          .createRestaurant({
-            name: newRestaurant.name,
-            slug: newRestaurant.slug,
-            logoUrl: newRestaurant.logoImageUrl ?? null,
-            ownerName: newRestaurant.ownerName,
-            ownerEmail: newRestaurant.ownerEmail,
-            ownerPassword: 'serveqr2026',
-            branchName: newRestaurant.branches[0]?.name ?? 'Main Branch',
-            addressLine1: newRestaurant.address,
-            city: newRestaurant.city,
-            state: newRestaurant.state,
-            pincode: newRestaurant.postalCode,
-            planCode: newRestaurant.subscriptionPlan.toUpperCase(),
-            ...(input.emailVerificationId ? { emailVerificationId: input.emailVerificationId } : {}),
-          })
-          .then(() => refreshFromBackend())
-          .catch((err) => setBackendError(err instanceof Error ? err.message : 'Failed to create restaurant'));
-      }
-
       return newRestaurant;
     },
-    [auth.superAdminLoggedIn, backendMode, commitState, refreshFromBackend, state.nextRestaurantSeq, state.planCatalog, state.restaurants]
+    [
+      auth.superAdminLoggedIn,
+      backendMode,
+      commitState,
+      platformSettings.defaultCurrencyCode,
+      platformSettings.defaultCurrencySymbol,
+      platformSettings.defaultTaxRate,
+      refreshFromBackend,
+      state.nextRestaurantSeq,
+      state.planCatalog,
+      state.restaurants,
+    ]
   );
 
   const updateRestaurantStatus = useCallback(
@@ -1222,8 +1413,13 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         void serveqrApi.superAdmin
           .updateRestaurant(restaurantId, {
             status: status === 'Active' ? 'ACTIVE' : 'INACTIVE',
+            accountStatus: mapUiAccountStatusToBackend(status),
           })
-          .catch(() => void refreshFromBackend());
+          .then(() => refreshFromBackend())
+          .catch((err) => {
+            setBackendError(err instanceof Error ? err.message : 'Failed to update restaurant status');
+            void refreshFromBackend();
+          });
       }
     },
     [auth.superAdminLoggedIn, backendMode, commitState, refreshFromBackend]
@@ -1272,6 +1468,10 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
             .assignSubscription(restaurantId, {
               planId,
               status: mapUiSubscriptionStatusToBackend(subscriptionStatus),
+              billingCycle: target.billingCycle === 'Annual' ? 'ANNUAL' : 'MONTHLY',
+              customMonthlyPrice: target.customMonthlyPriceInr,
+              customAnnualPrice: target.customAnnualPriceInr,
+              paymentStatus: target.subscriptionPaymentStatus.toUpperCase(),
             })
             .then(() => refreshFromBackend())
             .catch((err) => {
@@ -1362,6 +1562,10 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
             .assignSubscription(restaurantId, {
               planId,
               status: mapUiSubscriptionStatusToBackend(billing.subscriptionStatus),
+              billingCycle: billing.billingCycle === 'Annual' ? 'ANNUAL' : 'MONTHLY',
+              customMonthlyPrice: billing.customMonthlyPriceInr,
+              customAnnualPrice: billing.customAnnualPriceInr,
+              paymentStatus: billing.subscriptionPaymentStatus.toUpperCase(),
               ...(startsAt ? { startsAt } : {}),
               ...(endsAt ? { endsAt } : {}),
               providerReference: billing.invoiceNote?.trim() || null,
@@ -1404,7 +1608,10 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const planId = planIdsByCodeRef.current[planName.toUpperCase()];
         if (planId) {
           void serveqrApi.superAdmin
-            .updatePlan(planId, { price: monthlyPriceInr })
+            .updatePlan(planId, {
+              price: monthlyPriceInr,
+              annualPrice: annualPriceInr,
+            })
             .then(() => refreshFromBackend())
             .catch((err) => {
               setBackendError(err instanceof Error ? err.message : 'Failed to update plan pricing');
@@ -1500,14 +1707,42 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }),
       }));
 
-      if (backendMode && updates.name?.trim()) {
-        const req = auth.superAdminLoggedIn
-          ? serveqrApi.superAdmin.updateRestaurant(restaurantId, { name: updates.name.trim() })
-          : serveqrApi.restaurant.updateProfile(restaurantId, { name: updates.name.trim() });
-        void req.catch((err) => {
-          setBackendError(err instanceof Error ? err.message : 'Failed to save restaurant profile');
-          void refreshFromBackend();
-        });
+      if (backendMode) {
+        if (auth.superAdminLoggedIn) {
+          const payload: Record<string, unknown> = {};
+          if (updates.name?.trim()) payload.name = updates.name.trim();
+          if (updates.businessType?.trim()) payload.businessType = updates.businessType.trim();
+          if (updates.email?.trim()) payload.contactEmail = updates.email.trim();
+          if (updates.phone?.trim()) payload.contactPhone = updates.phone.trim();
+          if (updates.city?.trim()) payload.city = updates.city.trim();
+          if (updates.ownerName?.trim()) payload.ownerName = updates.ownerName.trim();
+          if (updates.ownerEmail?.trim()) payload.ownerEmail = updates.ownerEmail.trim();
+          if (updates.ownerPhone?.trim()) payload.ownerPhone = updates.ownerPhone.trim();
+          if (updates.subscriptionPlan) {
+            payload.subscriptionPlanCode = updates.subscriptionPlan.toUpperCase();
+          }
+          if (updates.billingCycle) {
+            payload.billingCycle = updates.billingCycle === 'Annual' ? 'ANNUAL' : 'MONTHLY';
+          }
+          if (Object.keys(payload).length > 0) {
+            void serveqrApi.superAdmin
+              .updateRestaurant(restaurantId, payload)
+              .then(() => refreshFromBackend())
+              .catch((err) => {
+                setBackendError(
+                  err instanceof Error ? err.message : 'Failed to save restaurant profile'
+                );
+                void refreshFromBackend();
+              });
+          }
+        } else if (updates.name?.trim()) {
+          void serveqrApi.restaurant
+            .updateProfile(restaurantId, { name: updates.name.trim() })
+            .catch((err) => {
+              setBackendError(err instanceof Error ? err.message : 'Failed to save restaurant profile');
+              void refreshFromBackend();
+            });
+        }
       }
     },
     [auth.superAdminLoggedIn, backendMode, commitState, refreshFromBackend]
@@ -2436,6 +2671,9 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       backendMode,
       backendSyncing,
       backendError,
+      superAdminDashboardStats,
+      platformSettings,
+      updatePlatformSettings,
       qrPathsByTableId,
       lanHost,
       scannableOrigin,
@@ -2444,6 +2682,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       demoQrRestaurants,
       refreshDemoQrs,
       authenticateWithBackend,
+      completeOwnerInviteLogin,
       refreshFromBackend,
       clearBackendError,
       guestSessionId,
@@ -2488,6 +2727,9 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       backendMode,
       backendSyncing,
       backendError,
+      superAdminDashboardStats,
+      platformSettings,
+      updatePlatformSettings,
       qrPathsByTableId,
       lanHost,
       scannableOrigin,
@@ -2496,6 +2738,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       demoQrRestaurants,
       refreshDemoQrs,
       authenticateWithBackend,
+      completeOwnerInviteLogin,
       refreshFromBackend,
       clearBackendError,
       guestSessionId,

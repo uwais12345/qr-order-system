@@ -2,16 +2,20 @@ import { Router } from 'express';
 import { validateRequest } from '../../middlewares/validateRequest.js';
 import { requireAuth } from '../../middlewares/auth.js';
 import {
+  acceptInviteSchema,
   changePasswordSchema,
   confirmPasswordResetSchema,
+  inviteParamsSchema,
   loginSchema,
   logoutSchema,
   refreshSchema,
   requestPasswordResetSchema,
 } from './auth.schema.js';
 import {
+  acceptInviteHandler,
   changePasswordHandler,
   confirmPasswordResetHandler,
+  getInviteDetailsHandler,
   loginHandler,
   logoutHandler,
   meHandler,
@@ -40,6 +44,16 @@ router.post(
   requireAuth,
   validateRequest({ body: changePasswordSchema }),
   changePasswordHandler
+);
+router.get(
+  '/invite/:inviteToken',
+  validateRequest({ params: inviteParamsSchema }),
+  getInviteDetailsHandler
+);
+router.post(
+  '/accept-invite',
+  validateRequest({ body: acceptInviteSchema }),
+  acceptInviteHandler
 );
 
 export default router;

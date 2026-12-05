@@ -255,6 +255,37 @@ export const serveqrApi = {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
+    getInvite: (inviteToken: string) =>
+      requestJson<{
+        restaurantId: string;
+        restaurantName: string;
+        ownerName: string;
+        ownerEmail: string;
+      }>(`/auth/invite/${encodeURIComponent(inviteToken)}`, { authMode: 'none' }),
+    async acceptInvite(inviteToken: string, newPassword: string) {
+      const data = await requestJson<{
+        tokens: { accessToken: string; refreshToken: string };
+        user: {
+          id: string;
+          email: string;
+          displayName: string;
+          platformRole: string;
+          memberships: {
+            membershipId: string;
+            restaurantId: string;
+            restaurantName: string;
+            restaurantSlug: string;
+            role: string;
+          }[];
+        };
+      }>('/auth/accept-invite', {
+        method: 'POST',
+        authMode: 'none',
+        body: JSON.stringify({ inviteToken, newPassword }),
+      });
+      tokenStore.setStaffTokens(data.tokens.accessToken, data.tokens.refreshToken);
+      return data;
+    },
   },
 
   superAdmin: {
@@ -336,6 +367,26 @@ export const serveqrApi = {
       }
     ) =>
       requestJson<any>(`/super-admin/restaurants/${restaurantId}/payment-access`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    getSettings: () =>
+      requestJson<{
+        id: string;
+        defaultCurrencyCode: 'INR' | 'USD' | 'EUR';
+        defaultCurrencySymbol: string;
+        defaultTaxRate: number;
+      }>('/super-admin/settings'),
+    updateSettings: (payload: {
+      defaultCurrencyCode: 'INR' | 'USD' | 'EUR';
+      defaultTaxRate: number;
+    }) =>
+      requestJson<{
+        id: string;
+        defaultCurrencyCode: 'INR' | 'USD' | 'EUR';
+        defaultCurrencySymbol: string;
+        defaultTaxRate: number;
+      }>('/super-admin/settings', {
         method: 'PATCH',
         body: JSON.stringify(payload),
       }),

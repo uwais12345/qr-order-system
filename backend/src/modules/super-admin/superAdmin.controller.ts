@@ -182,3 +182,21 @@ export async function updateSuperAdminPaymentAccessHandler(
     next(error);
   }
 }
+
+export async function getPlatformSettingsHandler(_req: Request, res: Response, next: NextFunction) {
+  try {
+    const settings = await superAdminService.getPlatformSettings();
+    res.json({ success: true, data: settings });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updatePlatformSettingsHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const settings = await superAdminService.updatePlatformSettings(req.body, req.user!.id);
+    res.json({ success: true, data: settings });
+  } catch (error) {
+    next(error);
+  }
+}

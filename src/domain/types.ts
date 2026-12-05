@@ -180,6 +180,11 @@ export interface Restaurant {
   branches: Branch[];
   settings: RestaurantSettings;
   paymentConfig?: RestaurantPaymentConfigSummary | null;
+  analytics?: {
+    tableCount: number;
+    orderCount: number;
+    orderRevenue: number;
+  };
 }
 
 export interface CustomizationChoice {
@@ -325,6 +330,12 @@ export interface SubscriptionPlanConfig {
   maxBranches: number;
   maxTables: number;
   features: string[];
+}
+
+export interface PlatformSettings {
+  defaultCurrencyCode: 'INR' | 'USD' | 'EUR';
+  defaultCurrencySymbol: string;
+  defaultTaxRate: number;
 }
 
 export interface ServeQRState {

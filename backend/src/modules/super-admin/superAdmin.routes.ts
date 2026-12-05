@@ -12,6 +12,7 @@ import {
   listRestaurantsQuerySchema,
   sendOnboardingEmailOtpSchema,
   updatePlanSchema,
+  updatePlatformSettingsSchema,
   updateRestaurantSchema,
   verifyOnboardingEmailOtpSchema,
 } from './superAdmin.schema.js';
@@ -20,6 +21,7 @@ import {
   createPlanHandler,
   createRestaurantHandler,
   getDashboardHandler,
+  getPlatformSettingsHandler,
   getRestaurantHandler,
   getSuperAdminRestaurantPaymentStatusHandler,
   listAuditLogsHandler,
@@ -28,6 +30,7 @@ import {
   listSuperAdminPaymentStatusHandler,
   sendOnboardingEmailOtpHandler,
   updatePlanHandler,
+  updatePlatformSettingsHandler,
   updateRestaurantHandler,
   updateSuperAdminPaymentAccessHandler,
   verifyOnboardingEmailOtpHandler,
@@ -109,6 +112,13 @@ router.get(
   '/audit-logs',
   validateRequest({ query: auditLogsQuerySchema }),
   listAuditLogsHandler
+);
+
+router.get('/settings', getPlatformSettingsHandler);
+router.patch(
+  '/settings',
+  validateRequest({ body: updatePlatformSettingsSchema }),
+  updatePlatformSettingsHandler
 );
 
 export default router;

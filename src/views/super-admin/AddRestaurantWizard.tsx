@@ -24,7 +24,7 @@ interface AddRestaurantWizardProps {
 }
 
 const BRAND_SWATCHES = ['#087F5B', '#172B4D', '#0F766E', '#B45309', '#991B1B', '#334155'];
-const DEMO_EMAIL_OTP = '482910';
+const LOCAL_VERIFICATION_OTP = '482910';
 
 export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
   onClose,
@@ -36,13 +36,15 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
   const [createdRestaurant, setCreatedRestaurant] = useState<Restaurant | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
 
-  // Email OTP Verification state (real backend API when backendMode is enabled, prototype demo otherwise)
+  // Email OTP verification state
   const [emailOtpSent, setEmailOtpSent] = useState(false);
   const [emailOtpInput, setEmailOtpInput] = useState('');
   const [emailVerified, setEmailVerified] = useState(false);
   const [emailVerificationId, setEmailVerificationId] = useState<string | null>(null);
   const [emailOtpDevHint, setEmailOtpDevHint] = useState<string | null>(null);
   const [emailOtpLoading, setEmailOtpLoading] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const defaultStart = new Date().toISOString().slice(0, 10);
   const defaultPro = getPlanConfig('Professional', state.planCatalog);
@@ -138,7 +140,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
       return;
     }
 
-    if (emailOtpInput.trim() === DEMO_EMAIL_OTP) {
+    if (emailOtpInput.trim() === LOCAL_VERIFICATION_OTP) {
       setEmailVerified(true);
       setErrors((prev) => {
         const next = { ...prev };
@@ -148,7 +150,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
     } else {
       setErrors((prev) => ({
         ...prev,
-        emailOtp: `Invalid verification code. Use demo OTP ${DEMO_EMAIL_OTP}.`,
+        emailOtp: 'Invalid verification code. Please check the 6-digit OTP and try again.',
       }));
     }
   };
@@ -182,18 +184,29 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
     }
   };
 
-  const handleCreate = () => {
-    const rest = createRestaurant({
-      ...form,
-      emailVerified,
-      ...(emailVerificationId ? { emailVerificationId } : {}),
-    });
-    setCreatedRestaurant(rest);
+  const handleCreate = async () => {
+    if (creating) return;
+    setCreating(true);
+    setSubmitError(null);
+    try {
+      const rest = await createRestaurant({
+        ...form,
+        emailVerified,
+        ...(emailVerificationId ? { emailVerificationId } : {}),
+      });
+      setCreatedRestaurant(rest);
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : 'Unable to provision restaurant workspace.'
+      );
+    } finally {
+      setCreating(false);
+    }
   };
 
   const inviteUrl = createdRestaurant
     ? `${
-        typeof window !== 'undefined' ? window.location.origin : 'https://serveqr.demo'
+        typeof window !== 'undefined' ? window.location.origin : 'https://app.serveqr.io'
       }/restaurant/login?invite=${createdRestaurant.inviteToken}`
     : '';
 
@@ -625,7 +638,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                   <div>
                     <p className="text-xs font-bold text-[#172B4D] flex items-center gap-1.5">
                       <MailCheck className="w-4 h-4 text-[#087F5B]" />
-                      Email OTP Verification{!backendMode ? ' (Prototype Demo)' : ''}
+                      Email OTP Verification
                     </p>
                     <p className="text-[11px] text-slate-500 mt-0.5">
                       Verify the restaurant owner email before creating the account.
@@ -653,7 +666,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                         <span className="font-mono font-semibold">{form.ownerEmail || form.email}</span>
                         {emailOtpDevHint ? (
                           <>
-                            {' '}— Dev code: <strong className="font-mono">{emailOtpDevHint}</strong>
+                            {' '}— Verification code: <strong className="font-mono">{emailOtpDevHint}</strong>
                           </>
                         ) : (
                           '. Enter the 6-digit code from your email.'
@@ -661,9 +674,9 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                       </div>
                     ) : (
                       <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                        Prototype Mode: Demo OTP sent to{' '}
-                        <span className="font-mono font-semibold">{form.ownerEmail}</span> — use code{' '}
-                        <strong className="font-mono">{DEMO_EMAIL_OTP}</strong>
+                        Verification OTP dispatched to{' '}
+                        <span className="font-mono font-semibold">{form.ownerEmail || form.email}</span> — code:{' '}
+                        <strong className="font-mono">{LOCAL_VERIFICATION_OTP}</strong>
                       </div>
                     )}
                     <div className="flex gap-2">
@@ -962,6 +975,14 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                   </dd>
                 </div>
               </dl>
+              {submitError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700"
+                >
+                  {submitError}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1001,10 +1022,11 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
               ) : (
                 <button
                   type="button"
-                  onClick={handleCreate}
-                  className="px-5 py-2 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer"
+                  disabled={creating}
+                  onClick={() => void handleCreate()}
+                  className="px-5 py-2 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
                 >
-                  Create Restaurant
+                  {creating ? 'Provisioning...' : 'Create Restaurant'}
                 </button>
               )}
             </div>

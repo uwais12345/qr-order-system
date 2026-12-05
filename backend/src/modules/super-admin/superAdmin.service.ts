@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import {
   OtpPurpose,
   PlatformRole,
@@ -20,8 +21,15 @@ import {
   CreatePlanInput,
   CreateRestaurantInput,
   UpdatePlanInput,
+  UpdatePlatformSettingsInput,
   UpdateRestaurantInput,
 } from './superAdmin.schema.js';
+
+const CURRENCY_SYMBOL_BY_CODE: Record<'INR' | 'USD' | 'EUR', string> = {
+  INR: '₹',
+  USD: '$',
+  EUR: '€',
+};
 
 function slugify(name: string): string {
   return name
@@ -31,8 +39,92 @@ function slugify(name: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+function resolveEffectiveRestaurantStatus(
+  accountStatus?: string,
+  legacyStatus?: RestaurantStatus
+): RestaurantStatus {
+  if (accountStatus) {
+    return accountStatus === 'ACTIVE' ? RestaurantStatus.ACTIVE : RestaurantStatus.INACTIVE;
+  }
+  return legacyStatus ?? RestaurantStatus.ACTIVE;
+}
+
 export class SuperAdminService {
+  async getPlatformSettings() {
+    const model = (prisma as any).platformSettings;
+    if (!model || typeof model.findUnique !== 'function') {
+      return {
+        id: 'default',
+        defaultCurrencyCode: 'INR' as const,
+        defaultCurrencySymbol: '₹',
+        defaultTaxRate: 5,
+      };
+    }
+
+    let settings = await model.findUnique({ where: { id: 'default' } });
+    if (!settings && typeof model.create === 'function') {
+      settings = await model.create({
+        data: {
+          id: 'default',
+          defaultCurrencyCode: 'INR',
+          defaultCurrencySymbol: '₹',
+          defaultTaxRate: 5,
+        },
+      });
+    }
+
+    return {
+      id: settings?.id ?? 'default',
+      defaultCurrencyCode: (settings?.defaultCurrencyCode ?? 'INR') as 'INR' | 'USD' | 'EUR',
+      defaultCurrencySymbol: settings?.defaultCurrencySymbol ?? '₹',
+      defaultTaxRate: Number(settings?.defaultTaxRate ?? 5),
+    };
+  }
+
+  async updatePlatformSettings(input: UpdatePlatformSettingsInput, actorUserId: string) {
+    const currencySymbol = CURRENCY_SYMBOL_BY_CODE[input.defaultCurrencyCode];
+    return prisma.$transaction(async (tx) => {
+      const updated = await (tx as any).platformSettings.upsert({
+        where: { id: 'default' },
+        create: {
+          id: 'default',
+          defaultCurrencyCode: input.defaultCurrencyCode,
+          defaultCurrencySymbol: currencySymbol,
+          defaultTaxRate: input.defaultTaxRate,
+          updatedByUserId: actorUserId,
+        },
+        update: {
+          defaultCurrencyCode: input.defaultCurrencyCode,
+          defaultCurrencySymbol: currencySymbol,
+          defaultTaxRate: input.defaultTaxRate,
+          updatedByUserId: actorUserId,
+        },
+      });
+
+      await recordAuditLog(tx, {
+        actorUserId,
+        action: 'PLATFORM_SETTINGS_UPDATED',
+        entityType: 'PlatformSettings',
+        entityId: 'default',
+        metadata: {
+          defaultCurrencyCode: updated.defaultCurrencyCode,
+          defaultTaxRate: Number(updated.defaultTaxRate),
+        },
+      });
+
+      return {
+        id: updated.id,
+        defaultCurrencyCode: updated.defaultCurrencyCode as 'INR' | 'USD' | 'EUR',
+        defaultCurrencySymbol: updated.defaultCurrencySymbol,
+        defaultTaxRate: Number(updated.defaultTaxRate),
+      };
+    });
+  }
+
   async getDashboardMetrics() {
+    const hasTableModel = typeof (prisma as any).diningTable?.count === 'function';
+    const hasOrderGroupBy = typeof (prisma.customerOrder as any)?.groupBy === 'function';
+
     const [
       totalRestaurants,
       activeRestaurants,
@@ -40,6 +132,8 @@ export class SuperAdminService {
       verifiedRevenueAgg,
       subscriptionsByStatus,
       recentAuditLogs,
+      activeTablesCount,
+      orderGroups,
     ] = await Promise.all([
       prisma.restaurant.count(),
       prisma.restaurant.count({ where: { status: RestaurantStatus.ACTIVE } }),
@@ -60,7 +154,27 @@ export class SuperAdminService {
           restaurant: { select: { id: true, name: true, slug: true } },
         },
       }),
+      hasTableModel ? (prisma as any).diningTable.count() : Promise.resolve(0),
+      hasOrderGroupBy
+        ? (prisma.customerOrder as any).groupBy({
+            by: ['restaurantId'],
+            where: { status: { not: 'CANCELLED' } },
+            _count: { id: true },
+            _sum: { grandTotal: true },
+          })
+        : Promise.resolve([]),
     ]);
+
+    const ordersByRestaurant = (orderGroups as any[]).map((g) => ({
+      restaurantId: g.restaurantId as string,
+      orderCount: Number(g._count?.id ?? 0),
+      orderRevenue: Number(g._sum?.grandTotal ?? 0),
+    }));
+    const validOrdersCount =
+      ordersByRestaurant.length > 0
+        ? ordersByRestaurant.reduce((sum, item) => sum + item.orderCount, 0)
+        : totalOrders;
+    const grossOrderVolume = ordersByRestaurant.reduce((sum, item) => sum + item.orderRevenue, 0);
 
     return {
       restaurants: {
@@ -69,9 +183,12 @@ export class SuperAdminService {
         inactive: totalRestaurants - activeRestaurants,
       },
       orders: {
-        total: totalOrders,
+        total: validOrdersCount,
       },
       verifiedPaymentRevenue: verifiedRevenueAgg._sum.amount?.toString() ?? '0.00',
+      grossOrderVolume: Number(grossOrderVolume.toFixed(2)),
+      activeTablesCount: Number(activeTablesCount ?? 0),
+      ordersByRestaurant,
       subscriptionsByStatus: subscriptionsByStatus.map((s) => ({
         status: s.status,
         count: s._count.id,
@@ -92,40 +209,106 @@ export class SuperAdminService {
       ];
     }
 
-    return prisma.restaurant.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        tenant: { select: { id: true, name: true, status: true } },
-        branches: { select: { id: true, name: true, city: true, status: true } },
-        subscriptions: {
-          take: 1,
-          orderBy: { createdAt: 'desc' },
-          include: { plan: { select: { id: true, name: true, code: true, price: true } } },
-        },
-        memberships: {
-          where: { role: RestaurantRole.OWNER, status: 'ACTIVE' },
-          include: { user: { select: { id: true, email: true, displayName: true } } },
-        },
-        paymentConfig: {
-          select: {
-            provider: true,
-            linkedAccountId: true,
-            onboardingStatus: true,
-            onlinePaymentEnabled: true,
-            platformSuspended: true,
-            suspensionReason: true,
-            connectionError: true,
-            lastVerifiedAt: true,
-            lastPaymentSuccessAt: true,
+    const hasOrderGroupBy = typeof (prisma.customerOrder as any)?.groupBy === 'function';
+
+    const [restaurants, orderGroups] = await Promise.all([
+      prisma.restaurant.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          tenant: { select: { id: true, name: true, status: true } },
+          branches: {
+            select: {
+              id: true,
+              name: true,
+              addressLine1: true,
+              city: true,
+              state: true,
+              pincode: true,
+              status: true,
+              _count: { select: { tables: true } },
+            },
           },
+          subscriptions: {
+            take: 15,
+            orderBy: { createdAt: 'desc' },
+            include: {
+              plan: {
+                select: {
+                  id: true,
+                  name: true,
+                  code: true,
+                  price: true,
+                  annualPrice: true,
+                  billingPeriod: true,
+                },
+              },
+            },
+          },
+          memberships: {
+            where: { role: RestaurantRole.OWNER, status: 'ACTIVE' },
+            include: { user: { select: { id: true, email: true, displayName: true } } },
+          },
+          taxRules: {
+            where: { isActive: true },
+            select: { id: true, name: true, rate: true, calculationType: true, isActive: true },
+          },
+          paymentConfig: {
+            select: {
+              provider: true,
+              linkedAccountId: true,
+              onboardingStatus: true,
+              onlinePaymentEnabled: true,
+              platformSuspended: true,
+              suspensionReason: true,
+              connectionError: true,
+              lastVerifiedAt: true,
+              lastPaymentSuccessAt: true,
+            },
+          },
+          _count: { select: { orders: true, menuCategories: true } },
         },
-        _count: { select: { orders: true, menuCategories: true } },
-      },
+      }),
+      hasOrderGroupBy
+        ? (prisma.customerOrder as any).groupBy({
+            by: ['restaurantId'],
+            where: { status: { not: 'CANCELLED' } },
+            _count: { id: true },
+            _sum: { grandTotal: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const orderStatsByRestId = new Map<string, { orderCount: number; orderRevenue: number }>();
+    for (const group of orderGroups as any[]) {
+      orderStatsByRestId.set(group.restaurantId, {
+        orderCount: Number(group._count?.id ?? 0),
+        orderRevenue: Number(group._sum?.grandTotal ?? 0),
+      });
+    }
+
+    return restaurants.map((r) => {
+      const tableCount = (r.branches ?? []).reduce(
+        (sum, b: any) => sum + Number(b?._count?.tables ?? 0),
+        0
+      );
+      const orderStats = orderStatsByRestId.get(r.id);
+      return {
+        ...r,
+        analytics: {
+          tableCount,
+          orderCount: orderStats?.orderCount ?? 0,
+          orderRevenue: orderStats?.orderRevenue ?? 0,
+        },
+      };
     });
   }
 
   async getRestaurantById(restaurantId: string) {
+    const hasMenuItemCount = typeof (prisma as any).menuItem?.count === 'function';
+    const hasOrderAgg = typeof (prisma.customerOrder as any)?.aggregate === 'function';
+    const hasOrderFindMany = typeof (prisma.customerOrder as any)?.findMany === 'function';
+
     const restaurant = await prisma.restaurant.findUnique({
       where: { id: restaurantId },
       include: {
@@ -133,9 +316,23 @@ export class SuperAdminService {
         branches: {
           include: {
             _count: { select: { tables: true } },
+            tables: {
+              orderBy: { tableCode: 'asc' },
+              select: {
+                id: true,
+                tableCode: true,
+                displayName: true,
+                capacity: true,
+                status: true,
+                occupancyStatus: true,
+                createdAt: true,
+                _count: { select: { qrTokens: { where: { status: 'ACTIVE' } } } },
+              },
+            },
           },
         },
         subscriptions: {
+          take: 15,
           orderBy: { createdAt: 'desc' },
           include: { plan: true },
         },
@@ -169,17 +366,89 @@ export class SuperAdminService {
       throw new NotFoundError('Restaurant not found');
     }
 
-    return restaurant;
+    const [menuItemCount, orderAgg, paymentAgg, recentOrders] = await Promise.all([
+      hasMenuItemCount
+        ? (prisma as any).menuItem.count({
+            where: { category: { restaurantId } },
+          })
+        : Promise.resolve(0),
+      hasOrderAgg
+        ? (prisma.customerOrder as any).aggregate({
+            where: { restaurantId, status: { not: 'CANCELLED' } },
+            _count: { id: true },
+            _sum: { grandTotal: true },
+          })
+        : Promise.resolve({ _count: { id: 0 }, _sum: { grandTotal: 0 } }),
+      typeof prisma.payment?.aggregate === 'function'
+        ? prisma.payment.aggregate({
+            where: { restaurantId, status: 'SUCCEEDED' },
+            _count: { id: true },
+            _sum: { amount: true },
+          })
+        : Promise.resolve({ _count: { id: 0 }, _sum: { amount: 0 } }),
+      hasOrderFindMany
+        ? (prisma.customerOrder as any).findMany({
+            where: { restaurantId },
+            take: 10,
+            orderBy: { createdAt: 'desc' },
+            select: {
+              id: true,
+              orderNumber: true,
+              customerName: true,
+              status: true,
+              grandTotal: true,
+              createdAt: true,
+              diningTable: { select: { tableCode: true } },
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const tableCount = (restaurant.branches ?? []).reduce(
+      (sum, b: any) => sum + Number(b?._count?.tables ?? b?.tables?.length ?? 0),
+      0
+    );
+    const activeQrCount = (restaurant.branches ?? []).reduce(
+      (sum, b: any) =>
+        sum +
+        (Array.isArray(b?.tables)
+          ? b.tables.filter((t: any) => Number(t?._count?.qrTokens ?? 0) > 0 || t.status === 'ACTIVE').length
+          : Number(b?._count?.tables ?? 0)),
+      0
+    );
+
+    return {
+      ...restaurant,
+      inspectionStats: {
+        tableCount,
+        activeQrCount,
+        menuItemCount: Number(menuItemCount ?? 0),
+        totalOrders: Number(orderAgg?._count?.id ?? 0),
+        grossOrderValue: Number(orderAgg?._sum?.grandTotal ?? 0),
+        settledBillsCount: Number((paymentAgg as any)?._count?.id ?? 0),
+        settledAmount: Number((paymentAgg as any)?._sum?.amount ?? 0),
+        recentOrders: (recentOrders as any[]).map((o) => ({
+          id: o.id,
+          orderNumber: o.orderNumber,
+          customerName: o.customerName,
+          tableCode: o.diningTable?.tableCode ?? 'T01',
+          status: o.status,
+          grandTotal: Number(o.grandTotal ?? 0),
+          createdAt: o.createdAt,
+        })),
+      },
+    };
   }
 
   async createRestaurant(input: CreateRestaurantInput, actorUserId: string) {
     const slug = input.slug || slugify(input.name);
     const normalizedEmail = input.ownerEmail.toLowerCase().trim();
 
-    const [existingSlug, existingUser, plan] = await Promise.all([
+    const [existingSlug, existingUser, plan, platformSettings] = await Promise.all([
       prisma.restaurant.findUnique({ where: { slug } }),
       prisma.user.findUnique({ where: { email: normalizedEmail } }),
       prisma.subscriptionPlan.findUnique({ where: { code: input.planCode.toUpperCase() } }),
+      this.getPlatformSettings(),
     ]);
 
     if (existingSlug) {
@@ -196,11 +465,51 @@ export class SuperAdminService {
       throw new BadRequestError('Owner email OTP verification is required before onboarding');
     }
 
-    const passwordHash = await hashPassword(input.ownerPassword);
-    const startsAt = new Date();
+    const usesInviteSetup = !input.ownerPassword;
+    const rawInitialPassword =
+      input.ownerPassword ?? crypto.randomBytes(18).toString('base64url');
+    const passwordHash = await hashPassword(rawInitialPassword);
+
+    const accountStatus = input.accountStatus ?? 'ACTIVE';
+    const effectiveStatus = resolveEffectiveRestaurantStatus(accountStatus);
+    const inviteToken = usesInviteSetup
+      ? `INV-${crypto.randomBytes(6).toString('hex').toUpperCase()}`
+      : null;
+
+    const billingCycle = input.billingCycle ?? 'MONTHLY';
+    const startsAt = input.subscriptionStartsAt
+      ? new Date(input.subscriptionStartsAt)
+      : new Date();
     const endsAt = input.subscriptionEndsAt
       ? new Date(input.subscriptionEndsAt)
-      : new Date(new Date().setMonth(startsAt.getMonth() + (plan.billingPeriod === 'ANNUAL' ? 12 : 1)));
+      : new Date(
+          new Date(startsAt).setMonth(
+            startsAt.getMonth() + (billingCycle === 'ANNUAL' || plan.billingPeriod === 'ANNUAL' ? 12 : 1)
+          )
+        );
+
+    const defaultTaxRate = Number(platformSettings.defaultTaxRate ?? 5);
+    const taxRulesData =
+      platformSettings.defaultCurrencyCode === 'INR'
+        ? [
+            {
+              name: 'CGST',
+              rate: Number((defaultTaxRate / 2).toFixed(2)),
+              calculationType: TaxCalculationType.PERCENTAGE,
+            },
+            {
+              name: 'SGST',
+              rate: Number((defaultTaxRate / 2).toFixed(2)),
+              calculationType: TaxCalculationType.PERCENTAGE,
+            },
+          ]
+        : [
+            {
+              name: 'Tax',
+              rate: Number(defaultTaxRate.toFixed(2)),
+              calculationType: TaxCalculationType.PERCENTAGE,
+            },
+          ];
 
     return prisma.$transaction(async (tx) => {
       if (input.emailVerificationId) {
@@ -224,8 +533,18 @@ export class SuperAdminService {
           name: input.name,
           slug,
           logoUrl: input.logoUrl ?? null,
+          businessType: input.businessType ?? 'Dining Restaurant',
+          contactEmail: input.contactEmail ?? normalizedEmail,
+          contactPhone: input.contactPhone ?? input.ownerPhone ?? null,
+          ownerPhone: input.ownerPhone ?? null,
+          status: effectiveStatus,
+          accountStatus,
+          currencyCode: platformSettings.defaultCurrencyCode,
+          currencySymbol: platformSettings.defaultCurrencySymbol,
+          inviteToken,
+          inviteSetupCompleted: !usesInviteSetup,
+          mustChangePassword: usesInviteSetup,
           payAtRestaurantEnabled: input.payAtRestaurantEnabled,
-          status: RestaurantStatus.ACTIVE,
         },
       });
 
@@ -262,29 +581,24 @@ export class SuperAdminService {
           restaurantId: restaurant.id,
           planId: plan.id,
           status: input.subscriptionStatus,
+          billingCycle,
+          customMonthlyPrice: input.customMonthlyPrice ?? null,
+          customAnnualPrice: input.customAnnualPrice ?? null,
+          paymentStatus: input.subscriptionPaymentStatus ?? 'PAID',
+          providerReference: input.invoiceNote ?? null,
           startsAt,
           endsAt,
         },
       });
 
-      // Seed default restaurant-wide 5% GST rules (2.5% CGST + 2.5% SGST) across all branches
       await tx.taxRule.createMany({
-        data: [
-          {
-            restaurantId: restaurant.id,
-            branchId: null,
-            name: 'CGST',
-            rate: 2.5,
-            calculationType: TaxCalculationType.PERCENTAGE,
-          },
-          {
-            restaurantId: restaurant.id,
-            branchId: null,
-            name: 'SGST',
-            rate: 2.5,
-            calculationType: TaxCalculationType.PERCENTAGE,
-          },
-        ],
+        data: taxRulesData.map((rule) => ({
+          restaurantId: restaurant.id,
+          branchId: null,
+          name: rule.name,
+          rate: rule.rate,
+          calculationType: rule.calculationType,
+        })),
       });
 
       await recordAuditLog(tx, {
@@ -297,13 +611,30 @@ export class SuperAdminService {
           name: restaurant.name,
           slug: restaurant.slug,
           planCode: plan.code,
+          billingCycle,
+          accountStatus,
           ownerEmail: ownerUser.email,
           emailVerified: Boolean(input.emailVerificationId),
         },
       });
 
       return {
-        restaurant,
+        restaurant: {
+          ...restaurant,
+          branches: [branch],
+          subscriptions: [{ ...subscription, plan }],
+          memberships: [
+            {
+              role: RestaurantRole.OWNER,
+              user: {
+                id: ownerUser.id,
+                email: ownerUser.email,
+                displayName: ownerUser.displayName,
+              },
+            },
+          ],
+          taxRules: taxRulesData,
+        },
         branch,
         owner: {
           id: ownerUser.id,
@@ -320,25 +651,151 @@ export class SuperAdminService {
     input: UpdateRestaurantInput,
     actorUserId: string
   ) {
-    const existing = await prisma.restaurant.findUnique({ where: { id: restaurantId } });
+    const existing = await prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      include: {
+        branches: { take: 1, orderBy: { createdAt: 'asc' } },
+        memberships: {
+          where: { role: RestaurantRole.OWNER, status: 'ACTIVE' },
+          include: { user: true },
+        },
+        subscriptions: {
+          take: 1,
+          orderBy: { createdAt: 'desc' },
+          include: { plan: true },
+        },
+      },
+    });
     if (!existing) {
       throw new NotFoundError('Restaurant not found');
     }
 
+    const nextAccountStatus =
+      input.accountStatus ??
+      (input.status ? (input.status === RestaurantStatus.ACTIVE ? 'ACTIVE' : 'INACTIVE') : undefined);
+    const nextStatus =
+      input.status || input.accountStatus
+        ? resolveEffectiveRestaurantStatus(nextAccountStatus, input.status)
+        : undefined;
+
+    const requestedOwnerEmail = input.ownerEmail?.toLowerCase().trim();
+    const ownerMembership = existing.memberships?.[0];
+    if (
+      requestedOwnerEmail &&
+      ownerMembership?.user &&
+      requestedOwnerEmail !== ownerMembership.user.email.toLowerCase()
+    ) {
+      const duplicateUser = await prisma.user.findUnique({
+        where: { email: requestedOwnerEmail },
+      });
+      if (duplicateUser && duplicateUser.id !== ownerMembership.user.id) {
+        throw new ConflictError(`Owner email "${requestedOwnerEmail}" is already registered`);
+      }
+    }
+
+    let nextPlan: { id: string; code: string; price: Prisma.Decimal; billingPeriod: string } | null =
+      null;
+    if (input.subscriptionPlanCode) {
+      nextPlan = await prisma.subscriptionPlan.findUnique({
+        where: { code: input.subscriptionPlanCode.toUpperCase() },
+      });
+      if (!nextPlan) {
+        throw new NotFoundError(`Subscription plan "${input.subscriptionPlanCode}" not found`);
+      }
+    }
+
     const updated = await prisma.$transaction(async (tx) => {
-      const updated = await tx.restaurant.update({
+      const updatedRestaurant = await tx.restaurant.update({
         where: { id: restaurantId },
         data: {
-          name: input.name,
-          logoUrl: input.logoUrl,
-          status: input.status,
-          payAtRestaurantEnabled: input.payAtRestaurantEnabled,
-          otpVerificationEnabled: input.otpVerificationEnabled,
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.logoUrl !== undefined ? { logoUrl: input.logoUrl } : {}),
+          ...(input.businessType !== undefined ? { businessType: input.businessType } : {}),
+          ...(input.contactEmail !== undefined ? { contactEmail: input.contactEmail } : {}),
+          ...(input.contactPhone !== undefined ? { contactPhone: input.contactPhone } : {}),
+          ...(input.ownerPhone !== undefined ? { ownerPhone: input.ownerPhone } : {}),
+          ...(nextStatus !== undefined ? { status: nextStatus } : {}),
+          ...(nextAccountStatus !== undefined ? { accountStatus: nextAccountStatus } : {}),
+          ...(input.payAtRestaurantEnabled !== undefined
+            ? { payAtRestaurantEnabled: input.payAtRestaurantEnabled }
+            : {}),
+          ...(input.otpVerificationEnabled !== undefined
+            ? { otpVerificationEnabled: input.otpVerificationEnabled }
+            : {}),
         },
       });
 
+      const primaryBranch = existing.branches?.[0];
+      if (
+        primaryBranch &&
+        (input.city !== undefined ||
+          input.addressLine1 !== undefined ||
+          input.state !== undefined ||
+          input.pincode !== undefined)
+      ) {
+        await tx.branch.update({
+          where: { id: primaryBranch.id },
+          data: {
+            ...(input.city !== undefined ? { city: input.city } : {}),
+            ...(input.addressLine1 !== undefined ? { addressLine1: input.addressLine1 } : {}),
+            ...(input.state !== undefined ? { state: input.state } : {}),
+            ...(input.pincode !== undefined ? { pincode: input.pincode } : {}),
+          },
+        });
+      }
+
+      if (ownerMembership?.user && (input.ownerName !== undefined || requestedOwnerEmail !== undefined)) {
+        await tx.user.update({
+          where: { id: ownerMembership.user.id },
+          data: {
+            ...(input.ownerName !== undefined ? { displayName: input.ownerName } : {}),
+            ...(requestedOwnerEmail !== undefined ? { email: requestedOwnerEmail } : {}),
+          },
+        });
+      }
+
+      const latestSub = existing.subscriptions?.[0];
+      if ((nextPlan || input.billingCycle) && latestSub) {
+        const planIdToUse = nextPlan?.id ?? latestSub.planId;
+        const cycleToUse = input.billingCycle ?? latestSub.billingCycle ?? 'MONTHLY';
+        const changedPlanOrCycle =
+          planIdToUse !== latestSub.planId || cycleToUse !== latestSub.billingCycle;
+
+        if (changedPlanOrCycle) {
+          if (latestSub.status === SubscriptionStatus.ACTIVE || latestSub.status === SubscriptionStatus.TRIAL) {
+            await tx.restaurantSubscription.updateMany({
+              where: {
+                restaurantId,
+                status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL] },
+              },
+              data: { status: SubscriptionStatus.CANCELLED },
+            });
+          }
+
+          const startsAt = new Date();
+          const endsAt = new Date(
+            new Date(startsAt).setMonth(startsAt.getMonth() + (cycleToUse === 'ANNUAL' ? 12 : 1))
+          );
+
+          await tx.restaurantSubscription.create({
+            data: {
+              restaurantId,
+              planId: planIdToUse,
+              status: latestSub.status,
+              billingCycle: cycleToUse,
+              customMonthlyPrice: nextPlan ? null : latestSub.customMonthlyPrice,
+              customAnnualPrice: nextPlan ? null : latestSub.customAnnualPrice,
+              paymentStatus: latestSub.paymentStatus ?? 'PAID',
+              startsAt,
+              endsAt,
+              providerReference: 'Updated from restaurant workspace settings',
+            },
+          });
+        }
+      }
+
       const action =
-        input.status && input.status !== existing.status
+        nextStatus && nextStatus !== existing.status
           ? 'RESTAURANT_STATUS_CHANGED'
           : 'RESTAURANT_UPDATED';
 
@@ -350,16 +807,17 @@ export class SuperAdminService {
         entityId: restaurantId,
         metadata: {
           previousStatus: existing.status,
-          newStatus: updated.status,
+          newStatus: updatedRestaurant.status,
+          accountStatus: updatedRestaurant.accountStatus,
           changes: input as Prisma.InputJsonValue,
         },
       });
 
       invalidateGuestMenuCache(restaurantId);
-      return updated;
+      return updatedRestaurant;
     });
     realtimeEmitter.emitRestaurantUpdated(restaurantId, {
-      action: input.status && input.status !== existing.status ? 'RESTAURANT_STATUS_CHANGED' : 'RESTAURANT_UPDATED',
+      action: nextStatus && nextStatus !== existing.status ? 'RESTAURANT_STATUS_CHANGED' : 'RESTAURANT_UPDATED',
       status: updated.status,
       payAtRestaurantEnabled: updated.payAtRestaurantEnabled,
     });
@@ -394,6 +852,7 @@ export class SuperAdminService {
           name: input.name,
           code: input.code,
           price: input.price,
+          annualPrice: input.price * 10,
           billingPeriod: input.billingPeriod,
           featureConfig: (input.featureConfig ?? {}) as Prisma.InputJsonValue,
         },
@@ -423,6 +882,7 @@ export class SuperAdminService {
         data: {
           name: input.name,
           price: input.price,
+          ...(input.annualPrice !== undefined ? { annualPrice: input.annualPrice } : {}),
           billingPeriod: input.billingPeriod,
           featureConfig: input.featureConfig as Prisma.InputJsonValue | undefined,
           status: input.status,
@@ -437,6 +897,7 @@ export class SuperAdminService {
         metadata: {
           previousPrice: existing.price.toString(),
           newPrice: updated.price.toString(),
+          annualPrice: updated.annualPrice?.toString() ?? null,
         },
       });
 
@@ -461,13 +922,14 @@ export class SuperAdminService {
       throw new NotFoundError('Subscription plan not found');
     }
 
+    const billingCycle = input.billingCycle ?? (plan.billingPeriod === 'ANNUAL' ? 'ANNUAL' : 'MONTHLY');
     const startsAt = input.startsAt ? new Date(input.startsAt) : new Date();
     const endsAt =
       input.endsAt === null
         ? null
         : input.endsAt
         ? new Date(input.endsAt)
-        : new Date(new Date(startsAt).setMonth(startsAt.getMonth() + (plan.billingPeriod === 'ANNUAL' ? 12 : 1)));
+        : new Date(new Date(startsAt).setMonth(startsAt.getMonth() + (billingCycle === 'ANNUAL' ? 12 : 1)));
 
     const subscription = await prisma.$transaction(async (tx) => {
       if (input.status === SubscriptionStatus.ACTIVE || input.status === SubscriptionStatus.TRIAL) {
@@ -485,6 +947,10 @@ export class SuperAdminService {
           restaurantId,
           planId: plan.id,
           status: input.status,
+          billingCycle,
+          customMonthlyPrice: input.customMonthlyPrice ?? null,
+          customAnnualPrice: input.customAnnualPrice ?? null,
+          paymentStatus: input.paymentStatus ?? 'PAID',
           startsAt,
           endsAt,
           providerReference: input.providerReference ?? null,
@@ -500,7 +966,9 @@ export class SuperAdminService {
         entityId: subscription.id,
         metadata: {
           planCode: plan.code,
+          billingCycle,
           status: subscription.status,
+          paymentStatus: subscription.paymentStatus,
           endsAt: subscription.endsAt?.toISOString() ?? null,
         },
       });

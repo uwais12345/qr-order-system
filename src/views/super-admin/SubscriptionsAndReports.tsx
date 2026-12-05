@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -8,7 +8,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Check, Pencil, ReceiptText, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { Check, Pencil, ReceiptText, SlidersHorizontal, X } from 'lucide-react';
 import {
   computeDefaultExpiryDate,
   computeSubscriptionValidity,
@@ -28,6 +28,14 @@ import type {
 import { useServeQR } from '../../store/ServeQRStore';
 import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
 import { StatusLabel } from '../../components/StatusText';
+
+const PRO_PLAN_DISPLAY_NAME = 'Pro';
+const PRO_PLAN_FEATURES = [
+  'Real-time Kitchen Display System (KDS)',
+  'Individual & combined table billing',
+  'Detailed item, table, and payment analytics',
+  'Custom restaurant logo & QR branding',
+];
 
 export const SuperAdminSubscriptionsView: React.FC = () => {
   const {
@@ -99,6 +107,13 @@ export const SuperAdminSubscriptionsView: React.FC = () => {
     ? state.restaurants.find((r) => r.id === editingRest.id) ?? editingRest
     : null;
 
+  const proPlan = getPlanConfig('Professional', state.planCatalog);
+  const proPlanPrice =
+    billingView === 'Annual' ? proPlan.annualPriceInr : proPlan.monthlyPriceInr;
+  const proActiveCount = state.restaurants.filter(
+    (r) => r.subscriptionPlan === proPlan.name
+  ).length;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -130,62 +145,51 @@ export const SuperAdminSubscriptionsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Standard Plan Catalog Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {state.planCatalog.map((plan) => {
-          const price =
-            billingView === 'Annual' ? plan.annualPriceInr : plan.monthlyPriceInr;
-          const activeCount = state.restaurants.filter(
-            (r) => r.subscriptionPlan === plan.name
-          ).length;
+      {/* Standard Plan Catalog Card */}
+      <div className="max-w-md">
+        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-lg font-bold text-[#172B4D]">
+                {PRO_PLAN_DISPLAY_NAME}
+              </h3>
+              <button
+                type="button"
+                onClick={() => openEditPlan(proPlan)}
+                aria-label={`Edit ${PRO_PLAN_DISPLAY_NAME} standard price`}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#087F5B] hover:text-[#06674A] cursor-pointer"
+              >
+                <Pencil className="w-3 h-3" />
+                Edit Default
+              </button>
+            </div>
+            <p className="text-xs text-slate-500 mt-1">{proPlan.audience}</p>
+            <p className="mt-4 font-mono text-3xl font-bold text-[#087F5B] tabular-nums">
+              {formatCurrency(proPlanPrice)}
+              <span className="text-xs font-sans font-normal text-slate-500">
+                /{billingView === 'Annual' ? 'year' : 'month'}
+              </span>
+            </p>
 
-          return (
-            <article
-              key={plan.name}
-              className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-display text-lg font-bold text-[#172B4D]">{plan.name}</h3>
-                  <button
-                    type="button"
-                    onClick={() => openEditPlan(plan)}
-                    aria-label={`Edit ${plan.name} standard price`}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#087F5B] hover:text-[#06674A] cursor-pointer"
-                  >
-                    <Pencil className="w-3 h-3" />
-                    Edit Default
-                  </button>
-                </div>
-                <p className="text-xs text-slate-500 mt-1">{plan.audience}</p>
-                <p className="mt-4 font-mono text-3xl font-bold text-[#087F5B] tabular-nums">
-                  {formatCurrency(price)}
-                  <span className="text-xs font-sans font-normal text-slate-500">
-                    /{billingView === 'Annual' ? 'year' : 'month'}
-                  </span>
-                </p>
-
-                <ul className="mt-4 space-y-2 text-xs sm:text-sm text-slate-700 border-t border-slate-100 pt-4">
-                  {plan.features.map((feat) => (
-                    <li key={feat} className="flex items-start gap-2">
-                      <Check className="w-4 h-4 text-[#087F5B] shrink-0 mt-0.5" />
-                      <span>{feat}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 font-mono">
-                <span>
-                  {plan.maxBranches} branch{plan.maxBranches > 1 ? 'es' : ''} · {plan.maxTables}{' '}
-                  tables
-                </span>
-                <span>
-                  {activeCount} tenant{activeCount === 1 ? '' : 's'}
-                </span>
-              </div>
-            </article>
-          );
-        })}
+            <ul className="mt-4 space-y-2 text-xs sm:text-sm text-slate-700 border-t border-slate-100 pt-4">
+              {PRO_PLAN_FEATURES.map((feat) => (
+                <li key={feat} className="flex items-start gap-2">
+                  <Check className="w-4 h-4 text-[#087F5B] shrink-0 mt-0.5" />
+                  <span>{feat}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 font-mono">
+            <span>
+              {proPlan.maxBranches} branch{proPlan.maxBranches > 1 ? 'es' : ''} · {proPlan.maxTables}{' '}
+              tables
+            </span>
+            <span>
+              {proActiveCount} tenant{proActiveCount === 1 ? '' : 's'}
+            </span>
+          </div>
+        </article>
       </div>
 
       {/* Individual Restaurant Billing Container */}
@@ -418,7 +422,9 @@ export const SuperAdminSubscriptionsView: React.FC = () => {
                 id="edit-plan-catalog-title"
                 className="font-display text-lg font-bold text-[#172B4D]"
               >
-                Edit Standard {editingPlan.name} Pricing
+                Edit Standard{' '}
+                {editingPlan.name === 'Professional' ? PRO_PLAN_DISPLAY_NAME : editingPlan.name}{' '}
+                Pricing
               </h3>
               <button
                 type="button"
@@ -772,10 +778,32 @@ export const SuperAdminSubscriptionsView: React.FC = () => {
 };
 
 export const SuperAdminReportsView: React.FC = () => {
-  const { state } = useServeQR();
+  const { state, superAdminDashboardStats } = useServeQR();
   const metrics = computeSuperAdminMetrics(state.restaurants, state.orders);
+  const totalOrdersCount = superAdminDashboardStats
+    ? superAdminDashboardStats.totalOrders
+    : metrics.totalOrders;
+  const totalRevenueAmount = superAdminDashboardStats
+    ? superAdminDashboardStats.totalRevenue
+    : metrics.totalRevenue;
+
+  const ordersStatsById = new Map(
+    (superAdminDashboardStats?.ordersByRestaurant ?? []).map((entry) => [entry.restaurantId, entry])
+  );
 
   const tenantRows = state.restaurants.map((r) => {
+    const backendEntry = ordersStatsById.get(r.id);
+    if (r.analytics) {
+      return {
+        id: r.id,
+        name: r.name,
+        city: r.city,
+        tables: r.analytics.tableCount,
+        orders: r.analytics.orderCount,
+        revenue: Math.round(r.analytics.orderRevenue),
+        plan: r.subscriptionPlan,
+      };
+    }
     const orders = state.orders.filter((o) => o.restaurantId === r.id && o.status !== 'Cancelled');
     const tables = state.tables.filter((t) => t.restaurantId === r.id);
     const revenue = orders.reduce((s, o) => s + o.totalAmount, 0);
@@ -784,8 +812,8 @@ export const SuperAdminReportsView: React.FC = () => {
       name: r.name,
       city: r.city,
       tables: tables.length,
-      orders: orders.length,
-      revenue: Math.round(revenue),
+      orders: backendEntry ? backendEntry.orderCount : orders.length,
+      revenue: Math.round(backendEntry ? backendEntry.orderRevenue : revenue),
       plan: r.subscriptionPlan,
     };
   });
@@ -803,7 +831,7 @@ export const SuperAdminReportsView: React.FC = () => {
         <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
           <p className="text-xs text-slate-500">Gross Platform Order Volume</p>
           <p className="mt-1.5 font-mono text-xl sm:text-2xl font-bold text-[#087F5B] tabular-nums truncate">
-            {formatCurrency(metrics.totalRevenue)}
+            {formatCurrency(totalRevenueAmount)}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
@@ -816,7 +844,7 @@ export const SuperAdminReportsView: React.FC = () => {
           <p className="text-xs text-slate-500">Average Order Value (Platform)</p>
           <p className="mt-1.5 font-mono text-xl sm:text-2xl font-bold text-[#172B4D] tabular-nums truncate">
             {formatCurrency(
-              metrics.totalOrders > 0 ? Math.round(metrics.totalRevenue / metrics.totalOrders) : 0
+              totalOrdersCount > 0 ? Math.round(totalRevenueAmount / totalOrdersCount) : 0
             )}
           </p>
         </div>
@@ -924,21 +952,37 @@ export const SuperAdminReportsView: React.FC = () => {
 };
 
 export const SuperAdminSettingsView: React.FC = () => {
-  const { resetDemoData } = useServeQR();
-  const [defaultCurrency, setDefaultCurrency] = useState('INR (₹)');
-  const [defaultTax, setDefaultTax] = useState('5');
+  const { platformSettings, updatePlatformSettings } = useServeQR();
+  const [defaultCurrencyCode, setDefaultCurrencyCode] = useState<'INR' | 'USD' | 'EUR'>(
+    platformSettings.defaultCurrencyCode
+  );
+  const [defaultTax, setDefaultTax] = useState(String(platformSettings.defaultTaxRate));
+  const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  const handleSave = (e: React.FormEvent) => {
+  useEffect(() => {
+    setDefaultCurrencyCode(platformSettings.defaultCurrencyCode);
+    setDefaultTax(String(platformSettings.defaultTaxRate));
+  }, [platformSettings.defaultCurrencyCode, platformSettings.defaultTaxRate]);
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const numericTax = Math.max(0, Math.min(28, Number(defaultTax) || 0));
+    setSaving(true);
+    setSaveError(null);
+    setSavedNotice(false);
+    const res = await updatePlatformSettings({
+      defaultCurrencyCode,
+      defaultTaxRate: numericTax,
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setSaveError(res.error || 'Failed to save platform settings.');
+      return;
+    }
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 2500);
-  };
-
-  const handleReset = () => {
-    resetDemoData();
-    setConfirmReset(false);
   };
 
   return (
@@ -946,7 +990,8 @@ export const SuperAdminSettingsView: React.FC = () => {
       <div>
         <h2 className="font-display text-2xl font-bold text-[#172B4D]">Platform Settings</h2>
         <p className="text-sm text-slate-600 mt-0.5">
-          Global defaults for newly onboarded ServeQR restaurant workspaces.
+          Global defaults applied automatically when provisioning newly onboarded ServeQR
+          restaurant workspaces.
         </p>
       </div>
 
@@ -957,6 +1002,14 @@ export const SuperAdminSettingsView: React.FC = () => {
         <h3 className="font-display text-base font-bold text-[#172B4D]">
           New Tenant Onboarding Defaults
         </h3>
+        {saveError && (
+          <div
+            role="alert"
+            className="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700"
+          >
+            {saveError}
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label htmlFor="sa-currency" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -964,13 +1017,13 @@ export const SuperAdminSettingsView: React.FC = () => {
             </label>
             <select
               id="sa-currency"
-              value={defaultCurrency}
-              onChange={(e) => setDefaultCurrency(e.target.value)}
+              value={defaultCurrencyCode}
+              onChange={(e) => setDefaultCurrencyCode(e.target.value as 'INR' | 'USD' | 'EUR')}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
             >
-              <option value="INR (₹)">INR (₹)</option>
-              <option value="USD ($)">USD ($)</option>
-              <option value="EUR (€)">EUR (€)</option>
+              <option value="INR">INR (₹)</option>
+              <option value="USD">USD ($)</option>
+              <option value="EUR">EUR (€)</option>
             </select>
           </div>
           <div>
@@ -995,52 +1048,13 @@ export const SuperAdminSettingsView: React.FC = () => {
           </span>
           <button
             type="submit"
-            className="px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer ml-auto"
+            disabled={saving}
+            className="px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer ml-auto"
           >
-            Save Settings
+            {saving ? 'Saving...' : 'Save Settings'}
           </button>
         </div>
       </form>
-
-      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h3 className="font-display text-base font-bold text-[#172B4D]">
-            Reset Prototype Demo Data
-          </h3>
-          <p className="text-xs text-slate-600 mt-1">
-            Restore ABC Restaurant, sample menu items, T01–T05 tables, and seed orders to their
-            initial state.
-          </p>
-        </div>
-
-        {confirmReset ? (
-          <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
-            <button
-              type="button"
-              onClick={handleReset}
-              className="px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer whitespace-nowrap"
-            >
-              Yes, Reset Everything
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirmReset(false)}
-              className="px-3.5 py-2 min-h-[44px] text-xs font-medium text-slate-600 hover:text-slate-800 rounded-lg cursor-pointer whitespace-nowrap"
-            >
-              Cancel
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setConfirmReset(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Reset Demo Data
-          </button>
-        )}
-      </section>
     </div>
   );
 };

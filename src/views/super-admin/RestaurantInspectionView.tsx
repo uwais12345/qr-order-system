@@ -11,8 +11,29 @@ import {
 import type { Restaurant, RestaurantPaymentConfigSummary } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
 import { isBackendApiEnabled, serveqrApi } from '../../services/apiClient';
+import { mapBackendOrderStatusToUi, mapBackendRestaurantToUi } from '../../services/mappers';
 import { StatusLabel } from '../../components/StatusText';
 import { useConfirm } from '../../components/common/ConfirmDialog';
+
+interface BackendInspectionSnapshot {
+  tableCount: number;
+  activeQrCount: number;
+  menuItemCount: number;
+  totalOrders: number;
+  grossOrderValue: number;
+  settledBillsCount: number;
+  settledAmount: number;
+  recentOrders: Array<{
+    id: string;
+    orderNumber: string;
+    customerName: string;
+    tableCode: string;
+    status: string;
+    grandTotal: number;
+    createdAt: string;
+  }>;
+  branchTableCounts: Record<string, number>;
+}
 
 interface RestaurantInspectionViewProps {
   restaurantId: string;
@@ -26,9 +47,14 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
   const { state, updateRestaurantStatus } = useServeQR();
   const { confirm } = useConfirm();
   const backendMode = isBackendApiEnabled();
-  const restaurant: Restaurant | undefined = state.restaurants.find(
+  const storeRestaurant: Restaurant | undefined = state.restaurants.find(
     (r) => r.id === restaurantId
   );
+  const [remoteRestaurant, setRemoteRestaurant] = useState<Restaurant | null>(null);
+  const [inspectionStats, setInspectionStats] = useState<BackendInspectionSnapshot | null>(null);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+
+  const restaurant = remoteRestaurant ?? storeRestaurant;
 
   const [paymentStatus, setPaymentStatus] = useState<RestaurantPaymentConfigSummary | null>(
     restaurant?.paymentConfig ?? null
@@ -58,6 +84,35 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
       setPaymentLoading(false);
     }
   }, [backendMode, restaurantId]);
+
+  useEffect(() => {
+    if (!backendMode || !restaurantId) return;
+    let active = true;
+    serveqrApi.superAdmin
+      .getRestaurant(restaurantId)
+      .then((dto) => {
+        if (!active || !dto) return;
+        setRemoteRestaurant((prev) => mapBackendRestaurantToUi(dto, prev ?? storeRestaurant));
+        if (dto.inspectionStats) {
+          const branchTableCounts: Record<string, number> = {};
+          for (const br of dto.branches ?? []) {
+            if (br?.id) {
+              branchTableCounts[br.id] = Number(br?._count?.tables ?? br?.tables?.length ?? 0);
+            }
+          }
+          setInspectionStats({
+            ...dto.inspectionStats,
+            branchTableCounts,
+          });
+        }
+      })
+      .catch(() => {
+        // Keep store fallback if inspection detail fetch fails
+      });
+    return () => {
+      active = false;
+    };
+  }, [backendMode, restaurantId, storeRestaurant?.status, storeRestaurant?.subscriptionStatus]);
 
   useEffect(() => {
     if (backendMode) {
@@ -141,13 +196,40 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
   const orders = scopeOrdersByRestaurant(state.orders, restaurant.id);
   const bills = scopeBillsByRestaurant(state.bills, restaurant.id);
 
-  const activeQrCount = tables.filter((t) => Boolean(t.qrGeneratedAt)).length;
-  const totalRevenue = orders
-    .filter((o) => o.status !== 'Cancelled')
-    .reduce((sum, o) => sum + o.totalAmount, 0);
-  const settledAmount = bills
-    .filter((b) => b.paymentStatus === 'Paid')
-    .reduce((sum, b) => sum + b.paidAmount, 0);
+  const tableCount = inspectionStats ? inspectionStats.tableCount : tables.length;
+  const activeQrCount = inspectionStats
+    ? inspectionStats.activeQrCount
+    : tables.filter((t) => Boolean(t.qrGeneratedAt)).length;
+  const menuItemCount = inspectionStats ? inspectionStats.menuItemCount : menuItems.length;
+  const totalOrdersCount = inspectionStats ? inspectionStats.totalOrders : orders.length;
+  const totalRevenue = inspectionStats
+    ? inspectionStats.grossOrderValue
+    : orders
+        .filter((o) => o.status !== 'Cancelled')
+        .reduce((sum, o) => sum + o.totalAmount, 0);
+  const settledAmount = inspectionStats
+    ? inspectionStats.settledAmount
+    : bills
+        .filter((b) => b.paymentStatus === 'Paid')
+        .reduce((sum, b) => sum + b.paidAmount, 0);
+  const settledReceiptsCount = inspectionStats ? inspectionStats.settledBillsCount : bills.length;
+  const displayRecentOrders = inspectionStats
+    ? inspectionStats.recentOrders.map((o) => ({
+        id: o.id,
+        displayId: o.orderNumber,
+        tableNumber: o.tableCode,
+        customerName: o.customerName || 'Guest',
+        totalAmount: o.grandTotal,
+        status: mapBackendOrderStatusToUi(o.status),
+      }))
+    : orders.slice(0, 6).map((o) => ({
+        id: o.id,
+        displayId: formatOrderDisplayId(o),
+        tableNumber: o.tableNumber,
+        customerName: o.customerName || 'Guest',
+        totalAmount: o.totalAmount,
+        status: o.status,
+      }));
 
   return (
     <div className="space-y-6">
@@ -224,19 +306,19 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
         <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4">
           <p className="text-[11px] sm:text-xs text-slate-500">Tables / QRs</p>
           <p className="font-mono text-lg sm:text-xl font-bold text-[#172B4D] mt-1 tabular-nums">
-            {tables.length} / {activeQrCount}
+            {tableCount} / {activeQrCount}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4">
           <p className="text-[11px] sm:text-xs text-slate-500">Menu Items</p>
           <p className="font-mono text-lg sm:text-xl font-bold text-[#172B4D] mt-1 tabular-nums">
-            {menuItems.length}
+            {menuItemCount}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4">
           <p className="text-[11px] sm:text-xs text-slate-500">Total Orders</p>
           <p className="font-mono text-lg sm:text-xl font-bold text-[#172B4D] mt-1 tabular-nums">
-            {orders.length}
+            {totalOrdersCount}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 col-span-2 sm:col-span-1">
@@ -296,9 +378,32 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
             <div>
               <dt className="text-xs text-slate-500">Account Setup Status</dt>
               <dd className="text-xs font-semibold text-slate-700 mt-0.5">
-                {restaurant.inviteSetupCompleted
-                  ? 'Password configured & verified'
-                  : `Invitation pending (${restaurant.inviteToken})`}
+                {restaurant.inviteSetupCompleted ? (
+                  'Password configured & verified'
+                ) : (
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span>Invitation pending ({restaurant.inviteToken || 'Invite'})</span>
+                    {restaurant.inviteToken && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const origin =
+                            typeof window !== 'undefined'
+                              ? window.location.origin
+                              : 'https://app.serveqr.io';
+                          navigator.clipboard
+                            ?.writeText(`${origin}/restaurant/login?invite=${restaurant.inviteToken}`)
+                            .catch(() => {});
+                          setCopiedInvite(true);
+                          setTimeout(() => setCopiedInvite(false), 2000);
+                        }}
+                        className="px-2 py-1 text-[11px] font-semibold text-[#087F5B] bg-emerald-50 border border-emerald-200 rounded cursor-pointer"
+                      >
+                        {copiedInvite ? 'Copied Link' : 'Copy Invite Link'}
+                      </button>
+                    )}
+                  </div>
+                )}
               </dd>
             </div>
           </dl>
@@ -328,10 +433,10 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Settled Dine-In Bills</dt>
+              <dt className="text-xs text-slate-500">Settled Dine-In Payments</dt>
               <dd className="font-mono text-sm text-[#087F5B] mt-0.5 tabular-nums">
-                {formatCurrency(settledAmount, restaurant.settings.currencySymbol)} ({bills.length}{' '}
-                receipts)
+                {formatCurrency(settledAmount, restaurant.settings.currencySymbol)} (
+                {settledReceiptsCount} settled)
               </dd>
             </div>
           </dl>
@@ -521,7 +626,9 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
           </h3>
           <div className="divide-y divide-slate-100">
             {restaurant.branches.map((branch) => {
-              const branchTables = tables.filter((t) => t.branchId === branch.id);
+              const branchTableCount = inspectionStats
+                ? inspectionStats.branchTableCounts[branch.id] ?? 0
+                : tables.filter((t) => t.branchId === branch.id).length;
               return (
                 <div key={branch.id} className="py-3 first:pt-0 last:pb-0">
                   <div className="flex items-center justify-between gap-2">
@@ -532,7 +639,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
                     {branch.address}, {branch.city}
                   </p>
                   <p className="text-xs text-[#087F5B] font-medium mt-1">
-                    {branchTables.length} tables · {branchTables.length} active QR codes
+                    {branchTableCount} tables · {branchTableCount} active QR codes
                   </p>
                 </div>
               );
@@ -560,23 +667,23 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {orders.length === 0 ? (
+                {displayRecentOrders.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-8 text-center text-xs text-slate-500">
                       No dine-in orders recorded yet for this workspace.
                     </td>
                   </tr>
                 ) : (
-                  orders.slice(0, 6).map((order) => (
+                  displayRecentOrders.map((order) => (
                     <tr key={order.id}>
                       <td className="py-3 px-5 font-mono text-xs font-semibold text-[#172B4D]">
-                        {formatOrderDisplayId(order)}
+                        {order.displayId}
                       </td>
                       <td className="py-3 px-4 font-mono text-xs text-slate-700">
                         {order.tableNumber}
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-700">
-                        {order.customerName || 'Guest'}
+                        {order.customerName}
                       </td>
                       <td className="py-3 px-4 text-right font-mono text-xs tabular-nums">
                         {formatCurrency(order.totalAmount, restaurant.settings.currencySymbol)}
@@ -593,21 +700,21 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
 
           {/* Mobile Orders View (< md) */}
           <div className="block md:hidden divide-y divide-slate-100">
-            {orders.length === 0 ? (
+            {displayRecentOrders.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-500">
                 No dine-in orders recorded yet for this workspace.
               </div>
             ) : (
-              orders.slice(0, 6).map((order) => (
+              displayRecentOrders.map((order) => (
                 <div key={order.id} className="p-4 space-y-2 bg-white">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-xs font-semibold text-[#172B4D]">
-                      {formatOrderDisplayId(order)}
+                      {order.displayId}
                     </span>
                     <StatusLabel status={order.status} badge />
                   </div>
                   <div className="flex items-center justify-between text-xs text-slate-600">
-                    <span>Table {order.tableNumber} · {order.customerName || 'Guest'}</span>
+                    <span>Table {order.tableNumber} · {order.customerName}</span>
                     <span className="font-mono text-xs font-bold text-[#172B4D]">
                       {formatCurrency(order.totalAmount, restaurant.settings.currencySymbol)}
                     </span>
