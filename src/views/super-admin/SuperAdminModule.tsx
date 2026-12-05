@@ -71,7 +71,6 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({ onNavigate }
       <SuperAdminLayout
         activeSection={section}
         breadcrumbTitle={breadcrumbTitle}
-        adminEmail={auth.superAdminEmail}
         backendMode={backendMode}
         backendSyncing={backendSyncing}
         backendError={backendError}

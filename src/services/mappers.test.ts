@@ -423,3 +423,88 @@ test('mappers preserve discountAmount and 0% tax rates without artificial 5% fal
   });
   assert.equal(inactiveRuleRestaurant.settings.taxRatePercent, 0);
 });
+
+test('mapBackendRestaurantToUi and mapBackendPlansToUi round-trip custom pricing, accountStatus, invite metadata, and analytics', () => {
+  const mappedPlans = mapBackendPlansToUi(
+    [
+      {
+        id: 'plan-pro-uuid',
+        code: 'PROFESSIONAL',
+        price: '4999.00',
+        annualPrice: '45990.00',
+        billingPeriod: 'MONTHLY',
+        featureConfig: { maxBranches: 5, maxTables: 50 },
+      },
+    ],
+    [
+      {
+        name: 'Professional',
+        audience: 'Restaurants',
+        monthlyPriceInr: 4499,
+        annualPriceInr: 44990,
+        maxBranches: 3,
+        maxTables: 30,
+        features: ['KDS'],
+      },
+    ]
+  );
+
+  assert.equal(mappedPlans.planCatalog[0].monthlyPriceInr, 4999);
+  assert.equal(mappedPlans.planCatalog[0].annualPriceInr, 45990);
+
+  const rest = mapBackendRestaurantToUi({
+    id: 'rst-prod-1',
+    slug: 'prod-bistro',
+    name: 'Prod Bistro',
+    status: 'INACTIVE',
+    accountStatus: 'SETUP_PENDING',
+    businessType: 'Casual Dining',
+    contactEmail: 'desk@prodbistro.in',
+    contactPhone: '+91 80000 11111',
+    ownerPhone: '+91 90000 22222',
+    currencyCode: 'USD',
+    currencySymbol: '$',
+    inviteToken: 'INV-ABC123',
+    inviteSetupCompleted: false,
+    mustChangePassword: true,
+    analytics: {
+      tableCount: 12,
+      orderCount: 42,
+      orderRevenue: 19500,
+    },
+    branches: [{ id: 'br-1', name: 'Main Branch', city: 'Bengaluru', state: 'KA', pincode: '560001' }],
+    subscriptions: [
+      {
+        id: 'sub-2',
+        status: 'ACTIVE',
+        billingCycle: 'ANNUAL',
+        customMonthlyPrice: '3999.00',
+        customAnnualPrice: '38990.00',
+        paymentStatus: 'PENDING',
+        providerReference: 'Launch discount',
+        startsAt: '2026-12-01T00:00:00.000Z',
+        endsAt: '2027-12-01T00:00:00.000Z',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        plan: { name: 'Professional', price: '4499.00', annualPrice: '44990.00' },
+      },
+    ],
+  });
+
+  assert.equal(rest.status, 'Setup Pending');
+  assert.equal(rest.businessType, 'Casual Dining');
+  assert.equal(rest.ownerPhone, '+91 90000 22222');
+  assert.equal(rest.inviteToken, 'INV-ABC123');
+  assert.equal(rest.inviteSetupCompleted, false);
+  assert.equal(rest.mustChangePassword, true);
+  assert.equal(rest.billingCycle, 'Annual');
+  assert.equal(rest.customMonthlyPriceInr, 3999);
+  assert.equal(rest.customAnnualPriceInr, 38990);
+  assert.equal(rest.hasCustomPricing, true);
+  assert.equal(rest.subscriptionPaymentStatus, 'Pending');
+  assert.equal(rest.subscriptionBillingHistory.length, 1);
+  assert.equal(rest.subscriptionBillingHistory[0].amountInr, 38990);
+  assert.equal(rest.analytics?.tableCount, 12);
+  assert.equal(rest.analytics?.orderCount, 42);
+  assert.equal(rest.settings.currencyCode, 'USD');
+  assert.equal(rest.settings.currencySymbol, '$');
+});

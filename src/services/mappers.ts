@@ -8,6 +8,9 @@ import type {
   PaymentStatus,
   PlatformActivity,
   Restaurant,
+  RestaurantStatus,
+  SubscriptionInvoice,
+  SubscriptionPaymentStatus,
   SubscriptionPlan,
   SubscriptionPlanConfig,
   SubscriptionStatus,
@@ -354,8 +357,52 @@ export function mapBackendTableToUi(restaurantId: string, dto: any): DiningTable
   };
 }
 
+function mapBackendAccountStatusToUi(accountStatus?: string, status?: string): RestaurantStatus {
+  const normalized = String(accountStatus || status || 'ACTIVE').toUpperCase();
+  switch (normalized) {
+    case 'SETUP_PENDING':
+      return 'Setup Pending';
+    case 'SUSPENDED':
+      return 'Suspended';
+    case 'INACTIVE':
+      return 'Inactive';
+    case 'ACTIVE':
+    default:
+      return 'Active';
+  }
+}
+
+export function mapUiAccountStatusToBackend(
+  status: RestaurantStatus
+): 'ACTIVE' | 'INACTIVE' | 'SETUP_PENDING' | 'SUSPENDED' {
+  switch (status) {
+    case 'Setup Pending':
+      return 'SETUP_PENDING';
+    case 'Suspended':
+      return 'SUSPENDED';
+    case 'Inactive':
+      return 'INACTIVE';
+    case 'Active':
+    default:
+      return 'ACTIVE';
+  }
+}
+
+function mapBackendSubscriptionPaymentStatusToUi(status?: string): SubscriptionPaymentStatus {
+  switch ((status || '').toUpperCase()) {
+    case 'OVERDUE':
+      return 'Overdue';
+    case 'PENDING':
+      return 'Pending';
+    case 'PAID':
+    default:
+      return 'Paid';
+  }
+}
+
 export function mapBackendRestaurantToUi(dto: any, existing?: Restaurant): Restaurant {
-  const latestSub = dto.currentSubscription ?? dto.subscriptions?.[0];
+  const rawSubs = Array.isArray(dto.subscriptions) ? dto.subscriptions : [];
+  const latestSub = dto.currentSubscription ?? rawSubs[0];
   const planNameRaw = latestSub?.plan?.name ?? 'Professional';
   const subscriptionPlan: SubscriptionPlan =
     planNameRaw === 'Basic' || planNameRaw === 'Enterprise' ? planNameRaw : 'Professional';
@@ -374,7 +421,7 @@ export function mapBackendRestaurantToUi(dto: any, existing?: Restaurant): Resta
     name: b.name,
     address: b.addressLine1 ?? '',
     city: b.city ?? '',
-    phone: existing?.phone ?? '',
+    phone: dto.contactPhone ?? existing?.phone ?? '',
     isMain: idx === 0,
   }));
 
@@ -382,12 +429,70 @@ export function mapBackendRestaurantToUi(dto: any, existing?: Restaurant): Resta
   const taxTotalPercent = hasExplicitTaxRules
     ? dto.taxRules.reduce(
         (sum: number, tr: any) =>
-          tr.calculationType === 'PERCENTAGE' && tr.isActive ? sum + Number(tr.rate) : sum,
+          (tr.calculationType ?? 'PERCENTAGE') === 'PERCENTAGE' && (tr.isActive ?? true)
+            ? sum + Number(tr.rate)
+            : sum,
         0
       )
     : undefined;
 
   const ownerMembership = (dto.memberships ?? []).find((m: any) => m.role === 'OWNER');
+  const latestBillingCycle =
+    String(latestSub?.billingCycle || latestSub?.plan?.billingPeriod || '').toUpperCase() === 'ANNUAL'
+      ? 'Annual'
+      : 'Monthly';
+  const catalogMonthly = Number(latestSub?.plan?.price ?? existing?.monthlyPriceInr ?? 4499);
+  const catalogAnnual = Number(
+    latestSub?.plan?.annualPrice ?? existing?.customAnnualPriceInr ?? catalogMonthly * 10
+  );
+  const customMonthlyPriceInr =
+    latestSub?.customMonthlyPrice != null
+      ? Number(latestSub.customMonthlyPrice)
+      : catalogMonthly;
+  const customAnnualPriceInr =
+    latestSub?.customAnnualPrice != null
+      ? Number(latestSub.customAnnualPrice)
+      : catalogAnnual;
+  const hasCustomPricing =
+    (latestSub?.customMonthlyPrice != null && customMonthlyPriceInr !== catalogMonthly) ||
+    (latestSub?.customAnnualPrice != null && customAnnualPriceInr !== catalogAnnual) ||
+    Boolean(existing?.hasCustomPricing && latestSub?.customMonthlyPrice == null);
+
+  const subscriptionBillingHistory: SubscriptionInvoice[] =
+    rawSubs.length > 0
+      ? rawSubs.map((sub: any) => {
+          const subPlanName: SubscriptionPlan =
+            sub.plan?.name === 'Basic' || sub.plan?.name === 'Enterprise'
+              ? sub.plan.name
+              : 'Professional';
+          const cycle =
+            String(sub.billingCycle || sub.plan?.billingPeriod || '').toUpperCase() === 'ANNUAL'
+              ? 'Annual'
+              : 'Monthly';
+          const baseMo = Number(sub.plan?.price ?? catalogMonthly);
+          const baseYr = Number(sub.plan?.annualPrice ?? baseMo * 10);
+          const effectiveMo =
+            sub.customMonthlyPrice != null ? Number(sub.customMonthlyPrice) : baseMo;
+          const effectiveYr =
+            sub.customAnnualPrice != null ? Number(sub.customAnnualPrice) : baseYr;
+          return {
+            id: sub.id ?? `INV-SUB-${dto.id.slice(0, 6)}`,
+            date: sub.createdAt
+              ? new Date(sub.createdAt).toISOString().slice(0, 10)
+              : sub.startsAt
+              ? new Date(sub.startsAt).toISOString().slice(0, 10)
+              : new Date().toISOString().slice(0, 10),
+            description:
+              sub.providerReference ||
+              `${subPlanName} Plan — ${cycle} Billing${
+                sub.customMonthlyPrice != null || sub.customAnnualPrice != null ? ' (Custom)' : ''
+              }`,
+            amountInr: cycle === 'Annual' ? effectiveYr : effectiveMo,
+            billingCycle: cycle,
+            status: mapBackendSubscriptionPaymentStatusToUi(sub.paymentStatus),
+          };
+        })
+      : existing?.subscriptionBillingHistory ?? [];
 
   return {
     id: dto.id,
@@ -396,19 +501,19 @@ export function mapBackendRestaurantToUi(dto: any, existing?: Restaurant): Resta
     logoText: existing?.logoText ?? initials,
     logoColor: existing?.logoColor ?? '#087F5B',
     logoImageUrl: dto.logoUrl ?? existing?.logoImageUrl,
-    businessType: existing?.businessType ?? 'Dining Restaurant',
-    email: ownerMembership?.user?.email ?? existing?.email ?? '',
-    phone: existing?.phone ?? '',
-    address: branches[0]?.address ?? existing?.address ?? '',
-    city: branches[0]?.city ?? existing?.city ?? '',
-    state: existing?.state ?? '',
+    businessType: dto.businessType ?? existing?.businessType ?? 'Dining Restaurant',
+    email: dto.contactEmail ?? ownerMembership?.user?.email ?? existing?.email ?? '',
+    phone: dto.contactPhone ?? existing?.phone ?? '',
+    address: branches[0]?.address ?? dto.branches?.[0]?.addressLine1 ?? existing?.address ?? '',
+    city: branches[0]?.city ?? dto.branches?.[0]?.city ?? existing?.city ?? '',
+    state: dto.branches?.[0]?.state ?? existing?.state ?? '',
     country: existing?.country ?? 'India',
-    postalCode: existing?.postalCode ?? '',
+    postalCode: dto.branches?.[0]?.pincode ?? existing?.postalCode ?? '',
     ownerName: ownerMembership?.user?.displayName ?? existing?.ownerName ?? 'Owner',
     ownerEmail: ownerMembership?.user?.email ?? existing?.ownerEmail ?? '',
-    ownerPhone: existing?.ownerPhone ?? '',
+    ownerPhone: dto.ownerPhone ?? existing?.ownerPhone ?? '',
     subscriptionPlan,
-    billingCycle: latestSub?.plan?.billingPeriod === 'ANNUAL' ? 'Annual' : 'Monthly',
+    billingCycle: latestBillingCycle,
     subscriptionStartDate: latestSub?.startsAt
       ? new Date(latestSub.startsAt).toISOString().slice(0, 10)
       : existing?.subscriptionStartDate ?? new Date().toISOString().slice(0, 10),
@@ -416,29 +521,42 @@ export function mapBackendRestaurantToUi(dto: any, existing?: Restaurant): Resta
       ? new Date(latestSub.endsAt).toISOString().slice(0, 10)
       : existing?.subscriptionExpiryDate ?? new Date().toISOString().slice(0, 10),
     subscriptionStatus: mapBackendSubscriptionStatusToUi(latestSub?.status),
-    subscriptionPaymentStatus: 'Paid',
-    monthlyPriceInr: Number(latestSub?.plan?.price ?? existing?.monthlyPriceInr ?? 4499),
-    customMonthlyPriceInr: Number(latestSub?.plan?.price ?? existing?.customMonthlyPriceInr ?? 4499),
-    customAnnualPriceInr: existing?.customAnnualPriceInr ?? 44990,
-    hasCustomPricing: existing?.hasCustomPricing ?? false,
-    subscriptionBillingHistory: existing?.subscriptionBillingHistory ?? [],
-    status: dto.status === 'ACTIVE' ? 'Active' : 'Inactive',
+    subscriptionPaymentStatus: mapBackendSubscriptionPaymentStatusToUi(latestSub?.paymentStatus),
+    monthlyPriceInr: customMonthlyPriceInr,
+    customMonthlyPriceInr,
+    customAnnualPriceInr,
+    hasCustomPricing,
+    subscriptionBillingHistory,
+    status: mapBackendAccountStatusToUi(dto.accountStatus, dto.status),
     registeredAt: dto.createdAt
       ? new Date(dto.createdAt).toISOString().slice(0, 10)
       : existing?.registeredAt ?? new Date().toISOString().slice(0, 10),
-    inviteToken: existing?.inviteToken ?? '',
-    inviteSetupCompleted: true,
-    mustChangePassword: false,
+    inviteToken: dto.inviteToken ?? existing?.inviteToken ?? '',
+    inviteSetupCompleted:
+      typeof dto.inviteSetupCompleted === 'boolean'
+        ? dto.inviteSetupCompleted
+        : existing?.inviteSetupCompleted ?? true,
+    mustChangePassword:
+      typeof dto.mustChangePassword === 'boolean'
+        ? dto.mustChangePassword
+        : existing?.mustChangePassword ?? false,
     emailVerified: true,
     branches: branches.length > 0 ? branches : existing?.branches ?? [],
     paymentConfig: dto.paymentConfig ?? existing?.paymentConfig ?? null,
+    analytics: dto.analytics
+      ? {
+          tableCount: Number(dto.analytics.tableCount ?? 0),
+          orderCount: Number(dto.analytics.orderCount ?? 0),
+          orderRevenue: Number(dto.analytics.orderRevenue ?? 0),
+        }
+      : existing?.analytics,
     settings: {
       operatingHours: existing?.settings.operatingHours ?? '11:00 AM – 11:00 PM (Daily)',
       taxRatePercent:
         taxTotalPercent !== undefined ? taxTotalPercent : existing?.settings.taxRatePercent ?? 5,
       taxLabel: existing?.settings.taxLabel ?? 'GST',
-      currencySymbol: existing?.settings.currencySymbol ?? '₹',
-      currencyCode: existing?.settings.currencyCode ?? 'INR',
+      currencySymbol: dto.currencySymbol ?? existing?.settings.currencySymbol ?? '₹',
+      currencyCode: dto.currencyCode ?? existing?.settings.currencyCode ?? 'INR',
       autoAcceptOrders: existing?.settings.autoAcceptOrders ?? false,
       estimatedPrepBufferMin: existing?.settings.estimatedPrepBufferMin ?? 3,
       welcomeMessage: existing?.settings.welcomeMessage ?? `Welcome to ${dto.name}.`,
@@ -496,7 +614,9 @@ export function mapBackendPlansToUi(
           : remotePrice
         : planCfg.monthlyPriceInr;
     const annualPriceInr =
-      Number.isFinite(remotePrice) && remotePrice >= 0
+      remote.annualPrice != null && Number.isFinite(Number(remote.annualPrice))
+        ? Number(remote.annualPrice)
+        : Number.isFinite(remotePrice) && remotePrice >= 0
         ? isAnnual
           ? remotePrice
           : remotePrice * 10

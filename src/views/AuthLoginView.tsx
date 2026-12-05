@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { ServeQRLogo } from '../components/ServeQRLogo';
 import { validateLoginForm } from '../domain/serveqrLogic';
@@ -20,10 +20,76 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
     state,
     backendMode,
     authenticateWithBackend,
+    completeOwnerInviteLogin,
     loginSuperAdmin,
     loginRestaurantOwner,
   } = useServeQR();
   const isSuperAdmin = role === 'super-admin';
+
+  const [inviteToken, setInviteToken] = useState<string>(() => {
+    if (typeof window === 'undefined' || role === 'super-admin') return '';
+    return new URLSearchParams(window.location.search).get('invite')?.trim() || '';
+  });
+  const [inviteInfo, setInviteInfo] = useState<{
+    restaurantId: string;
+    restaurantName: string;
+    ownerName: string;
+    ownerEmail: string;
+  } | null>(null);
+  const [inviteLoading, setInviteLoading] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [invitePassword, setInvitePassword] = useState('');
+  const [inviteConfirmPassword, setInviteConfirmPassword] = useState('');
+  const [inviteSubmitting, setInviteSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (isSuperAdmin || !backendMode || !inviteToken) return;
+    let active = true;
+    setInviteLoading(true);
+    setInviteError(null);
+    serveqrApi.auth
+      .getInvite(inviteToken)
+      .then((info) => {
+        if (!active) return;
+        setInviteInfo(info);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setInviteError(
+          err instanceof Error
+            ? err.message
+            : 'This onboarding invitation link is invalid or already completed.'
+        );
+      })
+      .finally(() => {
+        if (active) setInviteLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [backendMode, inviteToken, isSuperAdmin]);
+
+  const handleAcceptInviteSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inviteToken) return;
+    if (invitePassword.trim().length < 8) {
+      setInviteError('Password must be at least 8 characters long.');
+      return;
+    }
+    if (invitePassword !== inviteConfirmPassword) {
+      setInviteError('Passwords do not match.');
+      return;
+    }
+    setInviteSubmitting(true);
+    setInviteError(null);
+    const res = await completeOwnerInviteLogin(inviteToken, invitePassword);
+    setInviteSubmitting(false);
+    if (!res.ok) {
+      setInviteError(res.error || 'Unable to activate workspace.');
+      return;
+    }
+    onSuccess();
+  };
 
   const [email, setEmail] = useState(
     isSuperAdmin ? 'admin@serveqr.io' : 'rahul@abcrestaurant.in'
@@ -146,19 +212,102 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
 
       <main className="flex-1 flex items-center justify-center p-3 sm:p-6">
         <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-5 sm:p-8 shadow-xs">
-          <div className="mb-6">
-            <p className="text-xs font-semibold text-[#087F5B]">
-              {isSuperAdmin ? 'Platform Governance' : 'Restaurant Workspace'}
-            </p>
-            <h1 className="font-display text-xl sm:text-2xl font-bold text-[#172B4D] mt-1">
-              {isSuperAdmin ? 'Super Admin Login' : 'Restaurant Owner Login'}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
-              {isSuperAdmin
-                ? 'Sign in to manage registered restaurants, subscriptions, and platform analytics.'
-                : 'Sign in with your onboarding email to manage your menu, tables, QR codes, KDS, and billing.'}
-            </p>
-          </div>
+          {!isSuperAdmin && backendMode && inviteToken ? (
+            <div className="space-y-5">
+              <div>
+                <p className="text-xs font-semibold text-[#087F5B]">Onboarding Activation</p>
+                <h1 className="font-display text-xl sm:text-2xl font-bold text-[#172B4D] mt-1">
+                  Set Your Permanent Password
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
+                  {inviteLoading
+                    ? 'Verifying onboarding invitation...'
+                    : inviteInfo
+                    ? `Activate your owner workspace for ${inviteInfo.restaurantName} (${inviteInfo.ownerEmail}).`
+                    : 'Activate your newly provisioned restaurant owner workspace.'}
+                </p>
+              </div>
+
+              {inviteError && (
+                <div
+                  role="alert"
+                  className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700"
+                >
+                  {inviteError}
+                </div>
+              )}
+
+              {inviteInfo && (
+                <form onSubmit={handleAcceptInviteSubmit} className="space-y-4">
+                  <div>
+                    <label
+                      htmlFor="invite-pw"
+                      className="block text-sm font-medium text-[#202938] mb-1.5"
+                    >
+                      New Password
+                    </label>
+                    <input
+                      id="invite-pw"
+                      type="password"
+                      minLength={8}
+                      required
+                      value={invitePassword}
+                      onChange={(e) => setInvitePassword(e.target.value)}
+                      placeholder="Minimum 8 characters"
+                      className="w-full px-3.5 py-2.5 min-h-[42px] text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="invite-pw-confirm"
+                      className="block text-sm font-medium text-[#202938] mb-1.5"
+                    >
+                      Confirm Password
+                    </label>
+                    <input
+                      id="invite-pw-confirm"
+                      type="password"
+                      minLength={8}
+                      required
+                      value={inviteConfirmPassword}
+                      onChange={(e) => setInviteConfirmPassword(e.target.value)}
+                      placeholder="Re-enter password"
+                      className="w-full px-3.5 py-2.5 min-h-[42px] text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={inviteSubmitting}
+                    className="w-full py-2.5 px-4 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
+                  >
+                    {inviteSubmitting ? 'Activating Workspace...' : 'Set Password & Sign In'}
+                  </button>
+                </form>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setInviteToken('')}
+                className="w-full py-2 text-xs font-medium text-slate-600 hover:text-[#172B4D] cursor-pointer"
+              >
+                Use standard email &amp; password login instead
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="mb-6">
+                <p className="text-xs font-semibold text-[#087F5B]">
+                  {isSuperAdmin ? 'Platform Governance' : 'Restaurant Workspace'}
+                </p>
+                <h1 className="font-display text-xl sm:text-2xl font-bold text-[#172B4D] mt-1">
+                  {isSuperAdmin ? 'Super Admin Login' : 'Restaurant Owner Login'}
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
+                  {isSuperAdmin
+                    ? 'Sign in to manage registered restaurants, subscriptions, and platform analytics.'
+                    : 'Sign in with your onboarding email to manage your menu, tables, QR codes, KDS, and billing.'}
+                </p>
+              </div>
 
           {errors.form && (
             <div
@@ -322,6 +471,8 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                 )}
               </div>
             </div>
+          )}
+            </>
           )}
         </div>
       </main>

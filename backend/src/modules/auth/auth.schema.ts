@@ -44,8 +44,21 @@ export const changePasswordSchema = z.object({
     .max(128, 'New password exceeds maximum length'),
 });
 
+export const inviteParamsSchema = z.object({
+  inviteToken: z.string().trim().min(4, 'Invite token is required').max(80),
+});
+
+export const acceptInviteSchema = z.object({
+  inviteToken: z.string().trim().min(4, 'Invite token is required').max(80),
+  newPassword: z
+    .string()
+    .min(8, 'Password must be at least 8 characters')
+    .max(128, 'Password exceeds maximum length'),
+});
+
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RefreshInput = z.infer<typeof refreshSchema>;
 export type RequestPasswordResetInput = z.infer<typeof requestPasswordResetSchema>;
 export type ConfirmPasswordResetInput = z.infer<typeof confirmPasswordResetSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+export type AcceptInviteInput = z.infer<typeof acceptInviteSchema>;

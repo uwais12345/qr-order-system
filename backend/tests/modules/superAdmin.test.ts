@@ -37,9 +37,10 @@ vi.mock('../../src/config/prisma.js', () => ({
       create: vi.fn(),
     },
     tenant: { create: vi.fn() },
-    branch: { create: vi.fn() },
+    branch: { create: vi.fn(), update: vi.fn() },
     restaurantMembership: { create: vi.fn() },
     taxRule: { createMany: vi.fn() },
+    platformSettings: { findUnique: vi.fn(), create: vi.fn(), upsert: vi.fn() },
     $transaction: vi.fn(),
     $queryRaw: vi.fn(),
   },
@@ -180,6 +181,195 @@ describe('Super Admin Module API', () => {
     expect(txMock.auditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ action: 'RESTAURANT_CREATED' }),
+      })
+    );
+  });
+
+  it('persists and retrieves global platform settings', async () => {
+    (prisma.user.findUnique as any).mockResolvedValue({
+      id: 'sa-uuid',
+      email: 'admin@serveqr.io',
+      displayName: 'Admin',
+      platformRole: PlatformRole.SUPER_ADMIN,
+      status: 'ACTIVE',
+      memberships: [],
+    });
+    (prisma.platformSettings.findUnique as any).mockResolvedValueOnce({
+      id: 'default',
+      defaultCurrencyCode: 'INR',
+      defaultCurrencySymbol: '₹',
+      defaultTaxRate: '5.00',
+    });
+
+    const getRes = await request(app)
+      .get('/api/v1/super-admin/settings')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(getRes.status).toBe(200);
+    expect(getRes.body.data.defaultCurrencyCode).toBe('INR');
+    expect(getRes.body.data.defaultTaxRate).toBe(5);
+
+    const txMock = {
+      platformSettings: {
+        upsert: vi.fn().mockResolvedValue({
+          id: 'default',
+          defaultCurrencyCode: 'USD',
+          defaultCurrencySymbol: '$',
+          defaultTaxRate: '8.50',
+        }),
+      },
+      auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit-settings' }) },
+    };
+    (prisma.$transaction as any).mockImplementationOnce(async (cb: any) => cb(txMock));
+
+    const patchRes = await request(app)
+      .patch('/api/v1/super-admin/settings')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ defaultCurrencyCode: 'USD', defaultTaxRate: 8.5 });
+
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.data).toEqual({
+      id: 'default',
+      defaultCurrencyCode: 'USD',
+      defaultCurrencySymbol: '$',
+      defaultTaxRate: 8.5,
+    });
+  });
+
+  it('updates restaurant profile, branch city, owner details, and accountStatus atomically', async () => {
+    const rstUuid = '11111111-1111-4111-8111-111111111111';
+    const branchUuid = '22222222-2222-4222-8222-222222222222';
+    const ownerUuid = '33333333-3333-4333-8333-333333333333';
+
+    (prisma.user.findUnique as any)
+      .mockResolvedValueOnce({
+        id: 'sa-uuid',
+        email: 'admin@serveqr.io',
+        displayName: 'Admin',
+        platformRole: PlatformRole.SUPER_ADMIN,
+        status: 'ACTIVE',
+        memberships: [],
+      })
+      .mockResolvedValueOnce(null);
+
+    (prisma.restaurant.findUnique as any).mockResolvedValueOnce({
+      id: rstUuid,
+      status: 'ACTIVE',
+      accountStatus: 'ACTIVE',
+      payAtRestaurantEnabled: false,
+      branches: [{ id: branchUuid, city: 'Bengaluru' }],
+      memberships: [{ user: { id: ownerUuid, email: 'old@rest.in', displayName: 'Old Owner' } }],
+      subscriptions: [],
+    });
+
+    const txMock = {
+      restaurant: {
+        update: vi.fn().mockResolvedValue({
+          id: rstUuid,
+          name: 'Updated Rest',
+          status: 'INACTIVE',
+          accountStatus: 'SUSPENDED',
+          payAtRestaurantEnabled: false,
+        }),
+      },
+      branch: { update: vi.fn().mockResolvedValue({ id: branchUuid, city: 'Mumbai' }) },
+      user: { update: vi.fn().mockResolvedValue({ id: ownerUuid, email: 'new@rest.in' }) },
+      auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit-upd' }) },
+    };
+    (prisma.$transaction as any).mockImplementationOnce(async (cb: any) => cb(txMock));
+
+    const res = await request(app)
+      .patch(`/api/v1/super-admin/restaurants/${rstUuid}`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({
+        name: 'Updated Rest',
+        city: 'Mumbai',
+        ownerName: 'New Owner',
+        ownerEmail: 'new@rest.in',
+        accountStatus: 'SUSPENDED',
+      });
+
+    expect(res.status).toBe(200);
+    expect(txMock.restaurant.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          name: 'Updated Rest',
+          status: 'INACTIVE',
+          accountStatus: 'SUSPENDED',
+        }),
+      })
+    );
+    expect(txMock.branch.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: branchUuid },
+        data: expect.objectContaining({ city: 'Mumbai' }),
+      })
+    );
+    expect(txMock.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: ownerUuid },
+        data: expect.objectContaining({ displayName: 'New Owner', email: 'new@rest.in' }),
+      })
+    );
+  });
+
+  it('assigns custom subscription pricing, billing cycle, and payment status', async () => {
+    const rstUuid = '11111111-1111-4111-8111-111111111111';
+    const planUuid = '44444444-4444-4444-8444-444444444444';
+
+    (prisma.user.findUnique as any).mockResolvedValueOnce({
+      id: 'sa-uuid',
+      email: 'admin@serveqr.io',
+      displayName: 'Admin',
+      platformRole: PlatformRole.SUPER_ADMIN,
+      status: 'ACTIVE',
+      memberships: [],
+    });
+    (prisma.restaurant.findUnique as any).mockResolvedValueOnce({ id: rstUuid, name: 'Test Rest' });
+    (prisma.subscriptionPlan.findUnique as any).mockResolvedValueOnce({
+      id: planUuid,
+      code: 'PROFESSIONAL',
+      billingPeriod: 'MONTHLY',
+    });
+
+    const txMock = {
+      restaurantSubscription: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        create: vi.fn().mockResolvedValue({
+          id: 'sub-custom',
+          status: SubscriptionStatus.ACTIVE,
+          billingCycle: 'ANNUAL',
+          customMonthlyPrice: '3999.00',
+          customAnnualPrice: '39990.00',
+          paymentStatus: 'PENDING',
+          endsAt: null,
+        }),
+      },
+      auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit-sub' }) },
+    };
+    (prisma.$transaction as any).mockImplementationOnce(async (cb: any) => cb(txMock));
+
+    const res = await request(app)
+      .post(`/api/v1/super-admin/restaurants/${rstUuid}/subscriptions`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({
+        planId: planUuid,
+        status: 'ACTIVE',
+        billingCycle: 'ANNUAL',
+        customMonthlyPrice: 3999,
+        customAnnualPrice: 39990,
+        paymentStatus: 'PENDING',
+        providerReference: 'Partner negotiated annual discount',
+      });
+
+    expect(res.status).toBe(201);
+    expect(txMock.restaurantSubscription.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          billingCycle: 'ANNUAL',
+          customMonthlyPrice: 3999,
+          customAnnualPrice: 39990,
+          paymentStatus: 'PENDING',
+        }),
       })
     );
   });

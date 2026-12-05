@@ -24,7 +24,6 @@ export type SuperAdminSection =
 interface SuperAdminLayoutProps {
   activeSection: SuperAdminSection;
   breadcrumbTitle: string;
-  adminEmail: string;
   backendMode?: boolean;
   backendSyncing?: boolean;
   backendError?: string | null;
@@ -48,7 +47,6 @@ const NAV_ITEMS: Array<{ id: SuperAdminSection; label: string; icon: React.Compo
 export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
   activeSection,
   breadcrumbTitle,
-  adminEmail,
   backendMode = false,
   backendSyncing = false,
   backendError = null,
@@ -85,7 +83,6 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
 
       <div className="px-5 py-3 border-b border-white/10">
         <p className="text-[11px] font-medium text-emerald-300">Super Admin Workspace</p>
-        <p className="text-xs text-slate-300 truncate mt-0.5">{adminEmail}</p>
       </div>
 
       <nav aria-label="Super Admin Sidebar" className="flex-1 p-3 space-y-1 overflow-y-auto">

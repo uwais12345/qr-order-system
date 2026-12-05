@@ -25,10 +25,35 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   onInspectRestaurant,
   onViewAllRestaurants,
 }) => {
-  const { state } = useServeQR();
+  const { state, superAdminDashboardStats } = useServeQR();
   const metrics = computeSuperAdminMetrics(state.restaurants, state.orders);
+  const totalOrdersCount = superAdminDashboardStats
+    ? superAdminDashboardStats.totalOrders
+    : metrics.totalOrders;
+  const totalRevenueAmount = superAdminDashboardStats
+    ? superAdminDashboardStats.totalRevenue
+    : metrics.totalRevenue;
+
+  const ordersStatsById = new Map(
+    (superAdminDashboardStats?.ordersByRestaurant ?? []).map((entry) => [entry.restaurantId, entry])
+  );
 
   const revenueByRestaurant = state.restaurants.map((rest) => {
+    const backendEntry = ordersStatsById.get(rest.id);
+    if (rest.analytics) {
+      return {
+        name: rest.name.length > 16 ? `${rest.name.slice(0, 15)}…` : rest.name,
+        revenue: Math.round(rest.analytics.orderRevenue),
+        orders: rest.analytics.orderCount,
+      };
+    }
+    if (backendEntry) {
+      return {
+        name: rest.name.length > 16 ? `${rest.name.slice(0, 15)}…` : rest.name,
+        revenue: Math.round(backendEntry.orderRevenue),
+        orders: backendEntry.orderCount,
+      };
+    }
     const restOrders = state.orders.filter(
       (o) => o.restaurantId === rest.id && o.status !== 'Cancelled'
     );
@@ -39,6 +64,10 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       orders: restOrders.length,
     };
   });
+
+  const activeTablesTotal = superAdminDashboardStats
+    ? superAdminDashboardStats.activeTablesCount
+    : state.tables.length;
 
   const statusBreakdown = [
     { label: 'Active', count: state.restaurants.filter((r) => r.status === 'Active').length, color: 'bg-[#087F5B]' },
@@ -51,8 +80,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
     { label: 'Total Restaurants', value: String(metrics.totalRestaurants) },
     { label: 'Active Restaurants', value: String(metrics.activeRestaurants) },
     { label: 'Inactive / Suspended', value: String(metrics.inactiveRestaurants) },
-    { label: 'Total Orders', value: String(metrics.totalOrders) },
-    { label: 'Total Revenue', value: formatCurrency(metrics.totalRevenue) },
+    { label: 'Total Orders', value: String(totalOrdersCount) },
+    { label: 'Total Revenue', value: formatCurrency(totalRevenueAmount) },
     { label: 'Pending Setups', value: String(metrics.pendingSetups) },
   ];
 
@@ -163,7 +192,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
             <span>Active QR Tables Platform-Wide</span>
             <span className="font-mono font-semibold text-[#172B4D] tabular-nums">
-              {state.tables.length} tables
+              {activeTablesTotal} tables
             </span>
           </div>
         </section>
@@ -198,62 +227,76 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
-                {state.restaurants.slice(0, 5).map((rest) => (
-                  <tr key={rest.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-3 px-6">
-                      <p className="font-semibold text-[#172B4D]">{rest.name}</p>
-                      <p className="text-xs font-mono text-slate-500">
-                        {rest.id} · {rest.city}
-                      </p>
-                    </td>
-                    <td className="py-3 px-4 text-slate-700">{rest.ownerName}</td>
-                    <td className="py-3 px-4 text-xs text-slate-600">
-                      {rest.subscriptionPlan} · {rest.billingCycle}
-                    </td>
-                    <td className="py-3 px-4">
-                      <StatusLabel status={rest.status} />
-                    </td>
-                    <td className="py-3 px-6 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onInspectRestaurant(rest)}
-                        className="text-xs font-semibold text-[#087F5B] hover:text-[#06674A] cursor-pointer"
-                      >
-                        Inspect
-                      </button>
+                {state.restaurants.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-8 px-6 text-center text-xs text-slate-500">
+                      No restaurants registered yet.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  state.restaurants.slice(0, 5).map((rest) => (
+                    <tr key={rest.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-6">
+                        <p className="font-semibold text-[#172B4D]">{rest.name}</p>
+                        <p className="text-xs font-mono text-slate-500">
+                          {rest.id} · {rest.city}
+                        </p>
+                      </td>
+                      <td className="py-3 px-4 text-slate-700">{rest.ownerName}</td>
+                      <td className="py-3 px-4 text-xs text-slate-600">
+                        {rest.subscriptionPlan} · {rest.billingCycle}
+                      </td>
+                      <td className="py-3 px-4">
+                        <StatusLabel status={rest.status} />
+                      </td>
+                      <td className="py-3 px-6 text-right">
+                        <button
+                          type="button"
+                          onClick={() => onInspectRestaurant(rest)}
+                          className="text-xs font-semibold text-[#087F5B] hover:text-[#06674A] cursor-pointer"
+                        >
+                          Inspect
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
 
           {/* Mobile Cards View (< md) */}
           <div className="block md:hidden divide-y divide-slate-100">
-            {state.restaurants.slice(0, 5).map((rest) => (
-              <div key={rest.id} className="p-4 space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="font-semibold text-sm text-[#172B4D]">{rest.name}</p>
-                    <p className="text-xs font-mono text-slate-500">{rest.id} · {rest.city}</p>
+            {state.restaurants.length === 0 ? (
+              <p className="py-8 px-4 text-center text-xs text-slate-500">
+                No restaurants registered yet.
+              </p>
+            ) : (
+              state.restaurants.slice(0, 5).map((rest) => (
+                <div key={rest.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-sm text-[#172B4D]">{rest.name}</p>
+                      <p className="text-xs font-mono text-slate-500">{rest.id} · {rest.city}</p>
+                    </div>
+                    <StatusLabel status={rest.status} badge />
                   </div>
-                  <StatusLabel status={rest.status} badge />
+                  <div className="flex items-center justify-between text-xs text-slate-600">
+                    <span>Owner: <strong className="text-slate-800">{rest.ownerName}</strong></span>
+                    <span className="font-medium text-slate-700">{rest.subscriptionPlan}</span>
+                  </div>
+                  <div className="pt-1 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => onInspectRestaurant(rest)}
+                      className="min-h-[40px] px-3.5 py-1.5 text-xs font-semibold text-[#087F5B] bg-emerald-50 hover:bg-emerald-100 rounded-lg cursor-pointer"
+                    >
+                      Inspect Workspace →
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between text-xs text-slate-600">
-                  <span>Owner: <strong className="text-slate-800">{rest.ownerName}</strong></span>
-                  <span className="font-medium text-slate-700">{rest.subscriptionPlan}</span>
-                </div>
-                <div className="pt-1 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => onInspectRestaurant(rest)}
-                    className="min-h-[40px] px-3.5 py-1.5 text-xs font-semibold text-[#087F5B] bg-emerald-50 hover:bg-emerald-100 rounded-lg cursor-pointer"
-                  >
-                    Inspect Workspace →
-                  </button>
-                </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </section>
 
@@ -262,23 +305,29 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             Recent Platform Activity
           </h3>
           <div className="divide-y divide-slate-100">
-            {state.activities.slice(0, 6).map((act) => (
-              <div key={act.id} className="py-3 first:pt-0 last:pb-0">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-[#172B4D] truncate">
-                    {act.restaurantName}
-                  </p>
-                  <span className="text-xs font-mono text-slate-400 shrink-0 tabular-nums">
-                    {new Date(act.timestamp).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
+            {state.activities.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500">
+                No platform activity recorded yet.
+              </p>
+            ) : (
+              state.activities.slice(0, 6).map((act) => (
+                <div key={act.id} className="py-3 first:pt-0 last:pb-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-[#172B4D] truncate">
+                      {act.restaurantName}
+                    </p>
+                    <span className="text-xs font-mono text-slate-400 shrink-0 tabular-nums">
+                      {new Date(act.timestamp).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#087F5B] font-medium mt-0.5">{act.action}</p>
+                  <p className="text-xs text-slate-600 mt-0.5 break-words">{act.detail}</p>
                 </div>
-                <p className="text-xs text-[#087F5B] font-medium mt-0.5">{act.action}</p>
-                <p className="text-xs text-slate-600 mt-0.5 break-words">{act.detail}</p>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </section>
       </div>
