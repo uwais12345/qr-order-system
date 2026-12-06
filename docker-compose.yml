@@ -7,8 +7,6 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-serveqr}
-    ports:
-      - '5432:5432'
     volumes:
       - serveqr_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -54,8 +52,6 @@ services:
       TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       OTP_EMAIL_FROM: ${OTP_EMAIL_FROM:-ServeQR <noreply@serveqr.app>}
-    ports:
-      - '5000:5000'
 
   frontend:
     build:
@@ -64,9 +60,10 @@ services:
     container_name: serveqr-frontend
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
-      - '3000:80'
+      - '127.0.0.1:3000:80'
 
 volumes:
   serveqr_pgdata:

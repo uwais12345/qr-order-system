@@ -184,7 +184,26 @@ async function requestJson<T>(
     }
   }
 
-  const envelope = (await response.json()) as ApiEnvelope<T>;
+  const rawText = await response.text();
+  let envelope: ApiEnvelope<T> | null = null;
+  if (rawText.trim().length > 0) {
+    try {
+      envelope = JSON.parse(rawText) as ApiEnvelope<T>;
+    } catch {
+      throw new ApiError(
+        `Server returned an invalid response (${response.status || 'network error'}). Please ensure the backend service is running.`,
+        response.status || 502
+      );
+    }
+  }
+
+  if (!envelope) {
+    throw new ApiError(
+      `Unable to reach the backend service (HTTP ${response.status || 502}). Please ensure the backend server is running.`,
+      response.status || 502
+    );
+  }
+
   if (!response.ok || !envelope.success) {
     throw new ApiError(
       envelope.error?.message || `API request failed (${response.status})`,

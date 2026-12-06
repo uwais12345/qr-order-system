@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Bar,
   BarChart,
@@ -22,6 +23,7 @@ import type { Restaurant } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
 import { useConfirm } from '../../components/common/ConfirmDialog';
 import { PaymentSettingsSection } from './PaymentSettingsSection';
+import { IosSelect } from '../../components/restaurant/IosSelect';
 import { getOptimizedMediaUrl, uploadRestaurantMedia } from '../../services/mediaUpload';
 
 interface RestaurantProps {
@@ -69,25 +71,25 @@ export const RestaurantReportsView: React.FC<RestaurantProps> = ({ restaurant })
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="font-display text-2xl font-bold text-[#172B4D]">
+          <h2 className="font-display text-xl sm:text-2xl font-bold text-[#172B4D] tracking-tight">
             Reports &amp; Analytics
           </h2>
-          <p className="text-sm text-slate-600 mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
             Sales velocity, popular menu items, payment method breakdown, and table turnover.
           </p>
         </div>
 
-        <div className="w-full sm:w-auto grid grid-cols-3 sm:inline-flex p-1 bg-slate-200/70 rounded-lg self-start">
+        <div className="w-full sm:w-auto grid grid-cols-3 sm:inline-flex p-1 bg-slate-100 border border-slate-200 rounded-lg self-start shrink-0">
           {(['Daily', 'Weekly', 'Monthly'] as const).map((p) => (
             <button
               key={p}
               type="button"
               onClick={() => setPeriod(p)}
-              className={`px-3 py-2 min-h-[40px] text-xs font-semibold rounded-md cursor-pointer text-center transition-all ${
+              className={`px-3 h-9 text-xs font-semibold rounded-md cursor-pointer text-center transition-all whitespace-nowrap ${
                 period === p
-                  ? 'bg-white text-[#172B4D] shadow-xs'
+                  ? 'bg-white text-[#172B4D] shadow-2xs'
                   : 'text-slate-600 hover:text-[#172B4D]'
               }`}
             >
@@ -98,19 +100,19 @@ export const RestaurantReportsView: React.FC<RestaurantProps> = ({ restaurant })
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="bg-white border border-slate-400/90 rounded-xl p-5 shadow-xs">
           <p className="text-xs text-slate-500">{period} Gross Revenue</p>
           <p className="mt-1.5 font-mono text-2xl font-bold text-[#087F5B] tabular-nums">
             {formatCurrency(periodRevenue, cur)}
           </p>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="bg-white border border-slate-400/90 rounded-xl p-5 shadow-xs">
           <p className="text-xs text-slate-500">{period} Total Orders</p>
           <p className="mt-1.5 font-mono text-2xl font-bold text-[#172B4D] tabular-nums">
             {periodOrderCount}
           </p>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="bg-white border border-slate-400/90 rounded-xl p-5 shadow-xs">
           <p className="text-xs text-slate-500">Average Order Value</p>
           <p className="mt-1.5 font-mono text-2xl font-bold text-[#172B4D] tabular-nums">
             {formatCurrency(avgTicket, cur)}
@@ -120,7 +122,7 @@ export const RestaurantReportsView: React.FC<RestaurantProps> = ({ restaurant })
 
       {/* Revenue Chart + Payment Report */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-6">
+        <section className="lg:col-span-8 bg-white border border-slate-400/90 rounded-xl p-6 shadow-xs">
           <h3 className="font-display text-base font-bold text-[#172B4D] mb-4">
             {period} Revenue Report
           </h3>
@@ -148,11 +150,11 @@ export const RestaurantReportsView: React.FC<RestaurantProps> = ({ restaurant })
           </div>
         </section>
 
-        <section className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-6">
+        <section className="lg:col-span-4 bg-white border border-slate-400/90 rounded-xl p-6 shadow-xs">
           <h3 className="font-display text-base font-bold text-[#172B4D] mb-4">
             Payment Method Report
           </h3>
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-slate-300">
             {paymentBreakdown.map((row) => (
               <div key={row.method} className="py-3 first:pt-0 last:pb-0 flex items-center justify-between">
                 <div>
@@ -172,19 +174,19 @@ export const RestaurantReportsView: React.FC<RestaurantProps> = ({ restaurant })
 
       {/* Popular Items + Table Performance */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-6 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-100">
+        <section className="lg:col-span-6 bg-white border border-slate-500 rounded-xl overflow-hidden shadow-sm">
+          <div className="px-6 py-4 border-b border-slate-300">
             <h3 className="font-display text-base font-bold text-[#172B4D]">Popular Items</h3>
           </div>
-          <table className="w-full text-left border-collapse text-sm">
+          <table className="w-full text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-100 text-xs font-semibold text-slate-500">
+              <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#172B4D]">
                 <th className="py-3 px-6">Dish</th>
                 <th className="py-3 px-4 text-right">Qty Sold</th>
                 <th className="py-3 px-6 text-right">Revenue</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-400/80">
               {popularItems.length === 0 ? (
                 <tr>
                   <td colSpan={3} className="py-8 text-center text-xs text-slate-500">
@@ -206,20 +208,20 @@ export const RestaurantReportsView: React.FC<RestaurantProps> = ({ restaurant })
           </table>
         </section>
 
-        <section className="lg:col-span-6 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-100">
+        <section className="lg:col-span-6 bg-white border border-slate-500 rounded-xl overflow-hidden shadow-sm">
+          <div className="px-6 py-4 border-b border-slate-300">
             <h3 className="font-display text-base font-bold text-[#172B4D]">Table Performance</h3>
           </div>
-          <table className="w-full text-left border-collapse text-sm">
+          <table className="w-full text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-100 text-xs font-semibold text-slate-500">
+              <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#172B4D]">
                 <th className="py-3 px-6">Table</th>
                 <th className="py-3 px-4">Section</th>
                 <th className="py-3 px-4 text-right">Orders</th>
                 <th className="py-3 px-6 text-right">Revenue</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-400/80">
               {tablePerformance.map((row) => (
                 <tr key={row.tableNumber}>
                   <td className="py-3 px-6 font-mono font-bold text-[#172B4D]">
@@ -285,7 +287,7 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
       setLogoPreview(uploaded.url);
       updateRestaurantBranding(restaurant.id, { logoImageUrl: uploaded.url });
       setSavedBanner(true);
-      window.setTimeout(() => setSavedBanner(false), 2500);
+      window.setTimeout(() => setSavedBanner(false), 2000);
     } catch (err) {
       setLogoError(err instanceof Error ? err.message : 'Failed to upload logo image.');
     } finally {
@@ -307,7 +309,7 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
     setLogoError('');
     updateRestaurantBranding(restaurant.id, { logoImageUrl: null });
     setSavedBanner(true);
-    window.setTimeout(() => setSavedBanner(false), 2500);
+    window.setTimeout(() => setSavedBanner(false), 2000);
   };
 
   const handleSaveAll = (e: React.FormEvent) => {
@@ -329,39 +331,49 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
       },
     });
     setSavedBanner(true);
-    window.setTimeout(() => setSavedBanner(false), 2500);
+    window.setTimeout(() => setSavedBanner(false), 2000);
   };
 
   return (
     <form onSubmit={handleSaveAll} className="space-y-6 max-w-4xl">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="font-display text-2xl font-bold text-[#172B4D]">Restaurant Settings</h2>
-          <p className="text-sm text-slate-600 mt-0.5">
+          <h2 className="font-display text-xl sm:text-2xl font-bold text-[#172B4D] tracking-tight">
+            Restaurant Settings
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
             Customize restaurant branding, payment options, tax rules, and guest checkout settings.
           </p>
         </div>
         <button
           type="submit"
-          className="px-5 py-2.5 text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer self-start sm:self-auto"
+          className="h-9 px-4 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.98] rounded-lg cursor-pointer self-start sm:self-auto transition-all whitespace-nowrap shrink-0"
         >
           Save Configuration
         </button>
       </div>
 
-      {savedBanner && (
-        <div
-          role="status"
-          className="px-4 py-3 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-[#087F5B] font-medium flex items-center gap-2"
-        >
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          Restaurant settings updated and synced immediately to your dashboard &amp; customer QR
-          menu.
-        </div>
-      )}
+      <AnimatePresence>
+        {savedBanner && (
+          <motion.div
+            key="settings-saved-toast"
+            role="status"
+            initial={{ opacity: 0, y: -12, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.96 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed top-5 left-1/2 -translate-x-1/2 z-[110] pointer-events-none px-4 max-w-[92vw]"
+          >
+            <div className="bg-[#172B4D]/95 backdrop-blur-xl text-white border border-white/10 rounded-full shadow-2xl px-4 py-2.5 text-xs font-semibold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="truncate">Settings saved and synced.</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* RESTAURANT BRANDING SECTION */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+      <section className="bg-white border border-slate-400/90 rounded-xl p-6 space-y-4 shadow-xs">
         <div>
           <h3 className="font-display text-base font-bold text-[#172B4D]">Restaurant Branding</h3>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -426,7 +438,7 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
               <button
                 type="button"
                 onClick={handleRemoveLogo}
-                className="px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg cursor-pointer"
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 rounded-lg shadow-xs cursor-pointer transition-all"
               >
                 Remove Logo
               </button>
@@ -444,7 +456,7 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
 
       {/* Restaurant Profile & Branch */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+        <section className="bg-white border border-slate-400/90 rounded-xl p-6 space-y-4 shadow-xs">
           <h3 className="font-display text-base font-bold text-[#172B4D]">Restaurant Profile</h3>
           <div>
             <label htmlFor="set-r-name" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -510,7 +522,7 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
           </div>
         </section>
 
-        <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+        <section className="bg-white border border-slate-400/90 rounded-xl p-6 space-y-4 shadow-xs">
           <h3 className="font-display text-base font-bold text-[#172B4D]">
             Branch, Tax &amp; Currency
           </h3>
@@ -572,27 +584,27 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
               <label htmlFor="set-currency" className="block text-xs font-semibold text-slate-700 mb-1">
                 Currency
               </label>
-              <select
+              <IosSelect
                 id="set-currency"
+                ariaLabel="Currency"
                 value={settings.currencyCode}
-                onChange={(e) => {
-                  const code = e.target.value;
+                onChange={(code) => {
                   const symbol = code === 'USD' ? '$' : code === 'EUR' ? '€' : '₹';
                   setSettings({ ...settings, currencyCode: code, currencySymbol: symbol });
                 }}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="INR">INR (₹)</option>
-                <option value="USD">USD ($)</option>
-                <option value="EUR">EUR (€)</option>
-              </select>
+                options={[
+                  { value: 'INR', label: 'INR (₹)' },
+                  { value: 'USD', label: 'USD ($)' },
+                  { value: 'EUR', label: 'EUR (€)' },
+                ]}
+              />
             </div>
           </div>
         </section>
       </div>
 
       {/* Customer Verification & Order Settings */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+      <section className="bg-white border border-slate-400/90 rounded-xl p-6 space-y-4 shadow-xs">
         <div>
           <h3 className="font-display text-base font-bold text-[#172B4D]">
             Customer Checkout &amp; Verification Controls
@@ -603,7 +615,7 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-100">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-300">
           <label className="flex items-start gap-2.5 text-sm cursor-pointer">
             <input
               type="checkbox"

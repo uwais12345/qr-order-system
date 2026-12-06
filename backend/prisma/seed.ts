@@ -7,8 +7,9 @@ const prisma = new PrismaClient();
 async function main() {
   console.log('🌱 Starting ServeQR database seeding...');
 
-  // 1. Password hash for all demo accounts
+  // 1. Password hash for demo accounts
   const passwordHash = await argon2.hash('serveqr2026');
+  const restaurantAdminPasswordHash = await argon2.hash('mydeen123');
 
   // 2. Subscription Plans
   const basicPlan = await prisma.subscriptionPlan.upsert({
@@ -119,11 +120,11 @@ async function main() {
 
   // ABC Owner & Kitchen Staff
   const rahulOwner = await prisma.user.upsert({
-    where: { email: 'rahul@abcrestaurant.in' },
-    update: {},
+    where: { email: 'testing@mydeen.com' },
+    update: { passwordHash: restaurantAdminPasswordHash },
     create: {
-      email: 'rahul@abcrestaurant.in',
-      passwordHash,
+      email: 'testing@mydeen.com',
+      passwordHash: restaurantAdminPasswordHash,
       displayName: 'Rahul Sharma',
       platformRole: PlatformRole.RESTAURANT_USER,
     },

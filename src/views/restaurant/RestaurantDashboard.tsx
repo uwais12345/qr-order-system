@@ -39,13 +39,31 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
   const popularItems = computePopularItems(orders);
   const cur = restaurant.settings.currencySymbol;
 
-  const salesSeries = [
-    { slot: '12 PM', sales: Math.round(metrics.totalSales * 0.14) },
-    { slot: '2 PM', sales: Math.round(metrics.totalSales * 0.24) },
-    { slot: '4 PM', sales: Math.round(metrics.totalSales * 0.12) },
-    { slot: '6 PM', sales: Math.round(metrics.totalSales * 0.18) },
-    { slot: '8 PM', sales: Math.round(metrics.totalSales * 0.32) },
-  ];
+  const salesSeries = React.useMemo(() => {
+    const buckets = [
+      { slot: 'Morning', sales: 0 },
+      { slot: '12 PM', sales: 0 },
+      { slot: '3 PM', sales: 0 },
+      { slot: '6 PM', sales: 0 },
+      { slot: '9 PM+', sales: 0 },
+    ];
+    for (const order of orders) {
+      if (order.status === 'Cancelled') continue;
+      const hour = new Date(order.createdAt).getHours();
+      const idx =
+        !Number.isFinite(hour) || hour < 12
+          ? 0
+          : hour < 15
+            ? 1
+            : hour < 18
+              ? 2
+              : hour < 21
+                ? 3
+                : 4;
+      buckets[idx].sales += Math.round(order.totalAmount);
+    }
+    return buckets;
+  }, [orders]);
 
   const kpis = [
     { label: "Today's Orders", value: String(metrics.todayOrders) },
@@ -75,14 +93,14 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
           <button
             type="button"
             onClick={() => onNavigateSection('kds')}
-            className="px-3.5 py-2 min-h-[40px] text-xs font-semibold text-[#172B4D] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer whitespace-nowrap shadow-xs btn-interactive"
+            className="h-9 px-3.5 text-xs font-semibold text-[#172B4D] bg-white border border-slate-200 hover:bg-slate-50 active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
           >
             Open Kitchen Display
           </button>
           <button
             type="button"
             onClick={() => onNavigateSection('billing')}
-            className="px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer whitespace-nowrap shadow-xs btn-interactive"
+            className="h-9 px-3.5 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
           >
             Cashier &amp; Billing
           </button>
@@ -92,7 +110,7 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
       {/* 7 KPI Cards — fluid grid from 2 columns on mobile to 7 on ultra-wide */}
       <div className="kpi-grid">
         {kpis.map((kpi) => (
-          <div key={kpi.label} className="bg-white border border-slate-200 rounded-xl p-4 min-w-0 card-interactive shadow-xs hover:border-[#087F5B]/40">
+          <div key={kpi.label} className="bg-white border border-slate-400/90 rounded-xl p-4 min-w-0 shadow-xs hover:border-[#087F5B]/60 transition-colors">
             <p className="text-xs text-slate-500 font-medium leading-tight">{kpi.label}</p>
             <p className="mt-2 font-mono text-xl font-bold text-[#172B4D] tabular-nums truncate">
               {kpi.value}
@@ -102,8 +120,8 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
       </div>
 
       {/* Sales Chart + Table Occupancy Overview */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 min-w-0 overflow-hidden">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <section className="lg:col-span-8 bg-white border border-slate-400/90 rounded-xl p-4 sm:p-6 min-w-0 overflow-hidden shadow-xs">
           <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
             <div className="min-w-0">
               <h3 className="font-display text-base font-bold text-[#172B4D]">
@@ -149,7 +167,7 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
           </div>
         </section>
 
-        <section className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between">
+        <section className="lg:col-span-4 bg-white border border-slate-400/90 rounded-xl p-5 sm:p-6 flex flex-col justify-between shadow-xs">
           <div>
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-display text-base font-bold text-[#172B4D]">
@@ -175,8 +193,8 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
                     key={table.id}
                     className={`p-3 rounded-lg border ${
                       table.status === 'Occupied'
-                        ? 'border-[#172B4D]/25 bg-slate-50'
-                        : 'border-slate-200 bg-white'
+                        ? 'border-slate-500 bg-slate-50'
+                        : 'border-slate-300 bg-white'
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -194,7 +212,7 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
             )}
           </div>
 
-          <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
+          <div className="mt-5 pt-3 border-t border-slate-300 flex items-center justify-between text-xs text-slate-600">
             <span>Occupied Now</span>
             <span className="font-mono font-semibold text-[#172B4D] tabular-nums">
               {metrics.occupiedTables} / {metrics.totalTables}
@@ -205,8 +223,8 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
 
       {/* Recent Orders + Popular Items */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+        <section className="lg:col-span-7 bg-white border border-slate-500 rounded-xl overflow-hidden shadow-sm">
+          <div className="px-6 py-4 border-b border-slate-300 flex items-center justify-between">
             <h3 className="font-display text-base font-bold text-[#172B4D]">Recent Orders</h3>
             <button
               type="button"
@@ -218,9 +236,9 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
           </div>
           {/* Desktop Recent Orders Table (md and above) */}
           <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
+            <table className="w-full text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-100 text-xs font-semibold text-slate-500">
+                <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#172B4D]">
                   <th className="py-3 px-5">Order</th>
                   <th className="py-3 px-4">Table</th>
                   <th className="py-3 px-4">Items</th>
@@ -228,7 +246,7 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
                   <th className="py-3 px-5">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-400/80">
                 {orders.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-xs text-slate-500">
@@ -266,7 +284,7 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
           </div>
 
           {/* Mobile Recent Orders Cards (below md) */}
-          <div className="block md:hidden divide-y divide-slate-100 p-3 space-y-2.5">
+          <div className="block md:hidden divide-y divide-slate-300 p-3 space-y-2.5">
             {orders.length === 0 ? (
               <p className="py-6 text-center text-xs text-slate-500">No orders yet.</p>
             ) : (
@@ -297,7 +315,7 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
           </div>
         </section>
 
-        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6">
+        <section className="lg:col-span-5 bg-white border border-slate-400/90 rounded-xl p-6 shadow-xs">
           <div className="flex items-center justify-between mb-4">
             <h3 className="font-display text-base font-bold text-[#172B4D]">
               Popular Food Items
@@ -315,7 +333,7 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
               Popular item rankings will appear once guests place orders.
             </p>
           ) : (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-300">
               {popularItems.slice(0, 5).map((item, idx) => (
                 <div
                   key={item.menuItemId}

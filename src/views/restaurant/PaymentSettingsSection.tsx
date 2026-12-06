@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -21,6 +22,7 @@ import { useServeQR } from '../../store/ServeQRStore';
 import { formatCurrency } from '../../domain/serveqrLogic';
 import { StatusLabel } from '../../components/StatusText';
 import { useConfirm } from '../../components/common/ConfirmDialog';
+import { IosSelect } from '../../components/restaurant/IosSelect';
 
 interface PaymentSettingsSectionProps {
   restaurant: Restaurant;
@@ -63,6 +65,12 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
   const [syncing, setSyncing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!successMsg) return;
+    const timer = window.setTimeout(() => setSuccessMsg(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [successMsg]);
   const [showOnboardingForm, setShowOnboardingForm] = useState(false);
 
   const [form, setForm] = useState({
@@ -271,7 +279,7 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
   return (
     <section
       id="payment-settings-section"
-      className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5"
+      className="bg-white border border-slate-400/90 rounded-xl p-5 sm:p-6 space-y-5 shadow-xs"
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -352,15 +360,24 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
         </div>
       )}
 
-      {successMsg && (
-        <div
-          role="status"
-          className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-[#087F5B] font-medium flex items-center gap-2"
-        >
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{successMsg}</span>
-        </div>
-      )}
+      <AnimatePresence>
+        {successMsg && (
+          <motion.div
+            key="payment-settings-toast"
+            role="status"
+            initial={{ opacity: 0, y: -12, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.96 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed top-5 left-1/2 -translate-x-1/2 z-[110] pointer-events-none px-4 max-w-[92vw]"
+          >
+            <div className="bg-[#172B4D]/95 backdrop-blur-xl text-white border border-white/10 rounded-full shadow-2xl px-4 py-2.5 text-xs font-semibold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="truncate">{successMsg}</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Dual Independent Payment Toggles */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -450,7 +467,7 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
                   type="button"
                   disabled={submitting}
                   onClick={handleDisconnect}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg cursor-pointer self-start"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-600 bg-white hover:bg-red-600 hover:text-white border border-red-200 hover:border-red-600 rounded-lg cursor-pointer self-start transition-colors"
                 >
                   <Unlink className="w-3.5 h-3.5" />
                   Disconnect
@@ -538,18 +555,19 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
               <label htmlFor="rzp-biz-type" className="block text-xs font-semibold text-slate-700 mb-1">
                 Business Structure *
               </label>
-              <select
+              <IosSelect
                 id="rzp-biz-type"
+                ariaLabel="Business Structure"
                 value={form.businessType}
-                onChange={(e) => setForm({ ...form, businessType: e.target.value })}
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-              >
-                <option value="proprietorship">Proprietorship</option>
-                <option value="partnership">Partnership</option>
-                <option value="private_limited">Private Limited</option>
-                <option value="llp">LLP</option>
-                <option value="individual">Individual</option>
-              </select>
+                onChange={(val) => setForm({ ...form, businessType: val })}
+                options={[
+                  { value: 'proprietorship', label: 'Proprietorship' },
+                  { value: 'partnership', label: 'Partnership' },
+                  { value: 'private_limited', label: 'Private Limited' },
+                  { value: 'llp', label: 'LLP' },
+                  { value: 'individual', label: 'Individual' },
+                ]}
+              />
             </div>
             <div>
               <label htmlFor="rzp-pan" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -722,23 +740,23 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
 
       {/* Recent Route & Cashier Transactions Ledger */}
       {backendMode && transactions.length > 0 && (
-        <div className="border-t border-slate-100 pt-4 space-y-2.5">
+        <div className="border-t border-slate-300 pt-4 space-y-2.5">
           <h4 className="font-display text-xs font-bold uppercase tracking-wide text-slate-500">
             Recent Payment &amp; Route Transfer Records
           </h4>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+          <div className="overflow-x-auto bg-white border border-slate-500 rounded-xl shadow-sm">
+            <table className="w-full text-left border-collapse text-xs [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
               <thead>
-                <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-2 pr-4">Order</th>
-                  <th className="py-2 pr-4">Method</th>
-                  <th className="py-2 pr-4">Status</th>
-                  <th className="py-2 pr-4 text-right">Amount</th>
-                  <th className="py-2 pr-4">Route Transfer</th>
-                  <th className="py-2">Settlement</th>
+                <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#172B4D]">
+                  <th className="py-2.5 px-3">Order</th>
+                  <th className="py-2.5 px-3">Method</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-right">Amount</th>
+                  <th className="py-2.5 px-3">Route Transfer</th>
+                  <th className="py-2.5 px-3">Settlement</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-400/80">
                 {transactions.map((tx) => (
                   <tr key={tx.id}>
                     <td className="py-2 pr-4 font-mono font-semibold text-[#172B4D]">

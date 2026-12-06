@@ -180,6 +180,23 @@ describe('Production Secret Readiness & Single-Node Guard (Tasks 2 & 3)', () => 
         statusCode: 500,
       },
     });
+
+    const { Prisma } = await import('@prisma/client');
+    const initJsonMock = vi.fn();
+    const initResMock = { status: vi.fn(() => ({ json: initJsonMock })) } as any;
+    const initErr = new Prisma.PrismaClientInitializationError(
+      'Can`t reach database server at `internal-db.prod:5432`',
+      '5.22.0'
+    );
+    errorHandler(initErr, {} as any, initResMock, vi.fn());
+    expect(initResMock.status).toHaveBeenCalledWith(503);
+    expect(initJsonMock).toHaveBeenCalledWith({
+      success: false,
+      error: {
+        message: 'Database service is temporarily unavailable. Please ensure PostgreSQL is running.',
+        statusCode: 503,
+      },
+    });
   });
 
   it('rejects partial or placeholder Cloudinary credentials while keeping optional full omit valid', () => {
@@ -237,5 +254,65 @@ describe('Production Secret Readiness & Single-Node Guard (Tasks 2 & 3)', () => 
         'demo-bistro',
       ]);
     }
+  });
+
+  it('sanitizes database errors on public /health probe without leaking host or port details', async () => {
+    vi.doMock('../../src/config/env.js', () => ({
+      env: {
+        PORT: 5000,
+        NODE_ENV: 'production',
+        API_PREFIX: '/api/v1',
+        CLIENT_ORIGIN: 'https://app.serveqr.in',
+        ALLOWED_ORIGINS: ['https://app.serveqr.in'],
+        IS_HTTPS_ENFORCED: false,
+      },
+    }));
+    const { prisma } = await import('../../src/config/prisma.js');
+    vi.mocked(prisma.$queryRaw).mockRejectedValueOnce(
+      new Error("Can't reach database server at localhost:5432")
+    );
+    const { createApp } = await import('../../src/app.js');
+    const app = createApp();
+
+    const res = await request(app).get('/health');
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({
+      status: 'DOWN',
+      database: 'DISCONNECTED',
+      error: 'Database service unavailable',
+    });
+    expect(JSON.stringify(res.body)).not.toContain('5432');
+    expect(JSON.stringify(res.body)).not.toContain('localhost');
+  });
+
+  it('applies stricter rate limit to /auth/login without throttling /auth/me', async () => {
+    vi.doMock('../../src/config/env.js', () => ({
+      env: {
+        PORT: 5000,
+        NODE_ENV: 'production',
+        API_PREFIX: '/api/v1',
+        CLIENT_ORIGIN: 'https://app.serveqr.in',
+        ALLOWED_ORIGINS: ['https://app.serveqr.in'],
+        IS_HTTPS_ENFORCED: false,
+      },
+    }));
+    const { createApp } = await import('../../src/app.js');
+    const app = createApp();
+
+    for (let i = 0; i < 20; i += 1) {
+      const attempt = await request(app)
+        .post('/api/v1/auth/login')
+        .send({ email: 'bad', password: 'short' });
+      expect(attempt.status).toBe(400);
+    }
+
+    const throttledLogin = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'bad', password: 'short' });
+    expect(throttledLogin.status).toBe(429);
+    expect(throttledLogin.body.error.message).toMatch(/Too many login attempts/i);
+
+    const meRes = await request(app).get('/api/v1/auth/me');
+    expect(meRes.status).toBe(401);
   });
 });

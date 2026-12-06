@@ -3,11 +3,14 @@ import { Request, Response, NextFunction } from 'express';
 import { PlatformRole, RestaurantRole, RestaurantStatus, SubscriptionStatus } from '@prisma/client';
 import { requireTenant } from '../../src/middlewares/tenantGuard.js';
 import { prisma } from '../../src/config/prisma.js';
-import { ForbiddenError, SubscriptionInactiveError, UnauthorizedError } from '../../src/utils/errors.js';
+import { ForbiddenError, NotFoundError, SubscriptionInactiveError, UnauthorizedError } from '../../src/utils/errors.js';
 
 vi.mock('../../src/config/prisma.js', () => ({
   prisma: {
     restaurant: {
+      findFirst: vi.fn(),
+    },
+    branch: {
       findFirst: vi.fn(),
     },
   },
@@ -254,5 +257,68 @@ describe('Tenant Isolation Middleware (requireTenant)', () => {
       saNext
     );
     expect(saNext).toHaveBeenCalledWith();
+  });
+
+  it('validates branchId belongs to the authenticated restaurant and rejects foreign branchId', async () => {
+    (prisma.restaurant.findFirst as any).mockResolvedValue({
+      id: 'rst-A',
+      tenantId: 'tenant-A',
+      name: 'Restaurant A',
+      slug: 'rest-a',
+      status: RestaurantStatus.ACTIVE,
+      subscriptions: [{ id: 'sub-a', status: SubscriptionStatus.ACTIVE, endsAt: null }],
+    });
+
+    const baseUser = {
+      id: 'owner-a',
+      email: 'owner@a.in',
+      displayName: 'Owner A',
+      platformRole: PlatformRole.RESTAURANT_USER,
+      memberships: [
+        {
+          id: 'mem-a',
+          restaurantId: 'rst-A',
+          role: RestaurantRole.OWNER,
+          status: 'ACTIVE',
+          restaurant: {
+            id: 'rst-A',
+            tenantId: 'tenant-A',
+            name: 'Restaurant A',
+            slug: 'rest-a',
+            status: 'ACTIVE',
+            subscriptions: [{ id: 'sub-a', status: SubscriptionStatus.ACTIVE, endsAt: null }],
+          },
+        },
+      ],
+    };
+
+    const middleware = requireTenant({ allowedRoles: [RestaurantRole.OWNER] });
+
+    // Foreign branchId -> rejected with NotFoundError
+    (prisma.branch.findFirst as any).mockResolvedValueOnce(null);
+    const foreignReq = {
+      user: baseUser,
+      params: { restaurantId: 'rst-A' },
+      query: { branchId: 'branch-from-B' },
+    } as unknown as Request;
+    const foreignNext = vi.fn();
+    await middleware(foreignReq, mockRes as Response, foreignNext);
+    expect(prisma.branch.findFirst).toHaveBeenCalledWith({
+      where: { id: 'branch-from-B', restaurantId: 'rst-A' },
+      select: { id: true },
+    });
+    expect(foreignNext).toHaveBeenCalledWith(expect.any(NotFoundError));
+
+    // Owned branchId -> passes and populates tenantContext.branchId
+    (prisma.branch.findFirst as any).mockResolvedValueOnce({ id: 'branch-A1' });
+    const validReq = {
+      user: baseUser,
+      params: { restaurantId: 'rst-A' },
+      query: { branchId: 'branch-A1' },
+    } as unknown as Request;
+    const validNext = vi.fn();
+    await middleware(validReq, mockRes as Response, validNext);
+    expect(validNext).toHaveBeenCalledWith();
+    expect(validReq.tenantContext?.branchId).toBe('branch-A1');
   });
 });

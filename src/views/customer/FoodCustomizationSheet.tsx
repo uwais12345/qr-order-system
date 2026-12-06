@@ -230,6 +230,7 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
                 <FoodImage
                   src={item.imageUrl}
                   alt={item.name}
+                  priority
                   className="w-full h-full object-cover"
                 />
               </div>

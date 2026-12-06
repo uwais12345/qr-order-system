@@ -195,7 +195,10 @@ interface ServeQRContextValue {
     error?: string;
   };
   logoutRestaurantOwner: () => void;
-  completeOwnerFirstLoginPasswordChange: (restaurantId: string) => void;
+  completeOwnerFirstLoginPasswordChange: (
+    restaurantId: string,
+    payload?: { currentPassword: string; newPassword: string }
+  ) => Promise<{ ok: boolean; error?: string }>;
   createRestaurant: (input: CreateRestaurantInput) => Promise<Restaurant>;
   updateRestaurantStatus: (restaurantId: string, status: RestaurantStatus) => void;
   updateSubscriptionStatus: (restaurantId: string, status: SubscriptionStatus) => void;
@@ -680,7 +683,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return {
           ok: false,
           error:
-            'No restaurant workspace found for that email. Try rahul@abcrestaurant.in or ananya@spicecourtyard.in.',
+            'No restaurant workspace found for that email. Try testing@mydeen.com or ananya@spicecourtyard.in.',
         };
       }
       setAuth((prev) => ({
@@ -1165,7 +1168,24 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
   ]);
 
   const completeOwnerFirstLoginPasswordChange = useCallback(
-    (restaurantId: string) => {
+    async (
+      restaurantId: string,
+      payload?: { currentPassword: string; newPassword: string }
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (backendMode) {
+        if (!payload?.currentPassword || !payload?.newPassword) {
+          return { ok: false, error: 'Current and new passwords are required.' };
+        }
+        try {
+          await serveqrApi.auth.changePassword(payload);
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : 'Unable to update password.',
+          };
+        }
+      }
+
       commitState((prev) => ({
         ...prev,
         restaurants: prev.restaurants.map((r) =>
@@ -1179,8 +1199,9 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
             : r
         ),
       }));
+      return { ok: true };
     },
-    [commitState]
+    [backendMode, commitState]
   );
 
   const createRestaurant = useCallback(

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Pencil, Plus, QrCode, Trash2, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Pencil, Plus, QrCode, Trash2, Users, X } from 'lucide-react';
 import {
   scopeOrdersByRestaurant,
   scopeTablesByRestaurant,
@@ -10,6 +10,8 @@ import type { DiningTable, Restaurant, TableStatus } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
 import { StatusLabel } from '../../components/StatusText';
 import { useConfirm } from '../../components/common/ConfirmDialog';
+import { SmartScrollTabs } from '../../components/restaurant/SmartScrollTabs';
+import { IosSelect } from '../../components/restaurant/IosSelect';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 interface TableManagementViewProps {
@@ -23,8 +25,14 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
 }) => {
   const { state, addTable, updateTable, deleteTable } = useServeQR();
   const { confirm } = useConfirm();
-  const tables = scopeTablesByRestaurant(state.tables, restaurant.id);
-  const orders = scopeOrdersByRestaurant(state.orders, restaurant.id);
+  const tables = useMemo(
+    () => scopeTablesByRestaurant(state.tables, restaurant.id),
+    [state.tables, restaurant.id]
+  );
+  const orders = useMemo(
+    () => scopeOrdersByRestaurant(state.orders, restaurant.id),
+    [state.orders, restaurant.id]
+  );
 
   const [sectionFilter, setSectionFilter] = useState<string>('All');
   const [modalOpen, setModalOpen] = useState(false);
@@ -38,12 +46,40 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
     status: 'Available' as TableStatus,
   });
 
-  const sections = Array.from(
-    new Set(['Main Hall', 'Family Section', 'Outdoor', ...tables.map((t) => t.section)])
+  const sections = useMemo(
+    () =>
+      Array.from(
+        new Set(['Main Hall', 'Family Section', 'Outdoor', ...tables.map((t) => t.section)])
+      ),
+    [tables]
   );
 
-  const filteredTables =
-    sectionFilter === 'All' ? tables : tables.filter((t) => t.section === sectionFilter);
+  const filteredTables = useMemo(
+    () => (sectionFilter === 'All' ? tables : tables.filter((t) => t.section === sectionFilter)),
+    [tables, sectionFilter]
+  );
+
+  const activeOrdersByTable = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const o of orders) {
+      if (o.status !== 'Completed' && o.status !== 'Cancelled') {
+        map[o.tableNumber] = (map[o.tableNumber] ?? 0) + 1;
+      }
+    }
+    return map;
+  }, [orders]);
+
+  const statusCounts = useMemo(() => {
+    let available = 0;
+    let occupied = 0;
+    let reserved = 0;
+    for (const t of tables) {
+      if (t.status === 'Available') available += 1;
+      else if (t.status === 'Occupied') occupied += 1;
+      else if (t.status === 'Reserved') reserved += 1;
+    }
+    return { available, occupied, reserved };
+  }, [tables]);
 
   const openAdd = () => {
     const nextNum = tables.length + 1;
@@ -106,20 +142,38 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-4 lg:space-y-3.5 lg:max-h-[calc(100dvh-9.5rem)] lg:flex lg:flex-col">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
         <div>
-          <h2 className="font-display text-2xl font-bold text-[#172B4D]">Table Management</h2>
-          <p className="text-sm text-slate-600 mt-0.5">
-            {tables.length} configured dining tables · Each table automatically receives a unique
-            QR ordering code.
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="font-display text-lg sm:text-xl font-bold text-[#172B4D] tracking-tight">
+              Table Management
+            </h2>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#087F5B] tabular-nums">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#087F5B]" />
+              {statusCounts.available} available
+            </span>
+            {statusCounts.occupied > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 tabular-nums">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                {statusCounts.occupied} occupied
+              </span>
+            )}
+            {statusCounts.reserved > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 tabular-nums">
+                {statusCounts.reserved} reserved
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {tables.length} configured dining tables · Each table has a dedicated QR ordering code.
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onOpenQrManagement}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#172B4D] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-[#172B4D] bg-white border border-slate-200 hover:bg-slate-50 active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
           >
             <QrCode className="w-4 h-4 text-[#087F5B]" />
             View QR Codes
@@ -127,7 +181,7 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
           <button
             type="button"
             onClick={openAdd}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
           >
             <Plus className="w-4 h-4" />
             Add Table
@@ -136,90 +190,97 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
       </div>
 
       {/* Section Filter */}
-      <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto">
-        {['All', ...sections].map((sec) => (
-          <button
-            key={sec}
-            type="button"
-            onClick={() => setSectionFilter(sec)}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
-              sectionFilter === sec
-                ? 'bg-white text-[#172B4D] shadow-xs'
-                : 'text-slate-600 hover:text-[#172B4D]'
-            }`}
-          >
-            {sec}
-          </button>
-        ))}
+      <div className="shrink-0">
+        <SmartScrollTabs
+          ariaLabel="Filter tables by section"
+          selectedId={sectionFilter}
+          onSelect={setSectionFilter}
+          items={['All', ...sections].map((sec) => ({
+            id: sec,
+            label: sec,
+            count:
+              sec === 'All'
+                ? tables.length
+                : tables.filter((t) => t.section === sec).length,
+          }))}
+        />
       </div>
 
       {/* Table Directory (Desktop: md and above) */}
-      <div className="hidden md:block bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500">
-                <th className="py-3.5 px-6">Table</th>
-                <th className="py-3.5 px-4">Table ID</th>
-                <th className="py-3.5 px-4">Section</th>
-                <th className="py-3.5 px-4 text-right">Seats</th>
-                <th className="py-3.5 px-4 text-right">Active Orders</th>
-                <th className="py-3.5 px-4">Status</th>
-                <th className="py-3.5 px-6 text-right">Actions</th>
+      <div className="hidden md:flex md:flex-col lg:min-h-0 bg-white border border-slate-500 rounded-xl overflow-hidden shadow-sm">
+        <div className="min-h-0 overflow-auto qr-scrollbar">
+          <table className="w-full table-fixed text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
+            <thead className="sticky top-0 z-10">
+              <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#172B4D]">
+                <th className="py-3 px-5 w-[13%]">Table</th>
+                <th className="py-3 px-4 w-[21%]">Section</th>
+                <th className="py-3 px-4 w-[11%] text-right">Seats</th>
+                <th className="py-3 px-4 w-[14%] text-right">Active Orders</th>
+                <th className="py-3 px-4 w-[24%]">Status</th>
+                <th className="py-3 px-5 w-[17%] text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-400/80">
               {filteredTables.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-sm text-slate-500">
+                  <td colSpan={6} className="py-12 text-center text-sm text-slate-500">
                     No dining tables configured in this section.
                   </td>
                 </tr>
               ) : (
                 filteredTables.map((table) => {
-                  const activeOrdersCount = orders.filter(
-                    (o) =>
-                      o.tableNumber === table.tableNumber &&
-                      o.status !== 'Completed' &&
-                      o.status !== 'Cancelled'
-                  ).length;
+                  const activeOrdersCount = activeOrdersByTable[table.tableNumber] ?? 0;
                   return (
                     <tr key={table.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3.5 px-6 font-mono font-bold text-[#172B4D]">
-                        {table.tableNumber}
+                      <td className="py-3 px-5">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 font-mono text-xs font-bold text-[#172B4D]">
+                          {table.tableNumber}
+                        </span>
                       </td>
-                      <td className="py-3.5 px-4 font-mono text-xs text-slate-500">{table.id}</td>
-                      <td className="py-3.5 px-4 text-slate-700">{table.section}</td>
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-700">
-                        {table.capacity}
+                      <td className="py-3 px-4 text-xs font-medium text-slate-700">{table.section}</td>
+                      <td className="py-3 px-4 text-right font-mono text-xs tabular-nums text-slate-700">
+                        <span className="inline-flex items-center justify-end gap-1">
+                          <Users className="w-3.5 h-3.5 text-slate-400" />
+                          {table.capacity}
+                        </span>
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-700">
-                        {activeOrdersCount}
+                      <td className="py-3 px-4 text-right font-mono text-xs tabular-nums">
+                        <span
+                          className={
+                            activeOrdersCount > 0
+                              ? 'px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 font-bold text-amber-800'
+                              : 'text-slate-400'
+                          }
+                        >
+                          {activeOrdersCount}
+                        </span>
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3 px-4">
                         <div className="flex items-center gap-2">
-                          <StatusLabel status={table.status} />
-                          <select
-                            aria-label={`Change status for table ${table.tableNumber}`}
+                          <StatusLabel status={table.status} badge />
+                          <IosSelect
+                            size="xs"
+                            ariaLabel={`Change status for table ${table.tableNumber}`}
                             value={table.status}
-                            onChange={(e) =>
-                              updateTable(table.id, { status: e.target.value as TableStatus })
+                            onChange={(val) =>
+                              updateTable(table.id, { status: val as TableStatus })
                             }
-                            className="text-xs border border-slate-200 rounded px-1.5 py-0.5 bg-white text-slate-600"
-                          >
-                            <option value="Available">Available</option>
-                            <option value="Occupied">Occupied</option>
-                            <option value="Reserved">Reserved</option>
-                          </select>
+                            className="!w-28"
+                            options={[
+                              { value: 'Available', label: 'Available' },
+                              { value: 'Occupied', label: 'Occupied' },
+                              { value: 'Reserved', label: 'Reserved' },
+                            ]}
+                          />
                         </div>
                       </td>
-                      <td className="py-3.5 px-6 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-3 text-xs font-semibold">
+                      <td className="py-3 px-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-2 text-xs font-semibold">
                           <button
                             type="button"
                             onClick={() => openEdit(table)}
                             aria-label={`Edit table ${table.tableNumber}`}
-                            className="inline-flex items-center gap-1 text-slate-600 hover:text-[#172B4D] cursor-pointer"
+                            className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer transition-colors"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                             Edit
@@ -240,7 +301,7 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
                               }
                             }}
                             aria-label={`Delete table ${table.tableNumber}`}
-                            className="inline-flex items-center gap-1 text-red-600 hover:text-red-700 cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 rounded-lg shadow-xs cursor-pointer transition-all"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             Delete
@@ -259,23 +320,18 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
       {/* Mobile Table Cards (screens below md: 320px - 767px) */}
       <div className="block md:hidden space-y-3">
         {filteredTables.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+          <div className="bg-white border border-slate-400/90 rounded-xl p-8 text-center text-sm text-slate-500">
             No dining tables configured in this section.
           </div>
         ) : (
           filteredTables.map((table) => {
-            const activeOrdersCount = orders.filter(
-              (o) =>
-                o.tableNumber === table.tableNumber &&
-                o.status !== 'Completed' &&
-                o.status !== 'Cancelled'
-            ).length;
+            const activeOrdersCount = activeOrdersByTable[table.tableNumber] ?? 0;
             return (
               <article
                 key={table.id}
-                className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs"
+                className="bg-white border border-slate-500 rounded-xl p-4 space-y-3 shadow-sm"
               >
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                <div className="flex items-center justify-between border-b border-slate-300 pb-2.5">
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-base font-bold text-[#172B4D]">
                       Table {table.tableNumber}
@@ -312,19 +368,21 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
                     <label htmlFor={`tbl-status-${table.id}`} className="text-xs font-semibold text-slate-700">
                       Change Status:
                     </label>
-                    <select
+                    <IosSelect
                       id={`tbl-status-${table.id}`}
-                      aria-label={`Change status for table ${table.tableNumber}`}
+                      size="sm"
+                      ariaLabel={`Change status for table ${table.tableNumber}`}
                       value={table.status}
-                      onChange={(e) =>
-                        updateTable(table.id, { status: e.target.value as TableStatus })
+                      onChange={(val) =>
+                        updateTable(table.id, { status: val as TableStatus })
                       }
-                      className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 min-h-[38px] bg-white font-medium text-slate-800"
-                    >
-                      <option value="Available">Available</option>
-                      <option value="Occupied">Occupied</option>
-                      <option value="Reserved">Reserved</option>
-                    </select>
+                      className="!w-36"
+                      options={[
+                        { value: 'Available', label: 'Available' },
+                        { value: 'Occupied', label: 'Occupied' },
+                        { value: 'Reserved', label: 'Reserved' },
+                      ]}
+                    />
                   </div>
 
                   <div className="flex items-center gap-2 pt-1">
@@ -351,9 +409,9 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
                           deleteTable(table.id);
                         }
                       }}
-                      className="min-h-[42px] px-3.5 py-2 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200/80 rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      className="min-h-[42px] px-3.5 py-2 text-xs font-semibold text-white bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 rounded-lg shadow-xs inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
                     >
-                      <Trash2 className="w-3.5 h-3.5 text-red-600" />
+                      <Trash2 className="w-3.5 h-3.5" />
                       Delete
                     </button>
                   </div>
@@ -372,8 +430,8 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
           aria-modal="true"
           aria-labelledby="table-modal-title"
         >
-          <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden max-h-[90dvh] flex flex-col">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+          <div className="w-full max-w-md bg-white border border-slate-400 rounded-2xl shadow-xl overflow-hidden max-h-[90dvh] flex flex-col">
+            <div className="px-5 py-4 border-b border-slate-300 flex items-center justify-between bg-slate-50/70">
               <h3 id="table-modal-title" className="font-display text-base font-bold text-[#172B4D]">
                 {editingTable ? `Edit Table ${editingTable.tableNumber}` : 'Add Dining Table'}
               </h3>
@@ -453,20 +511,21 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
                   <label htmlFor="tbl-status" className="block text-xs font-semibold text-slate-700 mb-1">
                     Initial Status
                   </label>
-                  <select
+                  <IosSelect
                     id="tbl-status"
+                    ariaLabel="Initial Status"
                     value={form.status}
-                    onChange={(e) => setForm({ ...form, status: e.target.value as TableStatus })}
-                    className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl min-h-[44px] bg-white"
-                  >
-                    <option value="Available">Available</option>
-                    <option value="Occupied">Occupied</option>
-                    <option value="Reserved">Reserved</option>
-                  </select>
+                    onChange={(val) => setForm({ ...form, status: val as TableStatus })}
+                    options={[
+                      { value: 'Available', label: 'Available' },
+                      { value: 'Occupied', label: 'Occupied' },
+                      { value: 'Reserved', label: 'Reserved' },
+                    ]}
+                  />
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">
+              <div className="pt-3 border-t border-slate-300 flex items-center justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}

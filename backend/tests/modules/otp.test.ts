@@ -621,3 +621,80 @@ describe('OTP Verification End-to-End Scenarios', () => {
     expect(auditLogs.some((l) => l.action === 'PASSWORD_CHANGED')).toBe(true);
   });
 });
+
+describe('DefaultOtpNotifier External Provider Reliability', () => {
+  it('handles provider timeouts and network errors safely without leaking secrets', async () => {
+    vi.resetModules();
+    vi.doMock('../../src/config/env.js', () => ({
+      env: {
+        NODE_ENV: 'production',
+        IS_SMS_OTP_CONFIGURED: true,
+        TWILIO_ACCOUNT_SID: 'AC_test_sid',
+        TWILIO_AUTH_TOKEN: 'secret_twilio_token',
+        TWILIO_FROM_NUMBER: '+15550001111',
+        IS_EMAIL_OTP_CONFIGURED: true,
+        RESEND_API_KEY: 're_secret_key',
+        OTP_EMAIL_FROM: 'noreply@serveqr.in',
+      },
+    }));
+
+    const timeoutErr = new Error('The operation timed out');
+    timeoutErr.name = 'TimeoutError';
+    const fetchMock = vi.fn().mockRejectedValueOnce(timeoutErr).mockRejectedValueOnce(new Error('ECONNRESET'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const { DefaultOtpNotifier } = await import('../../src/modules/otp/otp.notifier.js');
+      const notifier = new DefaultOtpNotifier();
+
+      await expect(notifier.sendSmsOtp('9876543210', '123456', 5)).rejects.toMatchObject({
+        statusCode: 503,
+        message: 'SMS OTP delivery timed out. Please try again.',
+      });
+      expect(fetchMock.mock.calls[0]?.[1]?.signal).toBeDefined();
+
+      await expect(
+        notifier.sendEmailOtp('owner@serveqr.in', '654321', 'Verification', 10)
+      ).rejects.toMatchObject({
+        statusCode: 503,
+        message: 'Email OTP delivery failed due to a network error.',
+      });
+      expect(fetchMock.mock.calls[1]?.[1]?.signal).toBeDefined();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.doUnmock('../../src/config/env.js');
+      vi.resetModules();
+    }
+  });
+
+  it('fails explicitly with 503 in production when OTP provider credentials are not configured', async () => {
+    vi.resetModules();
+    vi.doMock('../../src/config/env.js', () => ({
+      env: {
+        NODE_ENV: 'production',
+        IS_SMS_OTP_CONFIGURED: false,
+        IS_EMAIL_OTP_CONFIGURED: false,
+      },
+    }));
+
+    try {
+      const { DefaultOtpNotifier } = await import('../../src/modules/otp/otp.notifier.js');
+      const notifier = new DefaultOtpNotifier();
+
+      await expect(notifier.sendSmsOtp('9876543210', '123456', 5)).rejects.toMatchObject({
+        statusCode: 503,
+        message: 'SMS OTP delivery service is not configured in production',
+      });
+
+      await expect(
+        notifier.sendEmailOtp('owner@serveqr.in', '654321', 'Verification', 10)
+      ).rejects.toMatchObject({
+        statusCode: 503,
+        message: 'Email OTP delivery service is not configured in production',
+      });
+    } finally {
+      vi.doUnmock('../../src/config/env.js');
+      vi.resetModules();
+    }
+  });
+});

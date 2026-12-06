@@ -230,15 +230,7 @@ export class RestaurantService {
     const existingUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
 
     if (existingUser) {
-      const existingMembership = await prisma.restaurantMembership.findUnique({
-        where: {
-          restaurantId_userId: { restaurantId, userId: existingUser.id },
-        },
-      });
-      if (existingMembership) {
-        throw new ConflictError('User is already a member of this restaurant');
-      }
-      throw new ConflictError('Email is already registered in the platform');
+      throw new ConflictError('Unable to add staff member with this email address');
     }
 
     const passwordHash = await hashPassword(input.password);

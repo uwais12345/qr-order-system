@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Lock, ShieldCheck } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
 import { scopeOrdersByRestaurant } from '../../domain/serveqrLogic';
 import { useServeQR } from '../../store/ServeQRStore';
 import { ServeQRLogo } from '../../components/ServeQRLogo';
@@ -18,7 +17,7 @@ import {
   RestaurantReportsView,
   RestaurantSettingsView,
 } from './ReportsAndSettingsViews';
-import { adminPageTransitionVariants } from '../../components/common/motionTokens';
+import { AdminWorkspaceSkeleton } from '../../components/common/PortalSkeletons';
 
 interface RestaurantOwnerModuleProps {
   onNavigate: (path: string) => void;
@@ -44,23 +43,18 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
   );
 
   // Mandatory first-login password setup state
+  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [pwError, setPwError] = useState('');
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
 
   const restaurant = auth.restaurantOwnerLoggedIn
     ? state.restaurants.find((r) => r.id === auth.restaurantId) ?? null
     : null;
 
   if (authChecking || (auth.restaurantOwnerLoggedIn && !restaurant && backendSyncing)) {
-    return (
-      <div className="min-h-screen bg-[#F7F9FC] flex items-center justify-center p-6">
-        <div className="bg-white border border-slate-200 rounded-xl px-6 py-5 shadow-sm flex items-center gap-3 text-sm font-medium text-slate-600">
-          <span className="h-4 w-4 rounded-full border-2 border-[#087F5B] border-t-transparent animate-spin" />
-          Verifying workspace session...
-        </div>
-      </div>
-    );
+    return <AdminWorkspaceSkeleton />;
   }
 
   if (!restaurant) {
@@ -75,8 +69,12 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
 
   // Requirement §7: Mandatory password change on first login for newly provisioned restaurants
   if (restaurant.mustChangePassword) {
-    const handleSetPassword = (e: React.FormEvent) => {
+    const handleSetPassword = async (e: React.FormEvent) => {
       e.preventDefault();
+      if (backendMode && !currentPassword.trim()) {
+        setPwError('Please enter your current temporary password.');
+        return;
+      }
       if (newPassword.trim().length < 8) {
         setPwError('New password must be at least 8 characters long.');
         return;
@@ -86,9 +84,19 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
         return;
       }
       setPwError('');
+      setIsUpdatingPassword(true);
+      const res = await completeOwnerFirstLoginPasswordChange(restaurant.id, {
+        currentPassword,
+        newPassword: newPassword.trim(),
+      });
+      setIsUpdatingPassword(false);
+      if (!res.ok) {
+        setPwError(res.error ?? 'Unable to update password.');
+        return;
+      }
+      setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      completeOwnerFirstLoginPasswordChange(restaurant.id);
     };
 
     return (
@@ -122,6 +130,26 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
           )}
 
           <form onSubmit={handleSetPassword} className="space-y-4">
+            {backendMode && (
+              <div>
+                <label htmlFor="first-current-pw" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Temporary / Current Password *
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="first-current-pw"
+                    type="password"
+                    required
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Enter temporary password"
+                    className="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+            )}
+
             <div>
               <label htmlFor="first-new-pw" className="block text-xs font-semibold text-slate-700 mb-1">
                 New Password (min 8 characters) *
@@ -160,9 +188,10 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
 
             <button
               type="submit"
-              className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer transition-colors"
+              disabled={isUpdatingPassword}
+              className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer transition-colors"
             >
-              Update Password &amp; Enter Workspace
+              {isUpdatingPassword ? 'Updating Password...' : 'Update Password & Enter Workspace'}
             </button>
           </form>
 
@@ -212,40 +241,31 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
       }}
       onGoHome={() => onNavigate('/')}
     >
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={effectiveSection}
-          variants={adminPageTransitionVariants}
-          initial="initial"
-          animate="animate"
-          exit="exit"
-          className="w-full"
-        >
-          {effectiveSection === 'dashboard' && (
-            <RestaurantDashboard restaurant={restaurant} onNavigateSection={setSection} />
-          )}
-          {effectiveSection === 'menu' && <MenuManagementView restaurant={restaurant} />}
-          {effectiveSection === 'tables' && (
-            <TableManagementView
-              restaurant={restaurant}
-              onOpenQrManagement={() => setSection('qr')}
-            />
-          )}
-          {effectiveSection === 'qr' && (
-            <QrManagementView
-              restaurant={restaurant}
-              onTestQrRoute={(path) => onNavigate(path)}
-              onGoToTables={() => setSection('tables')}
-            />
-          )}
-          {effectiveSection === 'orders' && <OrdersView restaurant={restaurant} />}
-          {effectiveSection === 'kds' && <KitchenDisplayView restaurant={restaurant} />}
-          {effectiveSection === 'billing' && <BillingCashierView restaurant={restaurant} />}
-          {effectiveSection === 'reports' && <RestaurantReportsView restaurant={restaurant} />}
-          {effectiveSection === 'subscription' && <RestaurantSubscriptionView restaurant={restaurant} />}
-          {effectiveSection === 'settings' && <RestaurantSettingsView restaurant={restaurant} />}
-        </motion.div>
-      </AnimatePresence>
+      <div key={effectiveSection} className="w-full">
+        {effectiveSection === 'dashboard' && (
+          <RestaurantDashboard restaurant={restaurant} onNavigateSection={setSection} />
+        )}
+        {effectiveSection === 'menu' && <MenuManagementView restaurant={restaurant} />}
+        {effectiveSection === 'tables' && (
+          <TableManagementView
+            restaurant={restaurant}
+            onOpenQrManagement={() => setSection('qr')}
+          />
+        )}
+        {effectiveSection === 'qr' && (
+          <QrManagementView
+            restaurant={restaurant}
+            onTestQrRoute={(path) => onNavigate(path)}
+            onGoToTables={() => setSection('tables')}
+          />
+        )}
+        {effectiveSection === 'orders' && <OrdersView restaurant={restaurant} />}
+        {effectiveSection === 'kds' && <KitchenDisplayView restaurant={restaurant} />}
+        {effectiveSection === 'billing' && <BillingCashierView restaurant={restaurant} />}
+        {effectiveSection === 'reports' && <RestaurantReportsView restaurant={restaurant} />}
+        {effectiveSection === 'subscription' && <RestaurantSubscriptionView restaurant={restaurant} />}
+        {effectiveSection === 'settings' && <RestaurantSettingsView restaurant={restaurant} />}
+      </div>
     </RestaurantLayout>
   );
 };

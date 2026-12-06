@@ -416,7 +416,7 @@ export const PortalLanding: React.FC<PortalLandingProps> = ({ onNavigate }) => {
                   </p>
                 </div>
                 <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
-                  <span className="text-xs font-mono text-slate-500">rahul@abcrestaurant.in</span>
+                  <span className="text-xs font-mono text-slate-500">testing@mydeen.com</span>
                   <button
                     type="button"
                     onClick={() => onNavigate('/restaurant/login')}
