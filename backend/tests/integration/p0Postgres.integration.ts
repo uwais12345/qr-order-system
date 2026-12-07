@@ -556,8 +556,8 @@ describe('Phase 1 P0 Real PostgreSQL & Socket.IO Integration Verification', () =
     await prisma.$executeRawUnsafe(`SELECT setval('customer_order_seq', 9999, true)`);
     const nextTenK = await prisma.$transaction((tx) => generateNextOrderNumber(tx));
     const nextTenKPlusOne = await prisma.$transaction((tx) => generateNextOrderNumber(tx));
-    expect(nextTenK).toBe('SQ-10000');
-    expect(nextTenKPlusOne).toBe('SQ-10001');
+    expect(nextTenK).toBe('Order 10000');
+    expect(nextTenKPlusOne).toBe('Order 10001');
   });
 
   it('F-08: blocks new QR scans on RESERVED tables with 403 while existing guest sessions keep tracking orders', async () => {
