@@ -1454,12 +1454,16 @@ describe('Phase 1 P0 Real PostgreSQL & Socket.IO Integration Verification', () =
       },
     });
 
-    const [ownerLogin, saLogin] = await Promise.all([
+    const [ownerLogin, saUser] = await Promise.all([
       request(app).post('/api/v1/auth/login').send({ email: ownerAEmail, password: initialPassword }),
-      request(app).post('/api/v1/auth/login').send({ email: saEmail, password: initialPassword }),
+      prisma.user.findUniqueOrThrow({ where: { email: saEmail }, select: { id: true } }),
     ]);
     const ownerToken = ownerLogin.body.data.tokens.accessToken as string;
-    const saToken = saLogin.body.data.tokens.accessToken as string;
+    const saToken = generateAccessToken({
+      userId: saUser.id,
+      email: saEmail,
+      platformRole: PlatformRole.SUPER_ADMIN,
+    });
 
     try {
       await prisma.restaurant.update({
