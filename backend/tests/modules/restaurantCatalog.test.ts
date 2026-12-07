@@ -32,7 +32,7 @@ vi.mock('../../src/config/prisma.js', () => ({
       updateMany: vi.fn(),
       update: vi.fn(),
     },
-    modifierGroup: { findMany: vi.fn(), count: vi.fn() },
+    modifierGroup: { findMany: vi.fn(), findFirst: vi.fn(), count: vi.fn() },
     taxRule: { findMany: vi.fn() },
     auditLog: { create: vi.fn() },
     $transaction: vi.fn(),
@@ -482,5 +482,85 @@ describe('Restaurant Catalog, Tables & QR API', () => {
     expect(res.body.data).toHaveLength(1);
     expect(res.body.data[0].qrPath).toContain('/menu/restaurant-a?table=T01&token=sq1.qr-active-1.');
     expect(res.body.data[0].qrPath).toContain(`branch=${branchAId}`);
+  });
+
+  it('cleans up CartItemModifier references before replacing modifier options inside updateModifierGroup transaction', async () => {
+    mockUser(RestaurantRole.OWNER);
+    const groupId = '88888888-8888-4888-8888-888888888888';
+    (prisma.restaurant.findFirst as any).mockResolvedValue(restaurantARecord);
+    (prisma.modifierGroup.findFirst as any).mockResolvedValue({
+      id: groupId,
+      restaurantId: rstAId,
+      name: 'Spice Level',
+      minSelect: 0,
+      maxSelect: 1,
+      isRequired: false,
+    });
+
+    const callOrder: string[] = [];
+    const txMock = {
+      cartItemModifier: {
+        deleteMany: vi.fn(async () => {
+          callOrder.push('cartItemModifier.deleteMany');
+          return { count: 2 };
+        }),
+      },
+      modifierOption: {
+        deleteMany: vi.fn(async () => {
+          callOrder.push('modifierOption.deleteMany');
+          return { count: 2 };
+        }),
+        createMany: vi.fn(async () => {
+          callOrder.push('modifierOption.createMany');
+          return { count: 2 };
+        }),
+      },
+      modifierGroup: {
+        update: vi.fn(async () => {
+          callOrder.push('modifierGroup.update');
+          return {
+            id: groupId,
+            restaurantId: rstAId,
+            name: 'Spice Level',
+            minSelect: 0,
+            maxSelect: 1,
+            isRequired: false,
+            options: [
+              { id: 'opt-new-1', name: 'Mild', priceDelta: '0.00', isAvailable: true, sortOrder: 0 },
+              { id: 'opt-new-2', name: 'Hot', priceDelta: '10.00', isAvailable: true, sortOrder: 1 },
+            ],
+          };
+        }),
+      },
+      auditLog: {
+        create: vi.fn(async () => ({ id: 'audit-mod-1' })),
+      },
+    };
+    (prisma.$transaction as any).mockImplementation(async (cb: any) => cb(txMock));
+
+    const res = await request(app)
+      .patch(`/api/v1/restaurants/${rstAId}/menu/modifier-groups/${groupId}`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({
+        name: 'Spice Level',
+        options: [
+          { name: 'Mild', priceDelta: 0, isAvailable: true, sortOrder: 0 },
+          { name: 'Hot', priceDelta: 10, isAvailable: true, sortOrder: 1 },
+        ],
+      });
+
+    expect(res.status).toBe(200);
+    expect(txMock.cartItemModifier.deleteMany).toHaveBeenCalledWith({
+      where: { modifierOption: { modifierGroupId: groupId } },
+    });
+    expect(txMock.modifierOption.deleteMany).toHaveBeenCalledWith({
+      where: { modifierGroupId: groupId },
+    });
+    expect(callOrder).toEqual([
+      'cartItemModifier.deleteMany',
+      'modifierOption.deleteMany',
+      'modifierOption.createMany',
+      'modifierGroup.update',
+    ]);
   });
 });

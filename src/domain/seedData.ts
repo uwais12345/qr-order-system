@@ -59,7 +59,7 @@ export function createInitialSeedState(): ServeQRState {
         country: 'India',
         postalCode: '560038',
         ownerName: 'Rahul Sharma',
-        ownerEmail: 'rahul@abcrestaurant.in',
+        ownerEmail: 'testing@mydeen.com',
         ownerPhone: '+91 98450 22190',
         subscriptionPlan: 'Professional',
         billingCycle: 'Annual',

@@ -556,8 +556,8 @@ describe('Phase 1 P0 Real PostgreSQL & Socket.IO Integration Verification', () =
     await prisma.$executeRawUnsafe(`SELECT setval('customer_order_seq', 9999, true)`);
     const nextTenK = await prisma.$transaction((tx) => generateNextOrderNumber(tx));
     const nextTenKPlusOne = await prisma.$transaction((tx) => generateNextOrderNumber(tx));
-    expect(nextTenK).toBe('SQ-10000');
-    expect(nextTenKPlusOne).toBe('SQ-10001');
+    expect(nextTenK).toBe('Order 10000');
+    expect(nextTenKPlusOne).toBe('Order 10001');
   });
 
   it('F-08: blocks new QR scans on RESERVED tables with 403 while existing guest sessions keep tracking orders', async () => {
@@ -1454,12 +1454,16 @@ describe('Phase 1 P0 Real PostgreSQL & Socket.IO Integration Verification', () =
       },
     });
 
-    const [ownerLogin, saLogin] = await Promise.all([
+    const [ownerLogin, saUser] = await Promise.all([
       request(app).post('/api/v1/auth/login').send({ email: ownerAEmail, password: initialPassword }),
-      request(app).post('/api/v1/auth/login').send({ email: saEmail, password: initialPassword }),
+      prisma.user.findUniqueOrThrow({ where: { email: saEmail }, select: { id: true } }),
     ]);
     const ownerToken = ownerLogin.body.data.tokens.accessToken as string;
-    const saToken = saLogin.body.data.tokens.accessToken as string;
+    const saToken = generateAccessToken({
+      userId: saUser.id,
+      email: saEmail,
+      platformRole: PlatformRole.SUPER_ADMIN,
+    });
 
     try {
       await prisma.restaurant.update({

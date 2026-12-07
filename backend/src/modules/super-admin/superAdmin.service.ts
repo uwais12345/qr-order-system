@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { Decimal } from 'decimal.js';
 import {
   OtpPurpose,
   PlatformRole,
@@ -139,8 +140,8 @@ export class SuperAdminService {
       prisma.restaurant.count({ where: { status: RestaurantStatus.ACTIVE } }),
       prisma.customerOrder.count(),
       prisma.payment.aggregate({
-        where: { status: 'SUCCEEDED' },
-        _sum: { amount: true },
+        where: { status: 'SUCCEEDED', isReconciliationExcess: false },
+        _sum: { amount: true, refundedAmount: true },
       }),
       prisma.restaurantSubscription.groupBy({
         by: ['status'],
@@ -176,6 +177,13 @@ export class SuperAdminService {
         : totalOrders;
     const grossOrderVolume = ordersByRestaurant.reduce((sum, item) => sum + item.orderRevenue, 0);
 
+    const grossVerified = new Decimal((verifiedRevenueAgg._sum?.amount as any) ?? 0);
+    const refundedVerified = new Decimal((verifiedRevenueAgg._sum?.refundedAmount as any) ?? 0);
+    const netVerified = grossVerified.minus(refundedVerified);
+    const verifiedPaymentRevenue = (netVerified.isNegative() ? new Decimal(0) : netVerified).toFixed(
+      2
+    );
+
     return {
       restaurants: {
         total: totalRestaurants,
@@ -185,7 +193,7 @@ export class SuperAdminService {
       orders: {
         total: validOrdersCount,
       },
-      verifiedPaymentRevenue: verifiedRevenueAgg._sum.amount?.toString() ?? '0.00',
+      verifiedPaymentRevenue,
       grossOrderVolume: Number(grossOrderVolume.toFixed(2)),
       activeTablesCount: Number(activeTablesCount ?? 0),
       ordersByRestaurant,

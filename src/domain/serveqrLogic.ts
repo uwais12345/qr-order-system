@@ -257,11 +257,12 @@ export function generateTableId(restaurantId: string, tableNumber: string): stri
 }
 
 export function generateOrderId(seq: number): string {
-  return `SQ-${seq}`;
+  return `Order ${seq}`;
 }
 
 export function formatOrderDisplayId(order: Pick<Order, 'id' | 'orderNumber'>): string {
-  return order.orderNumber?.trim() || order.id;
+  const raw = order.orderNumber?.trim() || order.id;
+  return raw.replace(/^SQ-(\d+)$/i, 'Order $1');
 }
 
 export function formatBillingTableHeading(tableNumberLabel: string): string {

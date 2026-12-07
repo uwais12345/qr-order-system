@@ -603,8 +603,8 @@ describe('Guest QR Ordering, Cart & Atomic Checkout API', () => {
     const first = await generateNextOrderNumber(mockTx);
     const second = await generateNextOrderNumber(mockTx);
 
-    expect(first).toBe('SQ-10000');
-    expect(second).toBe('SQ-10001');
+    expect(first).toBe('Order 10000');
+    expect(second).toBe('Order 10001');
     expect(mockTx.customerOrder.findFirst).not.toHaveBeenCalled();
   });
 

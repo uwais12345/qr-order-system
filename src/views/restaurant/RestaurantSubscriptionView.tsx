@@ -46,10 +46,10 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="font-display text-2xl font-bold text-[#172B4D]">
+          <h2 className="font-display text-xl sm:text-2xl font-bold text-[#172B4D] tracking-tight">
             Subscription &amp; My Plan
           </h2>
-          <p className="text-sm text-slate-600 mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
             Membership summary, validity timeline, included platform capabilities, and billing
             records for {restaurant.name}.
           </p>
@@ -97,8 +97,8 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
         </div>
       ) : null}
 
-      {/* Clean Membership Overview Card (Netflix-inspired membership layout) */}
-      <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+      {/* Clean Membership Overview Card */}
+      <section className="bg-white border border-slate-400/90 rounded-xl overflow-hidden shadow-xs">
         <div className="bg-[#172B4D] text-white px-6 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2.5 flex-wrap">
@@ -138,7 +138,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
         {/* Key Validity & Dates Strip */}
         <div className="p-4 sm:p-6 space-y-5">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
-            <div className="p-3 sm:p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+            <div className="p-3 sm:p-3.5 rounded-xl bg-slate-50 border border-slate-300">
               <p className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
                 <CreditCard className="w-3.5 h-3.5 text-slate-400" />
                 Billing Cycle
@@ -147,7 +147,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
                 {restaurant.billingCycle}
               </p>
             </div>
-            <div className="p-3 sm:p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+            <div className="p-3 sm:p-3.5 rounded-xl bg-slate-50 border border-slate-300">
               <p className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
                 Start Date
@@ -156,7 +156,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
                 {restaurant.subscriptionStartDate}
               </p>
             </div>
-            <div className="p-3 sm:p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+            <div className="p-3 sm:p-3.5 rounded-xl bg-slate-50 border border-slate-300">
               <p className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
                 Expiry Date
@@ -165,7 +165,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
                 {restaurant.subscriptionExpiryDate}
               </p>
             </div>
-            <div className="p-3 sm:p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+            <div className="p-3 sm:p-3.5 rounded-xl bg-slate-50 border border-slate-300">
               <p className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
                 Remaining
@@ -227,8 +227,8 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
       </section>
 
       {/* Billing History */}
-      <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+      <section className="bg-white border border-slate-500 rounded-xl overflow-hidden shadow-sm">
+        <div className="px-6 py-4 border-b border-slate-300 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <ReceiptText className="w-4 h-4 text-[#087F5B]" />
             <h3 className="font-display text-base font-bold text-[#172B4D]">Billing History</h3>
@@ -241,9 +241,9 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
 
         {/* Desktop Table View */}
         <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
+          <table className="w-full text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-100 text-xs font-semibold text-slate-500">
+              <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#172B4D]">
                 <th className="py-3 px-6">Invoice ID</th>
                 <th className="py-3 px-4">Date</th>
                 <th className="py-3 px-4">Description</th>
@@ -252,7 +252,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
                 <th className="py-3 px-6 text-right">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-400/80">
               {restaurant.subscriptionBillingHistory.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-xs text-slate-500">

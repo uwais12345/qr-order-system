@@ -480,7 +480,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                             updateRestaurantStatus(rest.id, 'Active');
                           }
                         }}
-                        className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-[#087F5B] bg-emerald-50 hover:bg-emerald-100 rounded-md cursor-pointer"
+                        className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-[#087F5B] bg-white border border-[#087F5B]/30 hover:bg-[#087F5B] hover:text-white rounded-lg cursor-pointer transition-colors"
                       >
                         Activate
                       </button>
@@ -499,7 +499,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                             updateRestaurantStatus(rest.id, 'Inactive');
                           }
                         }}
-                        className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-md cursor-pointer"
+                        className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-amber-700 bg-white border border-amber-300 hover:bg-amber-600 hover:text-white hover:border-amber-600 rounded-lg cursor-pointer transition-colors"
                       >
                         Deactivate
                       </button>
@@ -520,7 +520,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                             updateRestaurantStatus(rest.id, 'Suspended');
                           }
                         }}
-                        className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-md cursor-pointer"
+                        className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-red-600 bg-white border border-red-200 hover:bg-red-600 hover:text-white hover:border-red-600 rounded-lg cursor-pointer transition-colors"
                       >
                         Suspend
                       </button>
@@ -528,7 +528,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => startEdit(rest)}
-                      className="px-3 py-1.5 min-h-[38px] text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+                      className="px-3 py-1.5 min-h-[38px] text-xs font-medium text-[#172B4D] bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer transition-colors"
                     >
                       Edit
                     </button>

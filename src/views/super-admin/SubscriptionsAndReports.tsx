@@ -374,7 +374,7 @@ export const SuperAdminSubscriptionsView: React.FC = () => {
                       type="button"
                       onClick={() => updateSubscriptionStatus(rest.id, 'INACTIVE')}
                       aria-label={`Deactivate ${rest.name}`}
-                      className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-lg cursor-pointer"
+                      className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-amber-700 bg-white border border-amber-300 hover:bg-amber-600 hover:text-white hover:border-amber-600 rounded-lg cursor-pointer transition-colors"
                     >
                       Deactivate
                     </button>
@@ -383,7 +383,7 @@ export const SuperAdminSubscriptionsView: React.FC = () => {
                       type="button"
                       onClick={() => updateSubscriptionStatus(rest.id, 'ACTIVE')}
                       aria-label={`Activate ${rest.name}`}
-                      className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-[#087F5B] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg cursor-pointer"
+                      className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-[#087F5B] bg-white border border-[#087F5B]/30 hover:bg-[#087F5B] hover:text-white rounded-lg cursor-pointer transition-colors"
                     >
                       Activate
                     </button>

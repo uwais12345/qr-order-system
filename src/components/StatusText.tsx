@@ -59,28 +59,41 @@ function getStatusBadgeClass(status: AnyStatus): string {
   switch (status) {
     case 'Active':
     case 'ACTIVE':
+    case 'Available':
+    case 'Ready':
+    case 'Served':
+    case 'Completed':
     case 'Paid':
-      return 'bg-emerald-50 text-[#087F5B] border-emerald-200';
+      return 'bg-[#087F5B] text-white border-[#087F5B]';
     case 'EXPIRING SOON':
     case 'Pending':
+    case 'Preparing':
+    case 'Partially Paid':
+    case 'Reserved':
     case 'Awaiting Payment':
     case 'ONBOARDING_PENDING':
     case 'UNDER_REVIEW':
     case 'Setup Pending':
-      return 'bg-amber-50 text-amber-800 border-amber-200';
+    case 'Trial':
+      return 'bg-amber-600 text-white border-amber-600';
+    case 'Accepted':
+    case 'Occupied':
+      return 'bg-[#172B4D] text-white border-[#172B4D]';
     case 'INACTIVE':
     case 'Inactive':
     case 'NOT_CONFIGURED':
     case 'DISCONNECTED':
-      return 'bg-slate-100 text-slate-700 border-slate-300';
+      return 'bg-slate-500 text-white border-slate-500';
     case 'SUSPENDED':
     case 'Suspended':
     case 'RESTRICTED':
     case 'Overdue':
+    case 'Past Due':
     case 'Cancelled':
-      return 'bg-red-50 text-red-700 border-red-200';
+    case 'Refunded':
+      return 'bg-[#FF0033] text-white border-[#FF0033]';
     default:
-      return 'bg-slate-50 text-slate-700 border-slate-200';
+      return 'bg-white text-[#172B4D] border-slate-300';
   }
 }
 

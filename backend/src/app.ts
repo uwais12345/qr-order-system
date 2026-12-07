@@ -82,16 +82,17 @@ export function createApp() {
   app.use(express.json({ limit: '1mb' }));
   app.use(requestLogger);
 
-  // 4. Rate limiting for sensitive authentication endpoints
+  // 4. Rate limiting for general authentication endpoints (login & password-reset use stricter limiter in auth.routes.ts)
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 100, // limit each IP to 100 login requests per windowMs
+    max: 100, // limit each IP to 100 general auth requests per windowMs
     standardHeaders: true,
     legacyHeaders: false,
+    skip: (req) => req.path === '/login' || req.path.startsWith('/password-reset'),
     message: {
       success: false,
       error: {
-        message: 'Too many login attempts from this IP, please try again after 15 minutes',
+        message: 'Too many authentication requests from this IP, please try again after 15 minutes',
         statusCode: 429,
       },
     },
@@ -108,11 +109,11 @@ export function createApp() {
         timestamp: new Date().toISOString(),
         uptime: process.uptime(),
       });
-    } catch (error) {
+    } catch {
       res.status(503).json({
         status: 'DOWN',
         database: 'DISCONNECTED',
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: 'Database service unavailable',
       });
     }
   };

@@ -88,9 +88,9 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setIsProcessing(false);
     setErrorMessage(null);
 
-    // Return focus to triggering element
+    // Return focus to triggering element without jumping scroll position
     if (triggerElementRef.current && typeof triggerElementRef.current.focus === 'function') {
-      triggerElementRef.current.focus();
+      triggerElementRef.current.focus({ preventScroll: true });
     }
   };
 
@@ -178,7 +178,7 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
       <AnimatePresence>
         {dialogState?.isOpen && (
           <div
-            className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 select-none overscroll-contain touch-none"
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 select-none overscroll-contain touch-none"
             role="dialog"
             aria-modal="true"
             aria-labelledby="confirm-dialog-title"
@@ -189,29 +189,26 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.18 }}
+              transition={{ duration: 0.16 }}
               onClick={() => handleClose(false)}
-              className="fixed inset-0 bg-slate-900/45 backdrop-blur-[4px]"
+              className="fixed inset-0 bg-slate-900/40 backdrop-blur-[4px]"
             />
 
-            {/* iOS Style Bottom Sheet (Mobile) / Alert Card (Desktop) */}
+            {/* Centered iOS Alert Card */}
             <motion.div
-              initial={{ y: '100%', opacity: 0.6 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: '100%', opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 34 }}
-              className="relative w-full sm:max-w-[390px] bg-white/98 backdrop-blur-2xl border-t sm:border border-slate-200/80 rounded-t-[28px] sm:rounded-[26px] shadow-[0_-10px_40px_rgba(15,23,42,0.18)] sm:shadow-2xl px-5 pt-3 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 text-center z-10 flex flex-col items-center touch-auto overscroll-contain max-h-[88dvh] overflow-y-auto"
+              initial={{ opacity: 0, scale: 1.06 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="relative w-full max-w-[320px] bg-white/95 backdrop-blur-2xl border border-slate-200/80 rounded-2xl shadow-2xl px-5 pt-5 pb-4 text-center z-10 flex flex-col items-center touch-auto overscroll-contain max-h-[85dvh] overflow-y-auto"
             >
-              {/* Top Drag Handle */}
-              <div className="w-10 h-1 rounded-full bg-slate-300/80 mb-4 sm:hidden shrink-0" aria-hidden="true" />
-
               {/* Contextual Icon */}
               {renderIcon()}
 
               {/* Title */}
               <h2
                 id="confirm-dialog-title"
-                className="font-display text-[19px] sm:text-[20px] font-bold text-[#172B4D] leading-snug tracking-tight"
+                className="font-display text-[17px] font-bold text-[#172B4D] leading-snug tracking-tight"
               >
                 {dialogState.options.title}
               </h2>
@@ -219,7 +216,7 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
               {/* Consequence Description */}
               <p
                 id="confirm-dialog-desc"
-                className="mt-1.5 text-[13px] text-slate-500 leading-relaxed max-w-[300px]"
+                className="mt-1.5 text-[13px] text-slate-600 leading-relaxed max-w-[270px]"
               >
                 {dialogState.options.description}
               </p>
@@ -268,12 +265,12 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
               )}
 
               {/* Side-by-side Action Buttons */}
-              <div className="mt-5 w-full grid grid-cols-2 gap-3">
+              <div className="mt-4 w-full grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   disabled={isProcessing}
                   onClick={() => handleClose(false)}
-                  className="w-full min-h-[48px] py-2.5 px-4 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200/80 active:scale-[0.98] rounded-xl transition-all cursor-pointer disabled:opacity-50"
+                  className="w-full min-h-[40px] py-2 px-3 text-[13px] font-semibold text-[#172B4D] bg-slate-100 hover:bg-slate-200/80 active:scale-[0.98] rounded-xl transition-all cursor-pointer disabled:opacity-50"
                 >
                   {dialogState.options.cancelLabel || 'Cancel'}
                 </button>
@@ -283,10 +280,10 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
                   type="button"
                   disabled={isProcessing}
                   onClick={handleConfirmAction}
-                  className={`w-full min-h-[48px] py-2.5 px-4 text-sm font-semibold rounded-xl transition-all active:scale-[0.98] cursor-pointer shadow-sm disabled:opacity-60 flex items-center justify-center gap-1.5 ${
+                  className={`w-full min-h-[40px] py-2 px-3 text-[13px] font-semibold rounded-xl transition-all active:scale-[0.98] cursor-pointer shadow-xs disabled:opacity-60 flex items-center justify-center gap-1.5 ${
                     dialogState.options.confirmButtonClassName ||
                     (variant === 'destructive'
-                      ? 'bg-red-600 hover:bg-red-700 text-white'
+                      ? 'bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1'
                       : variant === 'warning'
                       ? 'bg-amber-600 hover:bg-amber-700 text-white'
                       : 'bg-[#087F5B] hover:bg-[#06674A] text-white')

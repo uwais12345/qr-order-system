@@ -17,8 +17,8 @@ export function mapOrderStatusToCustomerStage(status: OrderStatus) {
 }
 
 /**
- * Generates a unique human-readable order number (e.g. SQ-1001) inside a transaction.
- * Uses the global PostgreSQL sequence `customer_order_seq` for lock-free concurrency & rollover >9999.
+ * Generates a unique human-readable order number (e.g. Order 1, Order 2) inside a transaction.
+ * Uses the global PostgreSQL sequence `customer_order_seq` for lock-free concurrency.
  */
 export async function generateNextOrderNumber(tx: Prisma.TransactionClient): Promise<string> {
   if (typeof (tx as any).$queryRaw === 'function') {
@@ -27,28 +27,32 @@ export async function generateNextOrderNumber(tx: Prisma.TransactionClient): Pro
     `;
     const rawSeq = rows?.[0]?.seq;
     if (rawSeq !== undefined && rawSeq !== null) {
-      return `SQ-${rawSeq.toString()}`;
+      return `Order ${rawSeq.toString()}`;
     }
   }
 
   // Fallback only for partial unit-test transaction mocks without $queryRaw
   const latestOrder = await tx.customerOrder.findFirst({
     where: {
-      orderNumber: { startsWith: 'SQ-' },
+      OR: [
+        { orderNumber: { startsWith: 'Order ' } },
+        { orderNumber: { startsWith: '#' } },
+        { orderNumber: { startsWith: 'SQ-' } },
+      ],
     },
     orderBy: [{ createdAt: 'desc' }, { orderNumber: 'desc' }],
     select: { orderNumber: true },
   });
 
-  let nextSeq = 1001;
+  let nextSeq = 1;
   if (latestOrder?.orderNumber) {
-    const match = latestOrder.orderNumber.match(/^SQ-(\d+)$/);
+    const match = latestOrder.orderNumber.match(/^(?:Order\s+|#|SQ-)(\d+)$/);
     if (match) {
-      nextSeq = Math.max(1001, parseInt(match[1], 10) + 1);
+      nextSeq = Math.max(1, parseInt(match[1], 10) + 1);
     }
   }
 
-  return `SQ-${nextSeq}`;
+  return `Order ${nextSeq}`;
 }
 
 /**

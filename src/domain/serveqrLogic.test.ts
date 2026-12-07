@@ -197,7 +197,7 @@ test('multi-tenant scoping isolates orders strictly by restaurantId', () => {
   assert.equal(scoped.length, 1);
   assert.equal(scoped[0].id, 'SQ-1001');
   assert.equal(generateRestaurantId(1004), 'RST-1004');
-  assert.equal(generateOrderId(1015), 'SQ-1015');
+  assert.equal(generateOrderId(1015), 'Order 1015');
 });
 
 test('mandatory customer details enforce non-empty name and 10-digit Indian mobile numbers', () => {
@@ -990,8 +990,8 @@ test('hasRequiredCustomizations and findCartItemMissingRequiredCustomizations en
     findCartItemMissingRequiredCustomizations(validCart, [optionalOnlyItem, requiredItem]),
     null
   );
-  assert.equal(formatOrderDisplayId({ id: 'uuid-1234', orderNumber: 'SQ-1002' }), 'SQ-1002');
-  assert.equal(formatOrderDisplayId({ id: 'SQ-1001' }), 'SQ-1001');
+  assert.equal(formatOrderDisplayId({ id: 'uuid-1234', orderNumber: 'SQ-1002' }), 'Order 1002');
+  assert.equal(formatOrderDisplayId({ id: 'SQ-1001' }), 'Order 1001');
 });
 
 test('Multi-table combined billing helpers select orders across checked tables and format headings', () => {

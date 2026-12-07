@@ -1,9 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Clock } from 'lucide-react';
+import { DotLottieReact } from '@lottiefiles/dotlottie-react';
+import { Maximize2, Mic, MicOff, Minimize2, Plus } from 'lucide-react';
 import { formatOrderDisplayId, scopeOrdersByRestaurant } from '../../domain/serveqrLogic';
 import type { Order, OrderStatus, Restaurant } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
+import { useKdsVoiceControl } from '../../hooks/useKdsVoiceControl';
+import { FoodImage } from '../../components/FoodImage';
 import { VegIndicator } from '../../components/StatusText';
 import { CancelOrderModal } from '../../components/orders/CancelOrderModal';
 
@@ -16,7 +19,12 @@ interface KdsColumn {
   title: string;
   actionLabel: string;
   nextStatus: OrderStatus;
-  headerAccent: string;
+  borderAccent: string;
+  headerBg: string;
+  headerText: string;
+  badgeBg: string;
+  dotColor: string;
+  primaryBtn: string;
 }
 
 const KDS_COLUMNS: KdsColumn[] = [
@@ -25,104 +33,467 @@ const KDS_COLUMNS: KdsColumn[] = [
     title: 'New Orders',
     actionLabel: 'Accept Order',
     nextStatus: 'Accepted',
-    headerAccent: 'text-amber-700',
+    borderAccent: 'border-t-amber-500',
+    headerBg: 'bg-amber-50/70',
+    headerText: 'text-amber-900',
+    badgeBg: 'bg-amber-500 text-white',
+    dotColor: 'bg-amber-500',
+    primaryBtn: 'bg-amber-600 hover:bg-amber-700 active:bg-amber-800 text-white',
   },
   {
     status: 'Accepted',
     title: 'Accepted',
     actionLabel: 'Start Preparing',
     nextStatus: 'Preparing',
-    headerAccent: 'text-[#172B4D]',
+    borderAccent: 'border-t-blue-600',
+    headerBg: 'bg-blue-50/70',
+    headerText: 'text-blue-900',
+    badgeBg: 'bg-blue-600 text-white',
+    dotColor: 'bg-blue-600',
+    primaryBtn: 'bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white',
   },
   {
     status: 'Preparing',
     title: 'Preparing',
     actionLabel: 'Mark Ready',
     nextStatus: 'Ready',
-    headerAccent: 'text-[#172B4D]',
+    borderAccent: 'border-t-purple-600',
+    headerBg: 'bg-purple-50/70',
+    headerText: 'text-purple-900',
+    badgeBg: 'bg-purple-600 text-white',
+    dotColor: 'bg-purple-600',
+    primaryBtn: 'bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white',
   },
   {
     status: 'Ready',
     title: 'Ready',
     actionLabel: 'Mark Served',
     nextStatus: 'Served',
-    headerAccent: 'text-[#087F5B]',
+    borderAccent: 'border-t-[#087F5B]',
+    headerBg: 'bg-emerald-50/70',
+    headerText: 'text-[#065F46]',
+    badgeBg: 'bg-[#087F5B] text-white',
+    dotColor: 'bg-[#087F5B]',
+    primaryBtn: 'bg-[#087F5B] hover:bg-[#06674A] active:bg-[#05513A] text-white',
   },
 ];
 
-function formatElapsedMinutes(createdAtIso: string, nowMs: number): string {
-  const diffMin = Math.max(0, Math.floor((nowMs - new Date(createdAtIso).getTime()) / 60000));
-  if (diffMin < 1) return 'Just now';
-  if (diffMin < 60) return `${diffMin}m elapsed`;
-  const hrs = Math.floor(diffMin / 60);
-  const mins = diffMin % 60;
-  return `${hrs}h ${mins}m`;
-}
-
 export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaurant }) => {
-  const { state, updateOrderStatus, updateOrderPrepEstimate } = useServeQR();
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const {
+    state,
+    updateOrderStatus,
+  } = useServeQR();
+  const [sampleOrders, setSampleOrders] = useState<Order[]>([]);
+  const [sampleSeq, setSampleSeq] = useState(1);
   const [mobileTab, setMobileTab] = useState<OrderStatus>('Pending');
   const [rejectTargetOrder, setRejectTargetOrder] = useState<Order | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const kdsContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 30000);
-    return () => window.clearInterval(id);
+    const handleFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
   }, []);
 
-  const orders = scopeOrdersByRestaurant(state.orders, restaurant.id);
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (kdsContainerRef.current?.requestFullscreen) {
+        await kdsContainerRef.current.requestFullscreen();
+      }
+    } catch {
+      // Ignore fullscreen API restrictions in unsupported browsers/iframes
+    }
+  };
+
+  const menuImageById = useMemo(
+    () =>
+      new Map(
+        state.menuItems
+          .filter((m) => m.restaurantId === restaurant.id)
+          .map((m) => [m.id, m.imageUrl])
+      ),
+    [state.menuItems, restaurant.id]
+  );
+
+  const liveOrders = scopeOrdersByRestaurant(state.orders, restaurant.id);
+  const orders = useMemo(() => [...liveOrders, ...sampleOrders], [liveOrders, sampleOrders]);
+
+  const handleKdsStatusUpdate = (orderId: string, nextStatus: OrderStatus, reason?: string, options?: { rejectPending?: boolean }) => {
+    if (sampleOrders.some((s) => s.id === orderId)) {
+      setSampleOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? { ...o, status: nextStatus, cancellationReason: reason ?? o.cancellationReason, updatedAt: new Date().toISOString() }
+            : o
+        )
+      );
+      return;
+    }
+    updateOrderStatus(orderId, nextStatus, reason, options);
+  };
   const activeKitchenCount = orders.filter((o) =>
     ['Pending', 'Accepted', 'Preparing', 'Ready'].includes(o.status)
   ).length;
+
+  const handleAddSampleOrder = () => {
+    const restaurantTables = state.tables.filter((t) => t.restaurantId === restaurant.id);
+    const restaurantMenu = state.menuItems.filter((m) => m.restaurantId === restaurant.id);
+    const targetTable = restaurantTables[(sampleSeq - 1) % Math.max(1, restaurantTables.length)];
+    const targetItem = restaurantMenu[(sampleSeq - 1) % Math.max(1, restaurantMenu.length)];
+    const branchId = targetTable?.branchId || restaurant.branches[0]?.id || 'BR-1';
+    const nowIso = new Date().toISOString();
+    const price = targetItem?.price ?? 220;
+
+    const sampleOrder: Order = {
+      id: `sample-kds-${Date.now()}-${sampleSeq}`,
+      orderNumber: `Order ${sampleSeq}`,
+      restaurantId: restaurant.id,
+      branchId,
+      tableId: targetTable?.id || 'TBL-SAMPLE',
+      tableNumber: targetTable?.tableNumber || 'T01',
+      customerSessionId: 'kds-sample',
+      customerName: 'KDS Test Guest',
+      customerPhone: '9876543210',
+      items: [
+        {
+          id: `sample-item-${sampleSeq}`,
+          menuItemId: targetItem?.id || 'MENU-SAMPLE',
+          name: targetItem?.name || 'Sample Paneer Tikka',
+          basePrice: price,
+          unitPrice: price,
+          quantity: 1,
+          selectedCustomizations: [],
+          specialInstructions: '',
+          isVeg: targetItem?.isVeg ?? true,
+        },
+      ],
+      subtotal: price,
+      taxRatePercent: 5,
+      taxAmount: Math.round(price * 0.05 * 100) / 100,
+      totalAmount: Math.round(price * 1.05 * 100) / 100,
+      status: 'Pending',
+      paymentStatus: 'Pending',
+      estimatedPrepMinutes: targetItem?.prepTimeMinutes ?? 15,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    setSampleOrders((prev) => [...prev, sampleOrder]);
+    setSampleSeq((s) => s + 1);
+  };
+
+  const {
+    isSupported: isVoiceSupported,
+    isListening: isVoiceListening,
+    isVoiceActive,
+    lastHeard: voiceLastHeard,
+    language: voiceLanguage,
+    setLanguage: setVoiceLanguage,
+    toggleListening: toggleVoiceListening,
+  } = useKdsVoiceControl({
+    orders,
+    getDisplayId: formatOrderDisplayId,
+    onUpdateStatus: (orderId, nextStatus) => {
+      handleKdsStatusUpdate(orderId, nextStatus);
+    },
+  });
 
   const activeMobileCol = KDS_COLUMNS.find((c) => c.status === mobileTab) ?? KDS_COLUMNS[0];
   const activeMobileOrders = orders
     .filter((o) => o.status === activeMobileCol.status)
     .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display text-2xl font-bold text-[#172B4D]">
-            Kitchen Display System (KDS)
-          </h2>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Live order queue synced with table QR menus · {activeKitchenCount} active kitchen
-            ticket{activeKitchenCount === 1 ? '' : 's'}.
-          </p>
+  const renderTicketCard = (order: Order, col: KdsColumn) => {
+    return (
+      <article
+        key={order.id}
+        className="bg-white border border-slate-200 rounded-xl p-3 space-y-2.5 shadow-2xs"
+      >
+        {/* Ticket Header */}
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+          <div className="min-w-0">
+            <span className="font-mono text-base font-extrabold text-[#172B4D] tracking-tight">
+              {formatOrderDisplayId(order)}
+            </span>
+            <p className="text-xs font-medium text-slate-500 truncate mt-0.5">
+              {order.customerName || 'Table Guest'}
+            </p>
+          </div>
+          <span className="px-2.5 py-1 rounded-md bg-[#172B4D] text-white font-mono font-bold text-xs shrink-0">
+            T-{order.tableNumber}
+          </span>
         </div>
-        <span className="text-xs font-mono text-slate-500 tabular-nums">
-          Updated {new Date(nowMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-        </span>
+
+        {/* Ordered Items (Top Food Image Card Style) */}
+        <ul className="space-y-2.5">
+          {order.items.map((item) => (
+            <li
+              key={item.id}
+              className="rounded-xl border border-slate-200/80 bg-slate-50/50 overflow-hidden"
+            >
+              <div className="aspect-[4/3] w-full overflow-hidden bg-slate-100">
+                <FoodImage
+                  src={menuImageById.get(item.menuItemId)}
+                  alt={item.name}
+                  className="w-full h-full"
+                />
+              </div>
+              <div className="p-2.5 space-y-1 bg-white">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-display font-bold text-sm text-[#172B4D] leading-snug min-w-0">
+                    <VegIndicator isVeg={item.isVeg} />
+                    <span className="break-words">{item.name}</span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 font-mono font-extrabold text-sm text-[#172B4D] tabular-nums shrink-0">
+                    ×{item.quantity}
+                  </span>
+                </div>
+                {item.selectedCustomizations.length > 0 && (
+                  <p className="text-xs text-slate-600 leading-snug">
+                    {item.selectedCustomizations.map((c) => c.choiceLabel).join(' · ')}
+                  </p>
+                )}
+                {item.specialInstructions && (
+                  <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-1 mt-1 font-medium break-words">
+                    Note: {item.specialInstructions}
+                  </p>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+
+        {/* Touch Actions */}
+        <div className="pt-2 border-t border-slate-100">
+          <div
+            className={`grid gap-2 ${col.status === 'Pending' ? 'grid-cols-2' : 'grid-cols-1'}`}
+          >
+            {col.status === 'Pending' && (
+              <button
+                type="button"
+                onClick={() => setRejectTargetOrder(order)}
+                className="w-full min-h-[44px] px-3 py-2 text-xs font-semibold rounded-lg text-red-600 bg-white hover:bg-red-600 hover:text-white border border-red-200 hover:border-red-600 cursor-pointer transition-colors"
+              >
+                Reject
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleKdsStatusUpdate(order.id, col.nextStatus)}
+              className={`w-full min-h-[44px] px-3 py-2 text-xs font-bold rounded-lg cursor-pointer transition-colors active:scale-[0.98] ${col.primaryBtn}`}
+            >
+              {col.actionLabel}
+            </button>
+          </div>
+        </div>
+      </article>
+    );
+  };
+
+  return (
+    <div
+      ref={kdsContainerRef}
+      className={`space-y-3.5 ${
+        isFullscreen
+          ? 'bg-[#F7F9FC] p-4 h-screen h-[100dvh] flex flex-col overflow-hidden'
+          : 'lg:h-[calc(100dvh-9.5rem)] lg:flex lg:flex-col'
+      }`}
+    >
+      {/* Top-center voice recognition animation (appears only when voice is detected) */}
+      <AnimatePresence>
+        {isVoiceListening && isVoiceActive && (
+          <motion.div
+            key="kds-voice-island"
+            initial={{ opacity: 0, y: -16, scale: 0.85 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -16, scale: 0.85 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+            className="fixed top-2 left-1/2 -translate-x-1/2 z-50 pointer-events-none"
+          >
+            <DotLottieReact
+              src="https://lottie.host/7165be94-f306-4035-a741-21c9379be810/aYkLfo84TP.lottie"
+              loop
+              autoplay
+              className="w-24 h-24"
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Compact Workstation Header */}
+      <div className="relative overflow-hidden bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+        {isVoiceListening && (
+          <div
+            aria-hidden="true"
+            className="absolute top-0 left-0 right-0 h-[3px] gemini-voice-bar"
+          />
+        )}
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+          {voiceLastHeard && (
+            <span
+              className={`hidden md:inline-flex items-center px-2 py-1 rounded-lg text-xs font-medium border max-w-[200px] truncate ${
+                voiceLastHeard.ok
+                  ? 'bg-emerald-50 text-[#087F5B] border-emerald-200'
+                  : 'bg-slate-50 text-slate-600 border-slate-200'
+              }`}
+              title={voiceLastHeard.text}
+            >
+              {voiceLastHeard.text}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={handleAddSampleOrder}
+            title="Add a sample order to New Orders for KDS testing"
+            className="inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1.5 text-xs font-semibold text-[#172B4D] bg-white hover:bg-slate-50 border border-slate-200 rounded-lg cursor-pointer transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5 text-[#087F5B]" />
+            <span>Sample</span>
+          </button>
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#172B4D] tracking-tight truncate">
+                Kitchen Display
+              </h2>
+              <span className="text-xs text-slate-400 hidden sm:inline">·</span>
+              <span className="text-xs font-medium text-slate-600 hidden sm:inline truncate">
+                {restaurant.name}
+              </span>
+              <span className="px-2 py-0.5 rounded-md bg-[#172B4D] text-white font-mono text-xs font-bold tabular-nums">
+                {activeKitchenCount} Active
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          {voiceLastHeard && (
+            <span
+              className={`hidden md:inline-flex items-center px-2 py-1 rounded-lg text-xs font-medium border max-w-[200px] truncate ${
+                voiceLastHeard.ok
+                  ? 'bg-emerald-50 text-[#087F5B] border-emerald-200'
+                  : 'bg-slate-50 text-slate-600 border-slate-200'
+              }`}
+              title={voiceLastHeard.text}
+            >
+              {voiceLastHeard.text}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={handleAddSampleOrder}
+            title="Add a sample order to New Orders for KDS testing"
+            className="inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1.5 text-xs font-semibold text-[#172B4D] bg-white hover:bg-slate-50 border border-slate-200 rounded-lg cursor-pointer transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5 text-[#087F5B]" />
+            <span>Sample</span>
+          </button>
+          {isVoiceSupported && (
+            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden">
+              <button
+                type="button"
+                onClick={toggleVoiceListening}
+                title={
+                  isVoiceListening
+                    ? 'Stop voice commands'
+                    : voiceLanguage === 'ta-IN'
+                      ? 'Tamil voice commands (e.g., "ஆர்டர் 1037 ரெடி")'
+                      : 'English voice commands (e.g., "Ready 1037")'
+                }
+                aria-label={isVoiceListening ? 'Disable KDS voice commands' : 'Enable KDS voice commands'}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                  isVoiceListening
+                    ? 'bg-[#087F5B] text-white'
+                    : 'bg-white text-[#172B4D] hover:bg-slate-50'
+                }`}
+              >
+                {isVoiceListening ? (
+                  <>
+                    <Mic className="w-3.5 h-3.5 animate-pulse" />
+                    <span>Listening</span>
+                  </>
+                ) : (
+                  <>
+                    <MicOff className="w-3.5 h-3.5 text-slate-500" />
+                    <span className="hidden sm:inline">Voice</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setVoiceLanguage(voiceLanguage === 'en-IN' ? 'ta-IN' : 'en-IN')}
+                title="Switch voice recognition language (English / Tamil)"
+                aria-label="Switch voice language"
+                className="px-2 py-1 text-[11px] font-bold border-l border-slate-200 bg-slate-50 hover:bg-slate-100 text-[#172B4D] cursor-pointer transition-colors"
+              >
+                {voiceLanguage === 'ta-IN' ? 'தமிழ்' : 'EN'}
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void toggleFullscreen()}
+            aria-label={isFullscreen ? 'Exit fullscreen KDS' : 'Enter fullscreen KDS'}
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 text-xs font-semibold text-[#172B4D] bg-white hover:bg-slate-50 border border-slate-200 rounded-lg cursor-pointer transition-colors"
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Exit Fullscreen</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Fullscreen</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
-      {/* Mobile Horizontal Status Tabs (screens below lg: 320px - 1023px) */}
-      <div className="block lg:hidden space-y-4">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1.5 bg-slate-200/80 rounded-xl">
+      {/* Tablet / Mobile 2x2 iOS Segmented Status Tabs (below lg: < 1024px) */}
+      <div className="block lg:hidden space-y-3">
+        <div
+          role="tablist"
+          aria-label="Filter kitchen queue by status"
+          className="grid grid-cols-2 gap-1 p-1 bg-slate-200/75 rounded-2xl"
+        >
           {KDS_COLUMNS.map((col) => {
             const count = orders.filter((o) => o.status === col.status).length;
-            const active = mobileTab === col.status;
+            const isSelected = mobileTab === col.status;
             return (
               <button
                 key={col.status}
                 type="button"
+                role="tab"
+                aria-selected={isSelected}
                 onClick={() => setMobileTab(col.status)}
-                className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                  active
-                    ? 'bg-white text-[#172B4D] shadow-xs ring-1 ring-black/5'
-                    : 'text-slate-600 hover:text-[#172B4D]'
-                }`}
-              >
-                <span>{col.title}</span>
-                <span
-                  className={`font-mono text-xs px-1.5 py-0.5 rounded-full ${
-                    count > 0
-                      ? active
-                        ? 'bg-[#087F5B] text-white'
-                        : 'bg-slate-300 text-slate-800'
-                      : 'bg-transparent text-slate-400'
+                className={`relative flex items-center justify-center gap-2 min-h-[42px] px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer select-none ${isSelected
+                    ? 'font-bold text-[#172B4D]'
+                    : 'font-medium text-slate-600 hover:text-[#172B4D]'
                   }`}
+              >
+                {isSelected && (
+                  <motion.span
+                    layoutId="kds-mobile-tab-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 bg-white rounded-xl shadow-xs border border-slate-200/70"
+                  />
+                )}
+                <span className="relative z-10 truncate">{col.title}</span>
+                <span
+                  className={`relative z-10 font-mono text-[11px] font-bold tabular-nums px-1.5 py-0.5 rounded-full ${count > 0
+                      ? 'bg-slate-200/90 text-[#172B4D]'
+                      : isSelected
+                        ? 'text-slate-500'
+                        : 'text-slate-400'
+                    }`}
                 >
                   {count}
                 </span>
@@ -131,289 +502,67 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
           })}
         </div>
 
-        {/* Mobile Tickets Feed for Active Tab */}
         <AnimatePresence mode="wait">
           <motion.div
             key={mobileTab}
-            initial={{ opacity: 0, x: 16 }}
-            animate={{ opacity: 1, x: 0, transition: { duration: 0.2, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] } }}
-            exit={{ opacity: 0, x: -12, transition: { duration: 0.14, ease: [0.4, 0, 1, 1] as [number, number, number, number] } }}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
             className="space-y-3"
           >
             {activeMobileOrders.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-xl py-12 px-4 text-center">
-                <p className="text-sm font-semibold text-slate-700">No active tickets in {activeMobileCol.title}</p>
-                <p className="text-xs text-slate-400 mt-1">
-                  New incoming orders will appear here automatically.
+              <div className="bg-white border border-slate-200 rounded-xl py-8 px-4 text-center">
+                <p className="text-sm font-semibold text-slate-700">
+                  No tickets in {activeMobileCol.title}
+                </p>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Incoming orders appear here automatically.
                 </p>
               </div>
             ) : (
-              <>{activeMobileOrders.map((order) => (
-                <article
-                  key={order.id}
-                  className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs"
-                >
-                <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100">
-                  <div>
-                    <span className="px-2.5 py-1 rounded-lg bg-[#087F5B]/10 text-[#087F5B] font-mono font-bold text-sm">
-                      Table {order.tableNumber}
-                    </span>
-                    <p className="font-mono text-xs font-bold text-[#172B4D] mt-1.5">
-                      {formatOrderDisplayId(order)}
-                    </p>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {order.customerName || 'Table Guest'}
-                    </p>
-                  </div>
-                  <div className="text-right flex flex-col items-end">
-                    <span className="text-xs font-mono text-slate-500 tabular-nums flex items-center gap-1 bg-slate-100 px-2 py-1 rounded-md">
-                      <Clock className="w-3.5 h-3.5 text-slate-400" />
-                      {formatElapsedMinutes(order.createdAt, nowMs)}
-                    </span>
-                    <span className="font-mono text-[11px] text-slate-400 tabular-nums mt-1">
-                      {new Date(order.createdAt).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
-                  </div>
-                </div>
-
-                <ul className="space-y-2 text-sm">
-                  {order.items.map((item) => (
-                    <li key={item.id} className="space-y-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#202938]">
-                          <VegIndicator isVeg={item.isVeg} />
-                          {item.name}
-                        </span>
-                        <span className="font-mono font-bold text-base text-[#172B4D] tabular-nums shrink-0">
-                          ×{item.quantity}
-                        </span>
-                      </div>
-                      {item.selectedCustomizations.length > 0 && (
-                        <p className="text-xs text-slate-600 pl-5">
-                          {item.selectedCustomizations.map((c) => c.choiceLabel).join(' · ')}
-                        </p>
-                      )}
-                      {item.specialInstructions && (
-                        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200/70 rounded-md px-2 py-1 mt-1 font-medium">
-                          Note: {item.specialInstructions}
-                        </p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-
-                <div className="pt-2 border-t border-slate-100 space-y-2">
-                  <div className="flex items-center justify-between text-xs text-slate-600">
-                    <span className="font-mono">Est. Prep: ~{order.estimatedPrepMinutes}m</span>
-                    <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateOrderPrepEstimate(order.id, Math.max(5, order.estimatedPrepMinutes - 5))
-                        }
-                        aria-label={`Decrease prep time for ${order.id}`}
-                        className="px-2 py-1 text-[11px] font-mono font-semibold bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
-                      >
-                        -5m
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateOrderPrepEstimate(order.id, Math.min(180, order.estimatedPrepMinutes + 5))
-                        }
-                        aria-label={`Increase prep time for ${order.id}`}
-                        className="px-2 py-1 text-[11px] font-mono font-semibold bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
-                      >
-                        +5m
-                      </button>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {activeMobileCol.status === 'Pending' && (
-                      <button
-                        type="button"
-                        onClick={() => setRejectTargetOrder(order)}
-                        className="min-h-[46px] px-3.5 py-2.5 text-xs font-bold rounded-xl text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 cursor-pointer transition-colors"
-                      >
-                        Reject
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => updateOrderStatus(order.id, activeMobileCol.nextStatus)}
-                      className={`flex-1 min-h-[46px] py-2.5 px-4 text-xs font-bold rounded-xl text-white cursor-pointer transition-colors shadow-xs ${
-                        activeMobileCol.status === 'Ready'
-                          ? 'bg-[#087F5B] hover:bg-[#06674A]'
-                          : 'bg-[#172B4D] hover:bg-[#10203A]'
-                      }`}
-                    >
-                      {activeMobileCol.actionLabel}
-                    </button>
-                  </div>
-                </div>
-              </article>
-              ))}</>
+              activeMobileOrders.map((order) => renderTicketCard(order, activeMobileCol))
             )}
           </motion.div>
-          </AnimatePresence>
+        </AnimatePresence>
       </div>
 
-      {/* Desktop 4-Column Kanban (lg and above: 1024px+) */}
-      <div className="hidden lg:grid grid-cols-2 xl:grid-cols-4 gap-5 items-start">
+      {/* Desktop / Kitchen Monitor 4-Column Workstation (lg+) */}
+      <div className="hidden lg:grid grid-cols-2 xl:grid-cols-4 gap-3.5 items-start lg:flex-1 lg:min-h-0 lg:pt-1.5">
         {KDS_COLUMNS.map((col) => {
           const colOrders: Order[] = orders
             .filter((o) => o.status === col.status)
-            .sort(
-              (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-            );
+            .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 
           return (
             <section
               key={col.status}
               aria-label={col.title}
-              className="bg-slate-100/80 border border-slate-200 rounded-xl p-3.5 min-h-[420px] flex flex-col"
+              className="bg-slate-100/90 border border-slate-200 rounded-xl overflow-hidden flex flex-col lg:max-h-full"
             >
-              <div className="flex items-center justify-between px-1 pb-3 mb-3 border-b border-slate-200">
-                <h3 className={`font-display text-sm font-bold ${col.headerAccent}`}>
-                  {col.title}
-                </h3>
-                <span className="font-mono text-xs font-semibold text-slate-600 tabular-nums">
+              <div
+                className={`px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between shrink-0 ${col.headerBg}`}
+              >
+                <div className="flex items-center gap-2">
+                  <span className={`w-2 h-2 rounded-full ${col.dotColor}`} />
+                  <h3 className={`font-display text-sm font-bold ${col.headerText}`}>
+                    {col.title}
+                  </h3>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-md font-mono text-xs font-bold tabular-nums ${col.badgeBg}`}
+                >
                   {colOrders.length}
                 </span>
               </div>
 
               {colOrders.length === 0 ? (
-                <div className="flex-1 flex items-center justify-center py-10 text-center">
-                  <p className="text-xs text-slate-500">No tickets in {col.title}</p>
+                <div className="py-6 px-3 text-center">
+                  <p className="text-xs text-slate-500">No {col.title.toLowerCase()}</p>
                 </div>
               ) : (
-                <div className="space-y-3">
-                  <AnimatePresence mode="popLayout">
-                    {colOrders.map((order) => (
-                      <motion.article
-                        key={order.id}
-                        layout
-                        initial={{ opacity: 0, scale: 0.95, y: 10 }}
-                        animate={{ opacity: 1, scale: 1, y: 0 }}
-                        exit={{ opacity: 0, scale: 0.94, transition: { duration: 0.15 } }}
-                        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                        className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs hover:shadow-md transition-shadow"
-                      >
-                        <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100">
-                        <div>
-                          <p className="font-mono text-sm font-bold text-[#172B4D]">
-                            {formatOrderDisplayId(order)}
-                          </p>
-                          <p className="text-xs text-slate-500 mt-0.5">
-                            {order.customerName || 'Table Guest'}
-                          </p>
-                        </div>
-                        <div className="text-right">
-                          <span className="font-mono text-sm font-bold text-[#087F5B]">
-                            Table {order.tableNumber}
-                          </span>
-                          <p className="text-[11px] font-mono text-slate-500 tabular-nums flex items-center justify-end gap-1 mt-0.5">
-                            <Clock className="w-3 h-3" />
-                            {formatElapsedMinutes(order.createdAt, nowMs)}
-                          </p>
-                        </div>
-                      </div>
-
-                      <ul className="space-y-2.5 text-sm">
-                        {order.items.map((item) => (
-                          <li key={item.id} className="space-y-1">
-                            <div className="flex items-start justify-between gap-2">
-                              <span className="inline-flex items-center gap-1.5 font-semibold text-[#202938]">
-                                <VegIndicator isVeg={item.isVeg} />
-                                {item.name}
-                              </span>
-                              <span className="font-mono font-bold text-[#172B4D] tabular-nums shrink-0">
-                                ×{item.quantity}
-                              </span>
-                            </div>
-                            {item.selectedCustomizations.length > 0 && (
-                              <p className="text-xs text-slate-600 pl-5">
-                                {item.selectedCustomizations.map((c) => c.choiceLabel).join(' · ')}
-                              </p>
-                            )}
-                            {item.specialInstructions && (
-                              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200/70 rounded px-2 py-1 mt-1">
-                                Note: {item.specialInstructions}
-                              </p>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-
-                      <div className="pt-2.5 border-t border-slate-100 space-y-2">
-                        <div className="flex items-center justify-between text-[11px] text-slate-500">
-                          <span className="font-mono">Est. ~{order.estimatedPrepMinutes}m</span>
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateOrderPrepEstimate(
-                                  order.id,
-                                  Math.max(5, order.estimatedPrepMinutes - 5)
-                                )
-                              }
-                              aria-label={`Decrease prep time for ${order.id}`}
-                              className="px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
-                            >
-                              -5m
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateOrderPrepEstimate(
-                                  order.id,
-                                  Math.min(180, order.estimatedPrepMinutes + 5)
-                                )
-                              }
-                              aria-label={`Increase prep time for ${order.id}`}
-                              className="px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
-                            >
-                              +5m
-                            </button>
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                            {new Date(order.createdAt).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            {col.status === 'Pending' && (
-                              <button
-                                type="button"
-                                onClick={() => setRejectTargetOrder(order)}
-                                className="px-2.5 py-1.5 text-xs font-semibold rounded-lg text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 cursor-pointer transition-colors"
-                              >
-                                Reject
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => updateOrderStatus(order.id, col.nextStatus)}
-                              className={`px-3 py-1.5 text-xs font-semibold rounded-lg text-white cursor-pointer transition-colors ${
-                                col.status === 'Ready'
-                                  ? 'bg-[#087F5B] hover:bg-[#06674A]'
-                                  : 'bg-[#172B4D] hover:bg-[#10203A]'
-                              }`}
-                            >
-                              {col.actionLabel}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </motion.article>
-                  ))}
-                  </AnimatePresence>
+                <div className="p-2.5 space-y-2.5 overflow-y-auto overscroll-contain flex-1 qr-scrollbar">
+                  {colOrders.map((order) => renderTicketCard(order, col))}
                 </div>
               )}
             </section>
@@ -426,7 +575,7 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
         actionType="reject"
         onClose={() => setRejectTargetOrder(null)}
         onConfirm={(order, reason) =>
-          updateOrderStatus(order.id, 'Cancelled', reason, { rejectPending: true })
+          handleKdsStatusUpdate(order.id, 'Cancelled', reason, { rejectPending: true })
         }
       />
     </div>

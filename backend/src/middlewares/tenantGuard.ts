@@ -61,10 +61,24 @@ export function requireTenant(options: RequireTenantOptions = {}) {
         activeSub
       );
 
-      const branchId =
+      const rawBranchId =
         req.params?.branchId ||
         (typeof req.query?.branchId === 'string' ? req.query.branchId : undefined) ||
         req.body?.branchId;
+      const branchId =
+        typeof rawBranchId === 'string' && rawBranchId.trim().length > 0
+          ? rawBranchId.trim()
+          : undefined;
+
+      if (branchId && typeof (prisma as any).branch?.findFirst === 'function') {
+        const ownedBranch = await prisma.branch.findFirst({
+          where: { id: branchId, restaurantId: restaurant.id },
+          select: { id: true },
+        });
+        if (!ownedBranch) {
+          throw new NotFoundError(`Branch not found for this restaurant: ${branchId}`);
+        }
+      }
 
       // 3. Super Admin bypass: platform operator can access all tenant contexts
       if (req.user.platformRole === 'SUPER_ADMIN') {

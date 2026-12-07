@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { ClipboardList, Clock, Search, X } from 'lucide-react';
 import {
   formatCurrency,
   formatOrderDisplayId,
@@ -10,6 +10,7 @@ import type { Order, OrderStatus, Restaurant } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
 import { StatusLabel } from '../../components/StatusText';
 import { CancelOrderModal } from '../../components/orders/CancelOrderModal';
+import { SmartScrollTabs } from '../../components/restaurant/SmartScrollTabs';
 
 interface OrdersViewProps {
   restaurant: Restaurant;
@@ -26,10 +27,30 @@ const ORDER_FILTERS: Array<'All' | OrderStatus> = [
   'Cancelled',
 ];
 
+const STATUS_DOT_CLASS: Record<OrderStatus, string> = {
+  'Awaiting Payment': 'bg-slate-400',
+  Pending: 'bg-amber-500',
+  Accepted: 'bg-sky-500',
+  Preparing: 'bg-indigo-500',
+  Ready: 'bg-[#087F5B]',
+  Served: 'bg-emerald-600',
+  Completed: 'bg-slate-500',
+  Cancelled: 'bg-red-500',
+};
+
+function getPrimaryActionLabel(currentStatus: OrderStatus, nextStatus: OrderStatus): string {
+  if (currentStatus === 'Pending') return 'Accept';
+  return `Mark ${nextStatus}`;
+}
+
 export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
   const { state, updateOrderStatus } = useServeQR();
-  const orders = scopeOrdersByRestaurant(state.orders, restaurant.id).filter(
-    (o) => o.status !== 'Awaiting Payment'
+  const orders = useMemo(
+    () =>
+      scopeOrdersByRestaurant(state.orders, restaurant.id).filter(
+        (o) => o.status !== 'Awaiting Payment'
+      ),
+    [state.orders, restaurant.id]
   );
   const cur = restaurant.settings.currencySymbol;
 
@@ -39,6 +60,22 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
     order: Order;
     actionType: 'reject' | 'cancel';
   } | null>(null);
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<string, number> = { All: orders.length };
+    for (const order of orders) {
+      counts[order.status] = (counts[order.status] ?? 0) + 1;
+    }
+    return counts;
+  }, [orders]);
+
+  const activeOrdersCount = useMemo(
+    () =>
+      orders.filter((o) =>
+        ['Pending', 'Accepted', 'Preparing', 'Ready'].includes(o.status)
+      ).length,
+    [orders]
+  );
 
   const filteredOrders = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -55,40 +92,35 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
     });
   }, [orders, query, statusFilter]);
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="font-display text-2xl font-bold text-[#172B4D]">Order Management</h2>
-        <p className="text-sm text-slate-600 mt-0.5">
-          Track every incoming dine-in order across tables and advance preparation status in real
-          time.
-        </p>
-      </div>
+  const hasActiveFilter = statusFilter !== 'All' || query.trim().length > 0;
 
-      {/* Filters */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto">
-          {ORDER_FILTERS.map((st) => {
-            const count =
-              st === 'All' ? orders.length : orders.filter((o) => o.status === st).length;
-            return (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setStatusFilter(st)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
-                  statusFilter === st
-                    ? 'bg-white text-[#172B4D] shadow-xs'
-                    : 'text-slate-600 hover:text-[#172B4D]'
-                }`}
-              >
-                {st} ({count})
-              </button>
-            );
-          })}
+  return (
+    <div className="space-y-4 lg:space-y-3.5 lg:max-h-[calc(100dvh-9.5rem)] lg:flex lg:flex-col">
+      {/* Compact POS Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+        <div>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h2 className="font-display text-lg sm:text-xl font-bold text-[#172B4D] tracking-tight">
+              Orders
+            </h2>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 tabular-nums">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#087F5B]" />
+              {activeOrdersCount} active
+            </span>
+            {(statusCounts.Pending ?? 0) > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 tabular-nums">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                {statusCounts.Pending} pending
+              </span>
+            )}
+          </div>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Manage incoming dine-in orders and track kitchen progress across tables.
+          </p>
         </div>
 
-        <div className="relative w-full lg:w-64">
+        {/* Search Input */}
+        <div className="relative w-full sm:w-72 shrink-0">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
@@ -96,75 +128,145 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search order ID, table, guest..."
             aria-label="Search orders"
-            className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+            className="w-full h-9 pl-9 pr-8 text-xs sm:text-sm text-[#172B4D] placeholder:text-slate-400 bg-white border border-slate-300 focus:border-[#087F5B] focus:outline-none focus:ring-2 focus:ring-[#087F5B]/15 rounded-lg transition-colors"
           />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              aria-label="Clear order search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 inline-flex items-center justify-center rounded text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
+      {/* Status Filter Tabs */}
+      <div className="shrink-0">
+        <SmartScrollTabs
+          ariaLabel="Filter orders by status"
+          selectedId={statusFilter}
+          onSelect={setStatusFilter}
+          items={ORDER_FILTERS.map((st) => ({
+            id: st,
+            label: st,
+            count: statusCounts[st] ?? 0,
+            dotClassName: st === 'All' ? undefined : STATUS_DOT_CLASS[st],
+          }))}
+        />
+      </div>
+
       {/* Desktop Orders Table (md and above) */}
-      <div className="hidden md:block bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500">
-                <th className="py-3.5 px-5">Order ID</th>
-                <th className="py-3.5 px-4">Customer</th>
-                <th className="py-3.5 px-4">Table</th>
-                <th className="py-3.5 px-4">Ordered Items</th>
-                <th className="py-3.5 px-4 text-right">Qty</th>
-                <th className="py-3.5 px-4 text-right">Amount</th>
-                <th className="py-3.5 px-4">Time</th>
-                <th className="py-3.5 px-4">Status</th>
-                <th className="py-3.5 px-5 text-right">Update</th>
+      <div className="hidden md:flex md:flex-col lg:min-h-0 bg-white border border-slate-500 rounded-xl overflow-hidden shadow-sm">
+        <div className="min-h-0 overflow-auto qr-scrollbar">
+          <table className="w-full table-fixed text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
+            <thead className="sticky top-0 z-10">
+              <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#172B4D]">
+                <th className="py-3 px-4 w-[110px]">Order</th>
+                <th className="py-3 px-3 w-[76px]">Table</th>
+                <th className="py-3 px-3 w-[140px]">Customer</th>
+                <th className="py-3 px-3">Items</th>
+                <th className="py-3 px-3 w-[56px] text-right">Qty</th>
+                <th className="py-3 px-3 w-[165px] text-right">Amount &amp; Payment</th>
+                <th className="py-3 px-3 w-[82px]">Time</th>
+                <th className="py-3 px-3 w-[120px]">Status</th>
+                <th className="py-3 px-4 w-[185px] text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-400/80">
               {filteredOrders.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-sm text-slate-500">
-                    No orders match the current filter.
+                  <td colSpan={9} className="py-12 px-4 text-center">
+                    <div className="inline-flex flex-col items-center gap-2 max-w-xs">
+                      <div className="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400">
+                        <ClipboardList className="w-5 h-5" />
+                      </div>
+                      <p className="text-sm font-semibold text-[#172B4D]">No orders found</p>
+                      <p className="text-xs text-slate-500">
+                        {hasActiveFilter
+                          ? 'No orders match your current status filter or search query.'
+                          : 'Incoming dine-in orders will appear here automatically.'}
+                      </p>
+                      {hasActiveFilter && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStatusFilter('All');
+                            setQuery('');
+                          }}
+                          className="mt-1 px-3 py-1.5 text-xs font-semibold text-[#087F5B] hover:bg-emerald-50 rounded-lg cursor-pointer transition-colors"
+                        >
+                          Reset filters
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ) : (
                 filteredOrders.map((order) => {
                   const totalQty = order.items.reduce((s, i) => s + i.quantity, 0);
                   const nextStatus = getNextOrderStatus(order.status);
+                  const canCancelOrReject =
+                    order.status === 'Pending' || order.status === 'Accepted';
+
                   return (
-                    <tr key={order.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3.5 px-5 font-mono text-xs font-bold text-[#172B4D] whitespace-nowrap">
+                    <tr
+                      key={order.id}
+                      className="align-top hover:bg-slate-50/70 transition-colors"
+                    >
+                      <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#172B4D] whitespace-nowrap tabular-nums">
                         {formatOrderDisplayId(order)}
                       </td>
-                      <td className="py-3.5 px-4 text-slate-800 whitespace-nowrap">
-                        <p className="font-medium text-xs">
+
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 font-mono text-xs font-bold text-[#172B4D]">
+                          {order.tableNumber}
+                        </span>
+                      </td>
+
+                      <td className="py-3.5 px-3 overflow-hidden">
+                        <p
+                          className="text-xs font-semibold text-[#172B4D] truncate"
+                          title={order.customerName || 'Walk-in Guest'}
+                        >
                           {order.customerName || 'Walk-in Guest'}
                         </p>
                         {order.customerPhone && (
-                          <p className="text-[11px] font-mono text-slate-500">
+                          <p className="text-[11px] font-mono text-slate-500 mt-0.5 tabular-nums truncate">
                             {order.customerPhone}
                           </p>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#172B4D]">
-                        {order.tableNumber}
-                      </td>
-                      <td className="py-3.5 px-4 text-xs text-slate-700 max-w-xs">
-                        {order.items.map((item) => (
-                          <div key={item.id} className="truncate">
-                            {item.quantity}× {item.name}
-                            {item.selectedCustomizations.length > 0 && (
-                              <span className="text-slate-400">
-                                {' '}
-                                ({item.selectedCustomizations.map((c) => c.choiceLabel).join(', ')})
+
+                      <td className="py-3.5 px-3 text-xs text-slate-700 max-w-xs">
+                        <div className="space-y-1">
+                          {order.items.map((item) => (
+                            <div key={item.id} className="flex items-start gap-1.5 leading-snug">
+                              <span className="font-mono font-semibold text-[#172B4D] tabular-nums shrink-0 min-w-[24px]">
+                                {item.quantity}×
                               </span>
-                            )}
-                          </div>
-                        ))}
+                              <span className="min-w-0 truncate">
+                                {item.name}
+                                {item.selectedCustomizations.length > 0 && (
+                                  <span className="text-slate-400">
+                                    {' '}
+                                    ({item.selectedCustomizations.map((c) => c.choiceLabel).join(', ')})
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums">
+
+                      <td className="py-3.5 px-3 text-right font-mono text-xs font-semibold text-slate-700 tabular-nums whitespace-nowrap">
                         {totalQty}
                       </td>
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <p className="font-mono text-xs font-semibold text-[#172B4D] tabular-nums">
+
+                      <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                        <p className="font-mono text-xs font-bold text-[#172B4D] tabular-nums">
                           {formatCurrency(order.totalAmount, cur)}
                         </p>
                         <p className="text-[11px] text-slate-500 mt-0.5">
@@ -181,7 +283,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                         </p>
                         {order.paymentStatus === 'Partially Paid' &&
                           order.remainingBalance !== undefined && (
-                            <p className="text-[10px] font-mono text-slate-500 mt-0.5">
+                            <p className="text-[10px] font-mono text-slate-500 mt-0.5 tabular-nums">
                               Paid {formatCurrency(order.paidAmount ?? 0, cur)} · Due{' '}
                               {formatCurrency(order.remainingBalance, cur)}
                             </p>
@@ -192,32 +294,26 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                           </p>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 font-mono text-xs text-slate-500 whitespace-nowrap tabular-nums">
+
+                      <td className="py-3.5 px-3 font-mono text-xs text-slate-500 whitespace-nowrap tabular-nums">
                         {new Date(order.createdAt).toLocaleTimeString([], {
                           hour: '2-digit',
                           minute: '2-digit',
                         })}
                       </td>
-                      <td className="py-3.5 px-4">
-                        <StatusLabel status={order.status} />
+
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        <StatusLabel status={order.status} badge />
                         {order.status === 'Cancelled' && order.cancellationReason && (
-                          <p className="text-[11px] text-slate-500 mt-1 max-w-[200px] leading-snug">
+                          <p className="text-[11px] text-slate-500 mt-1 max-w-[190px] whitespace-normal leading-snug">
                             {order.cancellationReason}
                           </p>
                         )}
                       </td>
-                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-2">
-                          {nextStatus && order.status !== 'Cancelled' && (
-                            <button
-                              type="button"
-                              onClick={() => updateOrderStatus(order.id, nextStatus)}
-                              className="px-2.5 py-1 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-md cursor-pointer transition-colors"
-                            >
-                              Mark {nextStatus}
-                            </button>
-                          )}
-                          {(order.status === 'Pending' || order.status === 'Accepted') && (
+
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-2">
+                          {canCancelOrReject && (
                             <button
                               type="button"
                               onClick={() =>
@@ -226,9 +322,18 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                                   actionType: order.status === 'Pending' ? 'reject' : 'cancel',
                                 })
                               }
-                              className="px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-md cursor-pointer transition-colors"
+                              className="h-8 min-w-[74px] px-3 text-xs font-semibold text-red-700 bg-white border border-red-200 hover:bg-red-50 rounded-lg cursor-pointer transition-colors"
                             >
                               {order.status === 'Pending' ? 'Reject' : 'Cancel'}
+                            </button>
+                          )}
+                          {nextStatus && order.status !== 'Cancelled' && (
+                            <button
+                              type="button"
+                              onClick={() => updateOrderStatus(order.id, nextStatus)}
+                              className="h-8 min-w-[96px] px-3 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer transition-colors"
+                            >
+                              {getPrimaryActionLabel(order.status, nextStatus)}
                             </button>
                           )}
                         </div>
@@ -242,103 +347,134 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
         </div>
       </div>
 
-      {/* Mobile Orders Card View (screens below md: 320px - 767px) */}
+      {/* Mobile Orders Card List (screens below md) */}
       <div className="block md:hidden space-y-3">
         {filteredOrders.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
-            No orders match the current filter.
+          <div className="bg-white border border-slate-400/90 rounded-xl p-8 text-center space-y-2">
+            <div className="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400 mx-auto">
+              <ClipboardList className="w-5 h-5" />
+            </div>
+            <p className="text-sm font-semibold text-[#172B4D]">No orders found</p>
+            <p className="text-xs text-slate-500">
+              {hasActiveFilter
+                ? 'No orders match the current filter.'
+                : 'Incoming dine-in orders will appear here automatically.'}
+            </p>
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter('All');
+                  setQuery('');
+                }}
+                className="mt-1 px-3 py-1.5 text-xs font-semibold text-[#087F5B] hover:bg-emerald-50 rounded-lg cursor-pointer"
+              >
+                Reset filters
+              </button>
+            )}
           </div>
         ) : (
           filteredOrders.map((order) => {
             const totalQty = order.items.reduce((s, i) => s + i.quantity, 0);
             const nextStatus = getNextOrderStatus(order.status);
+            const hasNext = Boolean(nextStatus && order.status !== 'Cancelled');
+            const canCancelOrReject =
+              order.status === 'Pending' || order.status === 'Accepted';
+
             return (
               <article
                 key={order.id}
-                className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs"
+                className="bg-white border border-slate-500 rounded-xl p-3.5 space-y-3 shadow-sm"
               >
-                {/* Header Row: Table Badge, Order ID & Status */}
-                <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-1 rounded-lg bg-[#087F5B]/10 text-[#087F5B] font-mono font-bold text-xs">
-                      Table {order.tableNumber}
+                {/* Band 1: Table, Order ID, Status & Timestamp */}
+                <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-300">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-300 text-[#172B4D] font-mono font-bold text-xs shrink-0">
+                      T{order.tableNumber.replace(/^T/i, '')}
                     </span>
-                    <span className="font-mono text-xs font-bold text-[#172B4D]">
+                    <span className="font-mono text-xs font-bold text-[#172B4D] truncate tabular-nums">
                       {formatOrderDisplayId(order)}
                     </span>
                   </div>
-                  <div className="flex flex-col items-end gap-1">
-                    <StatusLabel status={order.status} />
-                    <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-500 tabular-nums">
+                      <Clock className="w-3 h-3 text-slate-400" />
                       {new Date(order.createdAt).toLocaleTimeString([], {
                         hour: '2-digit',
                         minute: '2-digit',
                       })}
                     </span>
+                    <StatusLabel status={order.status} badge />
                   </div>
                 </div>
 
-                {/* Customer Details */}
-                <div className="text-xs text-slate-600 flex items-center justify-between">
-                  <span className="font-semibold text-[#172B4D]">
+                {/* Band 2: Customer Row */}
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-[#172B4D] truncate">
                     {order.customerName || 'Walk-in Guest'}
                   </span>
                   {order.customerPhone && (
-                    <span className="font-mono text-slate-500">{order.customerPhone}</span>
+                    <span className="font-mono text-[11px] text-slate-500 tabular-nums shrink-0">
+                      {order.customerPhone}
+                    </span>
                   )}
                 </div>
 
                 {order.status === 'Cancelled' && order.cancellationReason && (
-                  <p className="text-xs text-red-700 bg-red-50/70 border border-red-200/70 rounded-lg px-2.5 py-2">
+                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-2 leading-snug">
                     {order.cancellationReason}
                   </p>
                 )}
 
-                {/* Items Breakdown */}
-                <div className="bg-slate-50/80 rounded-lg p-2.5 space-y-1.5 text-xs text-slate-700">
+                {/* Band 3: Aligned Items List */}
+                <div className="bg-slate-50 border border-slate-300 rounded-lg p-2.5 space-y-1.5 text-xs">
                   {order.items.map((item) => (
-                    <div key={item.id} className="flex items-start justify-between gap-2">
-                      <span className="leading-snug">
-                        <strong className="text-[#172B4D] font-mono">{item.quantity}×</strong>{' '}
-                        {item.name}
+                    <div key={item.id} className="flex items-start gap-2">
+                      <span className="font-mono font-semibold text-[#172B4D] tabular-nums shrink-0 min-w-[26px]">
+                        {item.quantity}×
+                      </span>
+                      <div className="min-w-0 flex-1 text-slate-700 leading-snug">
+                        <span className="font-medium text-[#172B4D]">{item.name}</span>
                         {item.selectedCustomizations.length > 0 && (
-                          <span className="text-slate-400 block text-[11px]">
+                          <span className="text-slate-500 block text-[11px] mt-0.5">
                             {item.selectedCustomizations.map((c) => c.choiceLabel).join(', ')}
                           </span>
                         )}
-                      </span>
+                      </div>
                     </div>
                   ))}
-                  <div className="pt-1 border-t border-slate-200/60 flex justify-between text-[11px] text-slate-500 font-medium">
+                  <div className="pt-1.5 border-t border-slate-300 flex items-center justify-between text-[11px] text-slate-500">
                     <span>Total items</span>
-                    <span className="font-mono font-semibold text-slate-700">{totalQty}</span>
+                    <span className="font-mono font-semibold text-[#172B4D] tabular-nums">
+                      {totalQty}
+                    </span>
                   </div>
                 </div>
 
-                {/* Amount and Payment Status */}
-                <div className="flex items-center justify-between text-xs pt-0.5">
+                {/* Band 4: Amount, Payment Status & Equal-Width Action Buttons */}
+                <div className="flex items-center justify-between gap-3 pt-0.5">
                   <div>
-                    <span className="text-slate-500">Total: </span>
-                    <span className="font-mono font-bold text-base text-[#172B4D] tabular-nums">
+                    <p className="text-[11px] text-slate-500">Total amount</p>
+                    <p className="font-mono font-bold text-base text-[#172B4D] tabular-nums leading-tight">
                       {formatCurrency(order.totalAmount, cur)}
-                    </span>
+                    </p>
                   </div>
                   <div className="text-right">
                     <span
-                      className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                      className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
                         order.paymentStatus === 'Paid'
-                          ? 'bg-emerald-50 text-[#087F5B]'
-                          : 'bg-amber-50 text-amber-700'
+                          ? 'bg-emerald-50 text-[#087F5B] border-emerald-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
                       }`}
                     >
                       {order.paymentStatus}
                     </span>
-                    <p className="text-[10px] text-slate-400 mt-0.5">
+                    <p className="text-[11px] text-slate-500 mt-0.5">
                       {order.orderPaymentMethod ?? 'Pay at Restaurant'}
                     </p>
                     {order.paymentStatus === 'Partially Paid' &&
                       order.remainingBalance !== undefined && (
-                        <p className="text-[10px] font-mono text-slate-500 mt-0.5">
+                        <p className="text-[10px] font-mono text-slate-500 mt-0.5 tabular-nums">
                           Paid {formatCurrency(order.paidAmount ?? 0, cur)} · Due{' '}
                           {formatCurrency(order.remainingBalance, cur)}
                         </p>
@@ -351,32 +487,37 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                   </div>
                 </div>
 
-                {/* Order Status Action Buttons (touch friendly: min-h-[44px]) */}
-                <div className="pt-1 flex items-center gap-2">
-                  {nextStatus && order.status !== 'Cancelled' && (
-                    <button
-                      type="button"
-                      onClick={() => updateOrderStatus(order.id, nextStatus)}
-                      className="flex-1 min-h-[44px] px-4 py-2 text-xs font-bold text-white bg-[#087F5B] hover:bg-[#06674A] active:bg-[#05513A] rounded-xl cursor-pointer transition-colors text-center shadow-xs"
-                    >
-                      Mark as {nextStatus}
-                    </button>
-                  )}
-                  {(order.status === 'Pending' || order.status === 'Accepted') && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCancelTarget({
-                          order,
-                          actionType: order.status === 'Pending' ? 'reject' : 'cancel',
-                        })
-                      }
-                      className="min-h-[44px] px-3.5 py-2 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-xl cursor-pointer transition-colors"
-                    >
-                      {order.status === 'Pending' ? 'Reject Order' : 'Cancel Order'}
-                    </button>
-                  )}
-                </div>
+                {(hasNext || canCancelOrReject) && (
+                  <div
+                    className={`pt-1 grid gap-2 ${
+                      hasNext && canCancelOrReject ? 'grid-cols-2' : 'grid-cols-1'
+                    }`}
+                  >
+                    {canCancelOrReject && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCancelTarget({
+                            order,
+                            actionType: order.status === 'Pending' ? 'reject' : 'cancel',
+                          })
+                        }
+                        className="w-full min-h-[42px] px-3 py-2 text-xs font-semibold text-red-700 bg-white border border-red-200 hover:bg-red-50 active:bg-red-100 rounded-lg cursor-pointer transition-colors text-center"
+                      >
+                        {order.status === 'Pending' ? 'Reject' : 'Cancel'}
+                      </button>
+                    )}
+                    {hasNext && nextStatus && (
+                      <button
+                        type="button"
+                        onClick={() => updateOrderStatus(order.id, nextStatus)}
+                        className="w-full min-h-[42px] px-3 py-2 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] active:bg-[#05513A] rounded-lg cursor-pointer transition-colors text-center"
+                      >
+                        {getPrimaryActionLabel(order.status, nextStatus)}
+                      </button>
+                    )}
+                  </div>
+                )}
               </article>
             );
           })

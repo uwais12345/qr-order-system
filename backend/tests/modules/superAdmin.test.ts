@@ -107,6 +107,60 @@ describe('Super Admin Module API', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.restaurants).toEqual({ total: 5, active: 4, inactive: 1 });
     expect(res.body.data.verifiedPaymentRevenue).toBe('54200.00');
+    expect(prisma.payment.aggregate).toHaveBeenCalledWith({
+      where: { status: 'SUCCEEDED', isReconciliationExcess: false },
+      _sum: { amount: true, refundedAmount: true },
+    });
+  });
+
+  it('computes net verifiedPaymentRevenue for partial refunds, multiple refunds, and zero-clamped excess', async () => {
+    const mockSuperAdminAuth = () => {
+      (prisma.user.findUnique as any).mockResolvedValue({
+        id: 'sa-uuid',
+        email: 'admin@serveqr.io',
+        displayName: 'Admin',
+        platformRole: PlatformRole.SUPER_ADMIN,
+        status: 'ACTIVE',
+        memberships: [],
+      });
+      (prisma.restaurant.count as any).mockResolvedValueOnce(2).mockResolvedValueOnce(2);
+      (prisma.customerOrder.count as any).mockResolvedValue(10);
+      (prisma.restaurantSubscription.groupBy as any).mockResolvedValue([]);
+      (prisma.auditLog.findMany as any).mockResolvedValue([]);
+    };
+
+    // 1. Partial refund: 1000.00 - 250.00 = 750.00
+    mockSuperAdminAuth();
+    (prisma.payment.aggregate as any).mockResolvedValueOnce({
+      _sum: { amount: '1000.00', refundedAmount: '250.00' },
+    });
+    const partialRes = await request(app)
+      .get('/api/v1/super-admin/dashboard')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(partialRes.status).toBe(200);
+    expect(partialRes.body.data.verifiedPaymentRevenue).toBe('750.00');
+
+    // 2. Multiple payments with different refunds: (2000 + 1500) - (400 + 500) = 2600.00
+    mockSuperAdminAuth();
+    (prisma.payment.aggregate as any).mockResolvedValueOnce({
+      _sum: { amount: '3500.00', refundedAmount: '900.00' },
+    });
+    const multiRes = await request(app)
+      .get('/api/v1/super-admin/dashboard')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(multiRes.status).toBe(200);
+    expect(multiRes.body.data.verifiedPaymentRevenue).toBe('2600.00');
+
+    // 3. Clamped at 0.00 if refundedAmount exceeds amount (and reconciliation-excess excluded via filter)
+    mockSuperAdminAuth();
+    (prisma.payment.aggregate as any).mockResolvedValueOnce({
+      _sum: { amount: '500.00', refundedAmount: '650.00' },
+    });
+    const clampedRes = await request(app)
+      .get('/api/v1/super-admin/dashboard')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(clampedRes.status).toBe(200);
+    expect(clampedRes.body.data.verifiedPaymentRevenue).toBe('0.00');
   });
 
   it('creates a restaurant with tenant, branch, owner, subscription, taxes, and audit log atomically', async () => {
