@@ -20,26 +20,4 @@ if (typeof document !== 'undefined') {
   );
 }
 
-// Register ServeQR Service Worker in production builds only (avoid interfering with Vite dev HMR)
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    if ((import.meta as unknown as { env?: { PROD?: boolean } }).env?.PROD) {
-      navigator.serviceWorker
-        .register('/sw.js', {scope: '/'})
-        .then((registration) => {
-          registration.update().catch(() => {});
-        })
-        .catch(() => {
-          // Non-fatal: app continues working normally in browser without SW
-        });
-    } else {
-      navigator.serviceWorker.getRegistrations?.().then((regs) => {
-        regs.forEach((reg) => {
-          void reg.unregister();
-        });
-      }).catch(() => {});
-    }
-  });
-}
-
 createRoot(document.getElementById('root')!).render(<App />);

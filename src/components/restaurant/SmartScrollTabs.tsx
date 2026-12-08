@@ -117,7 +117,7 @@ export function SmartScrollTabs<T extends string = string>({
             type="button"
             onClick={() => scrollByStep(-1)}
             aria-label="Scroll tabs left"
-            className="w-7 h-7 rounded-full bg-white border border-slate-300 shadow-xs flex items-center justify-center text-slate-600 hover:text-[#172B4D] hover:bg-slate-50 cursor-pointer"
+            className="w-7 h-7 rounded-full bg-white border border-slate-300 shadow-xs flex items-center justify-center text-slate-600 hover:text-[#161412] hover:bg-slate-50 cursor-pointer"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
           </button>
@@ -146,8 +146,8 @@ export function SmartScrollTabs<T extends string = string>({
               onClick={() => onSelect(item.id)}
               className={`h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer border ${
                 active
-                  ? 'bg-[#172B4D] text-white border-[#172B4D] shadow-2xs'
-                  : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50 hover:text-[#172B4D]'
+                  ? 'bg-[#161412] text-white border-[#161412] shadow-2xs'
+                  : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50 hover:text-[#161412]'
               }`}
             >
               {item.dotClassName && (
@@ -182,7 +182,7 @@ export function SmartScrollTabs<T extends string = string>({
             type="button"
             onClick={() => scrollByStep(1)}
             aria-label="Scroll tabs right"
-            className="w-7 h-7 rounded-full bg-white border border-slate-300 shadow-xs flex items-center justify-center text-slate-600 hover:text-[#172B4D] hover:bg-slate-50 cursor-pointer"
+            className="w-7 h-7 rounded-full bg-white border border-slate-300 shadow-xs flex items-center justify-center text-slate-600 hover:text-[#161412] hover:bg-slate-50 cursor-pointer"
           >
             <ChevronRight className="w-3.5 h-3.5" />
           </button>

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getInitialLoginCredentials } from './AuthLoginView';
 
-test('getInitialLoginCredentials omits demo credentials when backendMode is true and preserves them offline', () => {
+test('getInitialLoginCredentials always returns empty credentials without hardcoded defaults', () => {
   assert.deepEqual(getInitialLoginCredentials('super-admin', true), {
     email: '',
     password: '',
@@ -13,14 +13,13 @@ test('getInitialLoginCredentials omits demo credentials when backendMode is true
     email: '',
     password: '',
   });
-
   assert.deepEqual(getInitialLoginCredentials('super-admin', false), {
-    email: 'admin@serveqr.io',
-    password: 'serveqr2026',
+    email: '',
+    password: '',
   });
   assert.deepEqual(getInitialLoginCredentials('restaurant-owner', false), {
-    email: 'testing@mydeen.com',
-    password: 'mydeen123',
+    email: '',
+    password: '',
   });
 });
 

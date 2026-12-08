@@ -6,7 +6,7 @@ import {
   formatOrderDisplayId,
 } from '../../domain/serveqrLogic';
 import type { Order } from '../../domain/types';
-import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
+import { DialogShell } from '../common/DialogShell';
 
 interface CancelOrderModalProps {
   order: Order | null;
@@ -25,16 +25,12 @@ export const CancelOrderModal: React.FC<CancelOrderModalProps> = ({
   const [reasonText, setReasonText] = useState<string>(DEFAULT_ORDER_CANCELLATION_REASON);
   const [error, setError] = useState<string | null>(null);
 
-  useBodyScrollLock(Boolean(order));
-
   useEffect(() => {
     if (!order) return;
     setSelectedPresetId(ORDER_CANCELLATION_PRESETS[0].id);
     setReasonText(DEFAULT_ORDER_CANCELLATION_REASON);
     setError(null);
   }, [order?.id]);
-
-  if (!order) return null;
 
   const isReject = actionType === 'reject';
   const heading = isReject ? 'Reject Kitchen Ticket' : 'Cancel Order';
@@ -55,6 +51,7 @@ export const CancelOrderModal: React.FC<CancelOrderModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!order) return;
     const cleaned = reasonText.trim();
     if (cleaned.length < 3) {
       setError('Please provide a clear reason (at least 3 characters) for the customer.');
@@ -65,23 +62,25 @@ export const CancelOrderModal: React.FC<CancelOrderModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="cancel-order-modal-title"
+    <DialogShell
+      open={Boolean(order)}
+      onClose={onClose}
+      labelledBy="cancel-order-modal-title"
+      describedBy="cancel-order-modal-description"
+      panelClassName="max-w-lg p-0 overflow-hidden flex flex-col max-h-[90dvh]"
     >
-      <div className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden flex flex-col max-h-[90dvh]">
+      {order && (
+        <div className="w-full flex flex-col max-h-[90dvh]">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
           <div className="flex items-center gap-2.5">
             <span className="w-8 h-8 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0">
               <AlertTriangle className="w-4 h-4" />
             </span>
             <div>
-              <h3 id="cancel-order-modal-title" className="font-display text-base font-bold text-[#172B4D]">
+              <h3 id="cancel-order-modal-title" className="font-display text-base font-bold text-[#161412]">
                 {heading} · {formatOrderDisplayId(order)}
               </h3>
-              <p className="text-xs text-slate-500">
+              <p id="cancel-order-modal-description" className="text-xs text-slate-500">
                 Table {order.tableNumber} · {order.customerName || 'Walk-in Guest'}
               </p>
             </div>
@@ -98,12 +97,12 @@ export const CancelOrderModal: React.FC<CancelOrderModalProps> = ({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto flex-1">
           <div className="bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-600">
-            <span className="font-semibold text-[#172B4D]">Items in this order: </span>
+            <span className="font-semibold text-[#161412]">Items in this order: </span>
             {order.items.map((item) => `${item.quantity}x ${item.name}`).join(', ')}
           </div>
 
           <div>
-            <p className="text-xs font-semibold text-[#172B4D] mb-2">
+            <p className="text-xs font-semibold text-[#161412] mb-2">
               Select a reason to show the customer
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -141,7 +140,7 @@ export const CancelOrderModal: React.FC<CancelOrderModalProps> = ({
           <div>
             <label
               htmlFor="customer-cancel-reason"
-              className="block text-xs font-semibold text-[#172B4D] mb-1.5"
+              className="block text-xs font-semibold text-[#161412] mb-1.5"
             >
               Message shown to customer
             </label>
@@ -169,6 +168,7 @@ export const CancelOrderModal: React.FC<CancelOrderModalProps> = ({
             <button
               type="button"
               onClick={onClose}
+              aria-label="Keep order"
               className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer transition-colors"
             >
               Keep Order
@@ -181,7 +181,8 @@ export const CancelOrderModal: React.FC<CancelOrderModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+        </div>
+      )}
+    </DialogShell>
   );
 };

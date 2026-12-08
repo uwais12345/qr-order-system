@@ -2,19 +2,21 @@ import React from 'react';
 
 interface ServeQRLogoProps {
   variant?: 'light' | 'dark';
+  darkColor?: string;
   size?: 'sm' | 'md' | 'lg';
   showTagline?: boolean;
 }
 
 export const ServeQRLogo: React.FC<ServeQRLogoProps> = ({
   variant = 'dark',
+  darkColor = '#172B4D',
   size = 'md',
   showTagline = false,
 }) => {
   const iconDim = size === 'sm' ? 28 : size === 'lg' ? 40 : 32;
   const wordmarkClass =
     size === 'sm' ? 'text-base' : size === 'lg' ? 'text-2xl' : 'text-lg';
-  const textColor = variant === 'light' ? 'text-white' : 'text-[#172B4D]';
+  const textColor = variant === 'light' ? 'text-white' : '';
   const accentColor = variant === 'light' ? 'text-emerald-300' : 'text-[#087F5B]';
   const subColor = variant === 'light' ? 'text-slate-300' : 'text-slate-500';
 
@@ -33,7 +35,7 @@ export const ServeQRLogo: React.FC<ServeQRLogoProps> = ({
           width="36"
           height="36"
           rx="9"
-          fill={variant === 'light' ? '#087F5B' : '#172B4D'}
+          fill={variant === 'light' ? '#087F5B' : darkColor}
         />
         {/* Top-left QR finder pattern */}
         <rect x="6" y="6" width="9" height="9" rx="2" stroke="#FFFFFF" strokeWidth="2" />
@@ -60,7 +62,10 @@ export const ServeQRLogo: React.FC<ServeQRLogoProps> = ({
         <circle cx="25.25" cy="19.3" r="1.2" fill="#34D399" />
       </svg>
       <span className="inline-flex flex-col leading-none">
-        <span className={`font-display font-bold tracking-tight ${wordmarkClass} ${textColor}`}>
+        <span
+          className={`font-display font-bold tracking-tight ${wordmarkClass} ${textColor}`}
+          style={variant === 'dark' ? { color: darkColor } : undefined}
+        >
           Serve<span className={accentColor}>QR</span>
         </span>
         {showTagline && (

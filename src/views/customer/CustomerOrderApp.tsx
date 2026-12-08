@@ -13,7 +13,6 @@ import {
   Store,
   Trash2,
   UtensilsCrossed,
-  WifiOff,
   RefreshCw,
 } from 'lucide-react';
 import {
@@ -61,12 +60,17 @@ import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
 import { ServeQRLogo } from '../../components/ServeQRLogo';
 import { StatusLabel, VegIndicator } from '../../components/StatusText';
 import { useConfirm } from '../../components/common/ConfirmDialog';
+import { CustomerOverflowMenu } from '../../components/customer/CustomerOverflowMenu';
 import { DemoPaymentModal } from './DemoPaymentModal';
-import { AnimatePresence, motion } from 'motion/react';
-import { customerPageTransitionVariants } from '../../components/common/motionTokens';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import {
+  customerPageTransitionVariants,
+  MOTION_DURATIONS,
+  MOTION_EASINGS,
+} from '../../components/common/motionTokens';
 import { FoodCustomizationSheet } from './FoodCustomizationSheet';
 import { CardsBadge, GPayBadge, RazorpayBadge, UpiLogo } from '../../components/PaymentLogos';
-import { usePwaInstall } from '../../hooks/usePwaInstall';
+import { usePwaRuntime } from '../../components/pwa/PwaRuntime';
 import { PostOrderInstallPrompt } from '../../components/customer/PostOrderInstallPrompt';
 import { reconcileCartWithLiveMenu } from '../../services/cartRealtimeSync';
 
@@ -119,8 +123,9 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
 }) => {
   const { state, backendMode, guestSessionId, getGuestCart, setGuestCart, placeCustomerOrder, refreshFromBackend } =
     useServeQR();
+  const reducedMotion = useReducedMotion();
   const { confirm } = useConfirm();
-  const pwa = usePwaInstall();
+  const pwa = usePwaRuntime();
   const [isRefreshingMenu, setIsRefreshingMenu] = useState(false);
   const [socketConnected, setSocketConnected] = useState(false);
   const [acceptedPriceChangeSig, setAcceptedPriceChangeSig] = useState<string | null>(null);
@@ -1316,6 +1321,19 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <CustomerOverflowMenu
+              installStatus={pwa.installStatus}
+              isIosSafari={pwa.isIosSafari}
+              installGuide={pwa.installGuide}
+              installError={pwa.installError}
+              onInstallClick={() => void pwa.triggerInstall()}
+              onOpenOrders={() => setActiveTab('orders')}
+              showIosGuide={pwa.showIosGuide}
+              onCloseIosGuide={() => pwa.setShowIosGuide(false)}
+              showUnsupportedInfo={pwa.showUnsupportedInfo}
+              onCloseUnsupportedInfo={() => pwa.setShowUnsupportedInfo(false)}
+              onClearInstallError={pwa.clearInstallError}
+            />
             <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full whitespace-nowrap">
               Table {table.tableNumber}
             </span>
@@ -1330,38 +1348,6 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
           </div>
         </div>
       </header>
-
-      {/* Offline Connection Status Banner */}
-      {!pwa.isOnline && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="bg-amber-50 border-b border-amber-200 px-3 sm:px-4 py-2"
-        >
-          <div className="max-w-5xl mx-auto flex items-center justify-between gap-3 text-xs text-amber-900">
-            <div className="flex items-center gap-2 min-w-0">
-              <WifiOff className="w-4 h-4 text-amber-700 shrink-0" />
-              <span className="truncate font-medium">
-                You&apos;re offline — browsing cached menu. Reconnect to place orders.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                if (navigator.onLine) {
-                  void handleRefreshMenu();
-                } else {
-                  window.location.reload();
-                }
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-amber-300 text-amber-900 font-semibold shrink-0 cursor-pointer hover:bg-amber-100/60"
-            >
-              <RefreshCw className="w-3 h-3" />
-              Retry
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Main Content */}
       <main className="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-4 py-3.5 sm:py-4 space-y-3.5">
@@ -1537,154 +1523,174 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
             {/* B & C. COMPACT MOBILE FOOD CARDS WITH SWIGGY-STYLE STEPPER */}
             {activeTab !== 'categories' && (
               <>
-                {filteredMenuItems.length === 0 ? (
-                  <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
-                    <p className="text-sm font-semibold text-[#172B4D]">
-                      No dishes match your search
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchQuery('');
-                        setSelectedCategory('All');
-                        setDietFilter('all');
-                      }}
-                      className="mt-2.5 text-xs font-semibold text-[#087F5B] cursor-pointer"
-                    >
-                      Clear filters
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
-                    {filteredMenuItems.map((item) => {
-                      const inCartQty = cart
-                        .filter((ci) => ci.menuItemId === item.id)
-                        .reduce((s, ci) => s + ci.quantity, 0);
-                      const isCustomizable = hasConfiguredCustomizations(item);
-
-                      return (
-                        <article
-                          key={item.id}
-                          className={`bg-white border border-slate-200 rounded-xl p-3 flex gap-3 justify-between items-start card-interactive ${
-                            !item.available ? 'opacity-65' : ''
-                          }`}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3 relative">
+                  <AnimatePresence initial={false} mode="popLayout">
+                    {filteredMenuItems.length === 0 ? (
+                      <motion.div
+                        key="empty-menu-results"
+                        initial={reducedMotion ? false : { opacity: 0, y: 4 }}
+                        animate={reducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                        exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                        transition={{
+                          duration: reducedMotion ? 0 : MOTION_DURATIONS.normal,
+                          ease: MOTION_EASINGS.easeOutQuart,
+                        }}
+                        className="col-span-full bg-white border border-slate-200 rounded-2xl p-8 text-center"
+                      >
+                        <p className="text-sm font-semibold text-[#172B4D]">
+                          No dishes match your search
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearchQuery('');
+                            setSelectedCategory('All');
+                            setDietFilter('all');
+                          }}
+                          className="mt-2.5 text-xs font-semibold text-[#087F5B] cursor-pointer"
                         >
-                          {/* LEFT: Veg Indicator, Dish Name, Price, Concise Description & Options */}
-                          <div className="flex-1 min-w-0 flex flex-col justify-between self-stretch">
-                            <div>
+                          Clear filters
+                        </button>
+                      </motion.div>
+                    ) : (
+                      filteredMenuItems.map((item) => {
+                        const inCartQty = cart
+                          .filter((ci) => ci.menuItemId === item.id)
+                          .reduce((s, ci) => s + ci.quantity, 0);
+                        const isCustomizable = hasConfiguredCustomizations(item);
+
+                        return (
+                          <motion.article
+                            key={item.id}
+                            layout={reducedMotion ? false : 'position'}
+                            initial={reducedMotion ? false : { opacity: 0, y: 6 }}
+                            animate={reducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                            transition={{
+                              duration: reducedMotion ? 0 : MOTION_DURATIONS.normal,
+                              ease: MOTION_EASINGS.easeOutQuart,
+                            }}
+                            className={`bg-white border border-slate-200 rounded-xl p-3 flex gap-3 justify-between items-start card-interactive ${
+                              !item.available ? 'opacity-65' : ''
+                            }`}
+                          >
+                            {/* LEFT: Veg Indicator, Dish Name, Price, Concise Description & Options */}
+                            <div className="flex-1 min-w-0 flex flex-col justify-between self-stretch">
+                              <div>
+                                <button
+                                  type="button"
+                                  onClick={() => openCustomizationSheet(item, null)}
+                                  disabled={!item.available}
+                                  className="w-full text-left cursor-pointer disabled:cursor-default group"
+                                >
+                                  <div className="flex items-center gap-1.5">
+                                    <VegIndicator isVeg={item.isVeg} />
+                                    <h2 className="font-display font-bold text-[#172B4D] group-hover:text-[#087F5B] text-[14px] sm:text-[15px] leading-snug truncate transition-colors">
+                                      {item.name}
+                                    </h2>
+                                  </div>
+
+                                  <div className="mt-1 flex items-center gap-1.5">
+                                    <span className="font-mono font-bold text-[#172B4D] text-[14px] sm:text-[15px] tabular-nums">
+                                      {formatCurrency(item.price, cur)}
+                                    </span>
+                                    <span className="text-[11px] text-slate-400">
+                                      · {item.prepTimeMinutes} min
+                                      {!item.available ? ' · Sold out' : ''}
+                                    </span>
+                                  </div>
+
+                                  <p className="mt-1 text-xs text-slate-600 leading-[1.35] line-clamp-2">
+                                    {item.description}
+                                  </p>
+                                </button>
+                              </div>
+
+                              {item.available && isCustomizable && (
+                                <div className="mt-2 flex items-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => openCustomizationSheet(item, null)}
+                                    aria-label={`Customize ${item.name}`}
+                                    className="min-h-[32px] px-2.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-md inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+                                  >
+                                    <SlidersHorizontal className="w-3 h-3 text-slate-500" />
+                                    Customise
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* RIGHT: Compact Food Image + Anchored Swiggy-Style Add / Qty Stepper */}
+                            <div className="w-[96px] sm:w-[106px] shrink-0 flex flex-col items-center">
                               <button
                                 type="button"
                                 onClick={() => openCustomizationSheet(item, null)}
                                 disabled={!item.available}
-                                className="w-full text-left cursor-pointer disabled:cursor-default group"
+                                aria-label={`View details for ${item.name}`}
+                                className="w-[96px] h-[84px] sm:w-[106px] sm:h-[92px] rounded-xl overflow-hidden bg-slate-100 border border-slate-100 block cursor-pointer disabled:cursor-default"
                               >
-                                <div className="flex items-center gap-1.5">
-                                  <VegIndicator isVeg={item.isVeg} />
-                                  <h2 className="font-display font-bold text-[#172B4D] group-hover:text-[#087F5B] text-[14px] sm:text-[15px] leading-snug truncate transition-colors">
-                                    {item.name}
-                                  </h2>
-                                </div>
-
-                                <div className="mt-1 flex items-center gap-1.5">
-                                  <span className="font-mono font-bold text-[#172B4D] text-[14px] sm:text-[15px] tabular-nums">
-                                    {formatCurrency(item.price, cur)}
-                                  </span>
-                                  <span className="text-[11px] text-slate-400">
-                                    · {item.prepTimeMinutes} min
-                                    {!item.available ? ' · Sold out' : ''}
-                                  </span>
-                                </div>
-
-                                <p className="mt-1 text-xs text-slate-600 leading-[1.35] line-clamp-2">
-                                  {item.description}
-                                </p>
+                                <FoodImage
+                                  src={item.imageUrl}
+                                  alt={item.name}
+                                  className="w-full h-full"
+                                />
                               </button>
+
+                              {item.available ? (
+                                <div className="-mt-3.5 relative z-10 w-[88px] sm:w-[94px]">
+                                  {inCartQty === 0 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => handlePrimaryAddClick(item)}
+                                      aria-label={`Add ${item.name} to cart`}
+                                      className="w-full min-h-[36px] px-2.5 text-xs font-bold text-white bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.98] rounded-lg ring-2 ring-white shadow-sm cursor-pointer whitespace-nowrap transition-all touch-manipulation flex items-center justify-center"
+                                    >
+                                      + Add
+                                    </button>
+                                  ) : (
+                                    <div
+                                      className="w-full inline-flex items-center justify-between bg-[#087F5B] text-white rounded-lg ring-2 ring-white shadow-sm overflow-hidden min-h-[36px] touch-manipulation"
+                                      role="group"
+                                      aria-label={`Quantity controls for ${item.name}`}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => handleMenuCardDecrement(item)}
+                                        aria-label={`Decrease ${item.name} quantity`}
+                                        className="min-h-[36px] w-7 sm:w-8 flex items-center justify-center hover:bg-[#06674A] cursor-pointer"
+                                      >
+                                        <Minus className="w-3.5 h-3.5" />
+                                      </button>
+                                      <span
+                                        className="min-w-[20px] text-center font-mono text-xs font-bold tabular-nums"
+                                        aria-live="polite"
+                                      >
+                                        {inCartQty}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleMenuCardIncrement(item)}
+                                        aria-label={`Increase ${item.name} quantity`}
+                                        className="min-h-[36px] w-7 sm:w-8 flex items-center justify-center hover:bg-[#06674A] cursor-pointer"
+                                      >
+                                        <Plus className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="mt-1.5 text-[11px] font-semibold text-slate-400">
+                                  Sold Out
+                                </span>
+                              )}
                             </div>
-
-                            {item.available && isCustomizable && (
-                              <div className="mt-2 flex items-center">
-                                <button
-                                  type="button"
-                                  onClick={() => openCustomizationSheet(item, null)}
-                                  aria-label={`Customize ${item.name}`}
-                                  className="min-h-[32px] px-2.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-md inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
-                                >
-                                  <SlidersHorizontal className="w-3 h-3 text-slate-500" />
-                                  Customise
-                                </button>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* RIGHT: Compact Food Image + Anchored Swiggy-Style Add / Qty Stepper */}
-                          <div className="w-[96px] sm:w-[106px] shrink-0 flex flex-col items-center">
-                            <button
-                              type="button"
-                              onClick={() => openCustomizationSheet(item, null)}
-                              disabled={!item.available}
-                              aria-label={`View details for ${item.name}`}
-                              className="w-[96px] h-[84px] sm:w-[106px] sm:h-[92px] rounded-xl overflow-hidden bg-slate-100 border border-slate-100 block cursor-pointer disabled:cursor-default"
-                            >
-                              <FoodImage
-                                src={item.imageUrl}
-                                alt={item.name}
-                                className="w-full h-full"
-                              />
-                            </button>
-
-                            {item.available ? (
-                              <div className="-mt-3.5 relative z-10 w-[88px] sm:w-[94px]">
-                                {inCartQty === 0 ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => handlePrimaryAddClick(item)}
-                                    aria-label={`Add ${item.name} to cart`}
-                                    className="w-full min-h-[36px] px-2.5 text-xs font-bold text-white bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.98] rounded-lg ring-2 ring-white shadow-sm cursor-pointer whitespace-nowrap transition-all touch-manipulation flex items-center justify-center"
-                                  >
-                                    + Add
-                                  </button>
-                                ) : (
-                                  <div
-                                    className="w-full inline-flex items-center justify-between bg-[#087F5B] text-white rounded-lg ring-2 ring-white shadow-sm overflow-hidden min-h-[36px] touch-manipulation"
-                                    role="group"
-                                    aria-label={`Quantity controls for ${item.name}`}
-                                  >
-                                    <button
-                                      type="button"
-                                      onClick={() => handleMenuCardDecrement(item)}
-                                      aria-label={`Decrease ${item.name} quantity`}
-                                      className="min-h-[36px] w-7 sm:w-8 flex items-center justify-center hover:bg-[#06674A] cursor-pointer"
-                                    >
-                                      <Minus className="w-3.5 h-3.5" />
-                                    </button>
-                                    <span
-                                      className="min-w-[20px] text-center font-mono text-xs font-bold tabular-nums"
-                                      aria-live="polite"
-                                    >
-                                      {inCartQty}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleMenuCardIncrement(item)}
-                                      aria-label={`Increase ${item.name} quantity`}
-                                      className="min-h-[36px] w-7 sm:w-8 flex items-center justify-center hover:bg-[#06674A] cursor-pointer"
-                                    >
-                                      <Plus className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="mt-1.5 text-[11px] font-semibold text-slate-400">
-                                Sold Out
-                              </span>
-                            )}
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                )}
+                          </motion.article>
+                        );
+                      })
+                    )}
+                  </AnimatePresence>
+                </div>
               </>
             )}
           </>
@@ -2245,15 +2251,18 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                 </motion.div>
 
                 <PostOrderInstallPrompt
-                  visible={!pwa.isInstalled && !pwa.hintDismissed}
+                  visible={pwa.showSubtleHint && !pwa.isInstallPromptPending && !pwa.hintDismissed}
                   installStatus={pwa.installStatus}
                   isIosSafari={pwa.isIosSafari}
+                  installGuide={pwa.installGuide}
+                  installError={pwa.installError}
                   onInstallClick={() => void pwa.triggerInstall()}
                   onDismiss={pwa.dismissOneTimeHint}
                   showIosGuide={pwa.showIosGuide}
                   onCloseIosGuide={() => pwa.setShowIosGuide(false)}
                   showUnsupportedInfo={pwa.showUnsupportedInfo}
                   onCloseUnsupportedInfo={() => pwa.setShowUnsupportedInfo(false)}
+                  onClearInstallError={pwa.clearInstallError}
                 />
               </>
             )}

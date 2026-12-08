@@ -13,13 +13,10 @@ import {
   X,
 } from 'lucide-react';
 import { ServeQRLogo } from '../../components/ServeQRLogo';
+import { PwaInstallAction } from '../../components/pwa/PwaRuntime';
+import type { SuperAdminSection } from '../../domain/portalRoutes';
 
-export type SuperAdminSection =
-  | 'dashboard'
-  | 'restaurants'
-  | 'subscriptions'
-  | 'reports'
-  | 'settings';
+export type { SuperAdminSection } from '../../domain/portalRoutes';
 
 interface SuperAdminLayoutProps {
   activeSection: SuperAdminSection;
@@ -124,9 +121,9 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
   );
 
   return (
-    <div className="min-h-screen bg-[#F7F9FC] flex">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-[#F7F9FC] flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 bg-[#172B4D] text-white sticky top-0 h-screen">
+      <aside className="hidden lg:block w-64 shrink-0 bg-[#172B4D] text-white h-full overflow-y-auto">
         {renderNavContent()}
       </aside>
 
@@ -146,7 +143,7 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 flex flex-col lg:h-full lg:overflow-y-auto">
         <header className="sticky top-0 z-30 h-16 bg-white border-b border-slate-200 px-3 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
@@ -169,6 +166,7 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <PwaInstallAction />
             {backendMode && onRefresh && (
               <button
                 type="button"

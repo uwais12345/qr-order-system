@@ -1,9 +1,12 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'motion/react';
 import { parseTableQrRoute } from './domain/serveqrLogic';
+import { isPortalRoutePath } from './domain/portalRoutes';
 import { ServeQRProvider } from './store/ServeQRStore';
 import { ConfirmProvider } from './components/common/ConfirmDialog';
+import { NotificationProvider } from './components/common/NotificationProvider';
 import { AppErrorBoundary } from './components/common/AppErrorBoundary';
+import { PwaRuntimeProvider } from './components/pwa/PwaRuntime';
 import { PortalLanding } from './views/PortalLanding';
 import { adminPageTransitionVariants, customerPageTransitionVariants } from './components/common/motionTokens';
 import { AdminWorkspaceSkeleton, AuthLoginSkeleton, CustomerMenuSkeleton } from './components/common/PortalSkeletons';
@@ -43,6 +46,7 @@ function getCurrentLocationState() {
 
 const ServeQRRouter: React.FC = () => {
   const [loc, setLoc] = useState(getCurrentLocationState);
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
     const handlePopState = () => setLoc(getCurrentLocationState());
@@ -101,7 +105,7 @@ const ServeQRRouter: React.FC = () => {
     }
 
     // 2. Super Admin workspace routes: /super-admin*
-    if (loc.pathname.startsWith('/super-admin')) {
+    if (isPortalRoutePath(loc.pathname, 'super-admin')) {
       const adminFallback =
         !loc.pathname.includes('/login') && hasStaffSessionHint() ? (
           <AdminWorkspaceSkeleton />
@@ -110,22 +114,22 @@ const ServeQRRouter: React.FC = () => {
         );
       return (
         <Suspense fallback={adminFallback}>
-          <SuperAdminModule onNavigate={navigate} />
+          <SuperAdminModule pathname={loc.pathname} onNavigate={navigate} />
         </Suspense>
       );
     }
 
     // 3. Restaurant Owner workspace routes: /restaurant*
-    if (loc.pathname.startsWith('/restaurant')) {
+    if (isPortalRoutePath(loc.pathname, 'restaurant')) {
       const restaurantFallback =
         !loc.pathname.includes('/login') && hasStaffSessionHint() ? (
-          <AdminWorkspaceSkeleton />
+          <AdminWorkspaceSkeleton colorScheme="restaurant" />
         ) : (
           <AuthLoginSkeleton />
         );
       return (
         <Suspense fallback={restaurantFallback}>
-          <RestaurantOwnerModule onNavigate={navigate} />
+          <RestaurantOwnerModule pathname={loc.pathname} onNavigate={navigate} />
         </Suspense>
       );
     }
@@ -136,39 +140,49 @@ const ServeQRRouter: React.FC = () => {
 
   const routeKey = loc.pathname.startsWith('/menu')
     ? 'menu'
-    : loc.pathname.startsWith('/super-admin')
+    : isPortalRoutePath(loc.pathname, 'super-admin')
     ? 'super-admin'
-    : loc.pathname.startsWith('/restaurant')
+    : isPortalRoutePath(loc.pathname, 'restaurant')
     ? 'restaurant'
     : 'portal';
 
   const isCustomerRoute = loc.pathname.startsWith('/menu');
-  const routeVariants = isCustomerRoute ? customerPageTransitionVariants : adminPageTransitionVariants;
+  const isSuperAdminRoute = isPortalRoutePath(loc.pathname, 'super-admin');
+  const routeVariants =
+    reducedMotion || !isCustomerRoute
+      ? adminPageTransitionVariants
+      : customerPageTransitionVariants;
 
   return (
-    <AnimatePresence mode="wait">
-      <motion.div
-        key={routeKey}
-        variants={routeVariants}
-        initial="initial"
-        animate="animate"
-        exit="exit"
-        className="w-full min-h-screen"
-      >
-        {renderRoute()}
-      </motion.div>
-    </AnimatePresence>
+    <NotificationProvider enabled={!isSuperAdminRoute}>
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={routeKey}
+          variants={routeVariants}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          className="w-full min-h-screen"
+        >
+          {renderRoute()}
+        </motion.div>
+      </AnimatePresence>
+    </NotificationProvider>
   );
 };
 
 export default function App() {
   return (
-    <AppErrorBoundary>
-      <ServeQRProvider>
-        <ConfirmProvider>
-          <ServeQRRouter />
-        </ConfirmProvider>
-      </ServeQRProvider>
-    </AppErrorBoundary>
+    <MotionConfig reducedMotion="user">
+      <AppErrorBoundary>
+        <ServeQRProvider>
+          <ConfirmProvider>
+            <PwaRuntimeProvider>
+              <ServeQRRouter />
+            </PwaRuntimeProvider>
+          </ConfirmProvider>
+        </ServeQRProvider>
+      </AppErrorBoundary>
+    </MotionConfig>
   );
 }

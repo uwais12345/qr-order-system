@@ -1,7 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { DotLottieReact } from '@lottiefiles/dotlottie-react';
-import { Maximize2, Mic, MicOff, Minimize2, Plus } from 'lucide-react';
+import {
+  CircleHelp,
+  Loader2,
+  Maximize2,
+  Mic,
+  MicOff,
+  Minimize2,
+  Plus,
+  X,
+} from 'lucide-react';
+import { useNotification } from '../../components/common/NotificationProvider';
 import { formatOrderDisplayId, scopeOrdersByRestaurant } from '../../domain/serveqrLogic';
 import type { Order, OrderStatus, Restaurant } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
@@ -88,6 +98,7 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
   const [mobileTab, setMobileTab] = useState<OrderStatus>('Pending');
   const [rejectTargetOrder, setRejectTargetOrder] = useState<Order | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isVoiceHelpOpen, setIsVoiceHelpOpen] = useState(false);
   const kdsContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -123,7 +134,12 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
   const liveOrders = scopeOrdersByRestaurant(state.orders, restaurant.id);
   const orders = useMemo(() => [...liveOrders, ...sampleOrders], [liveOrders, sampleOrders]);
 
-  const handleKdsStatusUpdate = (orderId: string, nextStatus: OrderStatus, reason?: string, options?: { rejectPending?: boolean }) => {
+  const handleKdsStatusUpdate = (
+    orderId: string,
+    nextStatus: OrderStatus,
+    reason?: string,
+    options?: { rejectPending?: boolean; waitForServer?: boolean }
+  ) => {
     if (sampleOrders.some((s) => s.id === orderId)) {
       setSampleOrders((prev) =>
         prev.map((o) =>
@@ -132,9 +148,9 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
             : o
         )
       );
-      return;
+      return Promise.resolve({ success: true as const });
     }
-    updateOrderStatus(orderId, nextStatus, reason, options);
+    return updateOrderStatus(orderId, nextStatus, reason, options);
   };
   const activeKitchenCount = orders.filter((o) =>
     ['Pending', 'Accepted', 'Preparing', 'Ready'].includes(o.status)
@@ -189,8 +205,10 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
 
   const {
     isSupported: isVoiceSupported,
+    isStarting: isVoiceStarting,
     isListening: isVoiceListening,
     isVoiceActive,
+    isProcessing: isVoiceProcessing,
     lastHeard: voiceLastHeard,
     language: voiceLanguage,
     setLanguage: setVoiceLanguage,
@@ -198,10 +216,31 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
   } = useKdsVoiceControl({
     orders,
     getDisplayId: formatOrderDisplayId,
-    onUpdateStatus: (orderId, nextStatus) => {
-      handleKdsStatusUpdate(orderId, nextStatus);
-    },
+    onUpdateStatus: (orderId, nextStatus) =>
+      handleKdsStatusUpdate(
+        orderId,
+        nextStatus,
+        nextStatus === 'Cancelled'
+          ? 'Rejected by kitchen staff via voice command'
+          : undefined,
+        {
+          ...(nextStatus === 'Cancelled' ? { rejectPending: true } : {}),
+          waitForServer: true,
+        }
+      ),
   });
+  const isVoiceEnabled = isVoiceStarting || isVoiceListening;
+
+  const { notify } = useNotification();
+
+  useEffect(() => {
+    if (!voiceLastHeard) return;
+    if (voiceLastHeard.status !== 'success' && voiceLastHeard.status !== 'error') return;
+    notify({
+      type: voiceLastHeard.status === 'error' ? 'warning' : 'success',
+      message: voiceLastHeard.text,
+    });
+  }, [notify, voiceLastHeard]);
 
   const activeMobileCol = KDS_COLUMNS.find((c) => c.status === mobileTab) ?? KDS_COLUMNS[0];
   const activeMobileOrders = orders
@@ -217,14 +256,14 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
         {/* Ticket Header */}
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
           <div className="min-w-0">
-            <span className="font-mono text-base font-extrabold text-[#172B4D] tracking-tight">
+            <span className="font-mono text-base font-extrabold text-[#161412] tracking-tight">
               {formatOrderDisplayId(order)}
             </span>
             <p className="text-xs font-medium text-slate-500 truncate mt-0.5">
               {order.customerName || 'Table Guest'}
             </p>
           </div>
-          <span className="px-2.5 py-1 rounded-md bg-[#172B4D] text-white font-mono font-bold text-xs shrink-0">
+          <span className="px-2.5 py-1 rounded-md bg-[#161412] text-white font-mono font-bold text-xs shrink-0">
             T-{order.tableNumber}
           </span>
         </div>
@@ -245,11 +284,11 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
               </div>
               <div className="p-2.5 space-y-1 bg-white">
                 <div className="flex items-start justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-display font-bold text-sm text-[#172B4D] leading-snug min-w-0">
+                  <span className="inline-flex items-center gap-1.5 font-display font-bold text-sm text-[#161412] leading-snug min-w-0">
                     <VegIndicator isVeg={item.isVeg} />
                     <span className="break-words">{item.name}</span>
                   </span>
-                  <span className="px-2 py-0.5 rounded-md bg-slate-100 font-mono font-extrabold text-sm text-[#172B4D] tabular-nums shrink-0">
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 font-mono font-extrabold text-sm text-[#161412] tabular-nums shrink-0">
                     ×{item.quantity}
                   </span>
                 </div>
@@ -326,8 +365,8 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
       </AnimatePresence>
 
       {/* Compact Workstation Header */}
-      <div className="relative overflow-hidden bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-        {isVoiceListening && (
+      <div className="relative overflow-hidden bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 shrink-0">
+        {isVoiceEnabled && (
           <div
             aria-hidden="true"
             className="absolute top-0 left-0 right-0 h-[3px] gemini-voice-bar"
@@ -336,124 +375,171 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-          {voiceLastHeard && (
-            <span
-              className={`hidden md:inline-flex items-center px-2 py-1 rounded-lg text-xs font-medium border max-w-[200px] truncate ${
-                voiceLastHeard.ok
-                  ? 'bg-emerald-50 text-[#087F5B] border-emerald-200'
-                  : 'bg-slate-50 text-slate-600 border-slate-200'
-              }`}
-              title={voiceLastHeard.text}
-            >
-              {voiceLastHeard.text}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={handleAddSampleOrder}
-            title="Add a sample order to New Orders for KDS testing"
-            className="inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1.5 text-xs font-semibold text-[#172B4D] bg-white hover:bg-slate-50 border border-slate-200 rounded-lg cursor-pointer transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5 text-[#087F5B]" />
-            <span>Sample</span>
-          </button>
-              <h2 className="font-display text-base sm:text-lg font-bold text-[#172B4D] tracking-tight truncate">
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#161412] tracking-tight truncate">
                 Kitchen Display
               </h2>
               <span className="text-xs text-slate-400 hidden sm:inline">·</span>
               <span className="text-xs font-medium text-slate-600 hidden sm:inline truncate">
                 {restaurant.name}
               </span>
-              <span className="px-2 py-0.5 rounded-md bg-[#172B4D] text-white font-mono text-xs font-bold tabular-nums">
+              <span className="px-2 py-0.5 rounded-md bg-[#161412] text-white font-mono text-xs font-bold tabular-nums">
                 {activeKitchenCount} Active
               </span>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {voiceLastHeard && (
-            <span
-              className={`hidden md:inline-flex items-center px-2 py-1 rounded-lg text-xs font-medium border max-w-[200px] truncate ${
-                voiceLastHeard.ok
-                  ? 'bg-emerald-50 text-[#087F5B] border-emerald-200'
-                  : 'bg-slate-50 text-slate-600 border-slate-200'
-              }`}
-              title={voiceLastHeard.text}
+        <div className="w-full min-w-0 sm:w-auto">
+          <div className="flex w-full min-w-0 flex-wrap items-center justify-start gap-2 sm:justify-end">
+            <button
+              type="button"
+              onClick={handleAddSampleOrder}
+              title="Add a sample order to New Orders for KDS testing"
+              className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#161412] transition-colors hover:bg-slate-50"
             >
-              {voiceLastHeard.text}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={handleAddSampleOrder}
-            title="Add a sample order to New Orders for KDS testing"
-            className="inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1.5 text-xs font-semibold text-[#172B4D] bg-white hover:bg-slate-50 border border-slate-200 rounded-lg cursor-pointer transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5 text-[#087F5B]" />
-            <span>Sample</span>
-          </button>
-          {isVoiceSupported && (
-            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden">
-              <button
-                type="button"
-                onClick={toggleVoiceListening}
-                title={
-                  isVoiceListening
-                    ? 'Stop voice commands'
-                    : voiceLanguage === 'ta-IN'
-                      ? 'Tamil voice commands (e.g., "ஆர்டர் 1037 ரெடி")'
-                      : 'English voice commands (e.g., "Ready 1037")'
-                }
-                aria-label={isVoiceListening ? 'Disable KDS voice commands' : 'Enable KDS voice commands'}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                  isVoiceListening
-                    ? 'bg-[#087F5B] text-white'
-                    : 'bg-white text-[#172B4D] hover:bg-slate-50'
-                }`}
-              >
-                {isVoiceListening ? (
-                  <>
-                    <Mic className="w-3.5 h-3.5 animate-pulse" />
-                    <span>Listening</span>
-                  </>
-                ) : (
-                  <>
-                    <MicOff className="w-3.5 h-3.5 text-slate-500" />
-                    <span className="hidden sm:inline">Voice</span>
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setVoiceLanguage(voiceLanguage === 'en-IN' ? 'ta-IN' : 'en-IN')}
-                title="Switch voice recognition language (English / Tamil)"
-                aria-label="Switch voice language"
-                className="px-2 py-1 text-[11px] font-bold border-l border-slate-200 bg-slate-50 hover:bg-slate-100 text-[#172B4D] cursor-pointer transition-colors"
-              >
-                {voiceLanguage === 'ta-IN' ? 'தமிழ்' : 'EN'}
-              </button>
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => void toggleFullscreen()}
-            aria-label={isFullscreen ? 'Exit fullscreen KDS' : 'Enter fullscreen KDS'}
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 text-xs font-semibold text-[#172B4D] bg-white hover:bg-slate-50 border border-slate-200 rounded-lg cursor-pointer transition-colors"
-          >
-            {isFullscreen ? (
+              <Plus className="h-3.5 w-3.5 text-[#087F5B]" />
+              <span>Sample</span>
+            </button>
+            {isVoiceSupported ? (
               <>
-                <Minimize2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Exit Fullscreen</span>
+                <div className="inline-flex items-center overflow-hidden rounded-lg border border-slate-200 bg-white">
+                  <button
+                    type="button"
+                    onClick={toggleVoiceListening}
+                    title={
+                      isVoiceEnabled
+                        ? 'Stop voice commands'
+                        : voiceLanguage === 'ta-IN'
+                          ? 'Tamil voice commands (e.g., "ஆர்டர் 1037 ரெடி")'
+                          : 'English voice commands (e.g., "Ready 1037")'
+                    }
+                    aria-label={
+                      isVoiceEnabled ? 'Disable KDS voice commands' : 'Enable KDS voice commands'
+                    }
+                    className={`inline-flex min-h-10 w-[100px] shrink-0 items-center justify-center gap-1.5 px-2.5 py-1 text-xs font-semibold transition-colors ${
+                      isVoiceEnabled || isVoiceProcessing
+                        ? 'bg-[#087F5B] text-white'
+                        : 'bg-white text-[#161412] hover:bg-slate-50'
+                    }`}
+                  >
+                    {isVoiceProcessing ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Processing</span>
+                      </>
+                    ) : isVoiceStarting ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Starting</span>
+                      </>
+                    ) : isVoiceListening ? (
+                      <>
+                        <Mic className="h-3.5 w-3.5 animate-pulse" />
+                        <span>Listening</span>
+                      </>
+                    ) : (
+                      <>
+                        <MicOff className="h-3.5 w-3.5 text-slate-500" />
+                        <span>Voice</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVoiceLanguage(voiceLanguage === 'en-IN' ? 'ta-IN' : 'en-IN')}
+                    title="Switch voice recognition language (English / Tamil)"
+                    aria-label="Switch voice language"
+                    className="min-h-10 w-12 shrink-0 border-l border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-[#161412] transition-colors hover:bg-slate-100"
+                  >
+                    {voiceLanguage === 'ta-IN' ? 'தமிழ்' : 'EN'}
+                  </button>
+                </div>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setIsVoiceHelpOpen((open) => !open)}
+                    aria-label="Voice command help"
+                    aria-expanded={isVoiceHelpOpen}
+                    aria-controls="kds-voice-help"
+                    title="Voice command examples"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-[#161412]"
+                  >
+                    <CircleHelp className="h-4 w-4" />
+                  </button>
+                  <AnimatePresence>
+                    {isVoiceHelpOpen && (
+                      <motion.div
+                        id="kds-voice-help"
+                        role="dialog"
+                        aria-labelledby="kds-voice-help-title"
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') setIsVoiceHelpOpen(false);
+                        }}
+                        initial={{ opacity: 0, y: -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={{ duration: 0.15 }}
+                        className="absolute right-0 top-full z-[70] mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-3.5 text-left shadow-lg"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <h3
+                            id="kds-voice-help-title"
+                            className="text-sm font-semibold text-[#161412]"
+                          >
+                            Voice commands
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={() => setIsVoiceHelpOpen(false)}
+                            aria-label="Close voice command help"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                        <ul className="mt-2 space-y-1.5 text-xs leading-5 text-slate-700">
+                          <li>Accept order 1 · Order 1 accepted</li>
+                          <li>Order 1 start preparing</li>
+                          <li>Order 1 ready · Serve order 1</li>
+                          <li>Reject order 1 · Accept table T01</li>
+                          <li>Order 1 ah accept pannu</li>
+                        </ul>
+                        <p className="mt-2 border-t border-slate-100 pt-2 text-[11px] leading-4 text-slate-500">
+                          Say the displayed number clearly. Tanglish accuracy depends on your
+                          browser’s speech recognition.
+                        </p>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
               </>
             ) : (
-              <>
-                <Maximize2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Fullscreen</span>
-              </>
+              <span
+                title="Voice commands need a browser with speech recognition support and a secure context (HTTPS or localhost)."
+                className="inline-flex min-h-10 items-center px-2.5 text-xs font-medium text-slate-500"
+              >
+                Voice unavailable
+              </span>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={() => void toggleFullscreen()}
+              aria-label={isFullscreen ? 'Exit fullscreen KDS' : 'Enter fullscreen KDS'}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#161412] transition-colors hover:bg-slate-50"
+            >
+              {isFullscreen ? (
+                <>
+                  <Minimize2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Exit Fullscreen</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Fullscreen</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -475,8 +561,8 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
                 aria-selected={isSelected}
                 onClick={() => setMobileTab(col.status)}
                 className={`relative flex items-center justify-center gap-2 min-h-[42px] px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer select-none ${isSelected
-                    ? 'font-bold text-[#172B4D]'
-                    : 'font-medium text-slate-600 hover:text-[#172B4D]'
+                    ? 'font-bold text-[#161412]'
+                    : 'font-medium text-slate-600 hover:text-[#161412]'
                   }`}
               >
                 {isSelected && (
@@ -489,7 +575,7 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
                 <span className="relative z-10 truncate">{col.title}</span>
                 <span
                   className={`relative z-10 font-mono text-[11px] font-bold tabular-nums px-1.5 py-0.5 rounded-full ${count > 0
-                      ? 'bg-slate-200/90 text-[#172B4D]'
+                      ? 'bg-slate-200/90 text-[#161412]'
                       : isSelected
                         ? 'text-slate-500'
                         : 'text-slate-400'

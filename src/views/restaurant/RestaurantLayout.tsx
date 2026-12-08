@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -23,24 +23,17 @@ import {
 } from 'lucide-react';
 import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
 import { ServeQRLogo } from '../../components/ServeQRLogo';
+import { PwaInstallAction } from '../../components/pwa/PwaRuntime';
+import { useConfirm } from '../../components/common/ConfirmDialog';
 import {
   computeSubscriptionValidity,
   isRestaurantOrderingAvailable,
 } from '../../domain/serveqrLogic';
+import type { RestaurantSection } from '../../domain/portalRoutes';
 import type { Restaurant } from '../../domain/types';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
-export type RestaurantSection =
-  | 'dashboard'
-  | 'menu'
-  | 'tables'
-  | 'qr'
-  | 'orders'
-  | 'kds'
-  | 'billing'
-  | 'reports'
-  | 'subscription'
-  | 'settings';
+export type { RestaurantSection } from '../../domain/portalRoutes';
 
 interface RestaurantLayoutProps {
   restaurant: Restaurant;
@@ -118,9 +111,9 @@ export const RestaurantLayout: React.FC<RestaurantLayoutProps> = ({
   children,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
-  const [isSigningOut, setIsSigningOut] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const { confirm } = useConfirm();
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return sessionStorage.getItem('serveqr_sidebar_collapsed') === '1';
@@ -128,7 +121,7 @@ export const RestaurantLayout: React.FC<RestaurantLayoutProps> = ({
       return false;
     }
   });
-  useBodyScrollLock(mobileMenuOpen || signOutConfirmOpen);
+  useBodyScrollLock(mobileMenuOpen);
 
   const toggleSidebar = () => {
     setSidebarCollapsed((prev) => {
@@ -213,27 +206,33 @@ export const RestaurantLayout: React.FC<RestaurantLayoutProps> = ({
   };
 
   useEffect(() => {
-    if (!mobileMenuOpen && !signOutConfirmOpen) return;
+    if (!mobileMenuOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (signOutConfirmOpen && !isSigningOut) {
-        setSignOutConfirmOpen(false);
-        return;
-      }
-      if (mobileMenuOpen) {
-        setMobileMenuOpen(false);
-      }
+      setMobileMenuOpen(false);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [mobileMenuOpen, signOutConfirmOpen, isSigningOut]);
+  }, [mobileMenuOpen]);
 
   const handleConfirmSignOut = () => {
-    if (isSigningOut) return;
-    setIsSigningOut(true);
-    setSignOutConfirmOpen(false);
     setMobileMenuOpen(false);
     onLogout();
+  };
+
+  const handleRequestSignOut = async () => {
+    const returnToMobileMenu = mobileMenuOpen;
+    setMobileMenuOpen(false);
+    await confirm({
+      title: 'Sign Out?',
+      description: 'Are you sure you want to sign out of your account?',
+      variant: 'destructive',
+      colorScheme: 'restaurant',
+      confirmLabel: 'Sign Out',
+      cancelLabel: 'Cancel',
+      returnFocus: returnToMobileMenu ? () => mobileMenuButtonRef.current : undefined,
+      onConfirm: handleConfirmSignOut,
+    });
   };
 
   const visibleGroups = OWNER_NAV_GROUPS.map((group) => ({
@@ -348,10 +347,7 @@ export const RestaurantLayout: React.FC<RestaurantLayoutProps> = ({
         </div>
         <button
           type="button"
-          onClick={() => {
-            setMobileMenuOpen(false);
-            setSignOutConfirmOpen(true);
-          }}
+          onClick={() => void handleRequestSignOut()}
           className="w-full flex items-center gap-3 px-3.5 py-2.5 min-h-[44px] rounded-lg text-sm font-medium text-slate-300 hover:bg-white/8 hover:text-white transition-colors cursor-pointer"
         >
           <LogOut className="w-4 h-4 shrink-0" />
@@ -362,10 +358,10 @@ export const RestaurantLayout: React.FC<RestaurantLayoutProps> = ({
   );
 
   return (
-    <div className="min-h-screen min-h-[100dvh] bg-[#EFF3F8] flex overflow-x-clip">
+    <div className="min-h-screen min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden bg-[#EFF3F8] flex overflow-x-clip">
       <aside
         aria-hidden={sidebarCollapsed}
-        className={`hidden lg:flex lg:flex-col shrink-0 bg-[#172B4D] text-white sticky top-0 self-start h-screen h-[100dvh] no-print transition-[width] duration-200 ease-out overflow-hidden ${
+        className={`hidden lg:flex lg:flex-col shrink-0 bg-[#161412] text-white h-full no-print transition-[width] duration-200 ease-out overflow-hidden ${
           sidebarCollapsed ? 'lg:w-0' : 'lg:w-64'
         }`}
       >
@@ -393,7 +389,7 @@ export const RestaurantLayout: React.FC<RestaurantLayoutProps> = ({
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'tween', duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-              className="fixed inset-y-0 left-0 z-10 w-64 max-w-[85vw] bg-[#172B4D] text-white h-full shadow-2xl overflow-y-auto overscroll-contain no-scrollbar"
+              className="fixed inset-y-0 left-0 z-10 w-64 max-w-[85vw] bg-[#161412] text-white h-full shadow-2xl overflow-y-auto overscroll-contain no-scrollbar"
             >
               {renderSidebar()}
             </motion.aside>
@@ -401,165 +397,109 @@ export const RestaurantLayout: React.FC<RestaurantLayoutProps> = ({
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {signOutConfirmOpen && (
-          <motion.div
-            key="signout-confirm-dialog"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="signout-dialog-title"
-            aria-describedby="signout-dialog-desc"
-            className="fixed inset-0 z-[100] flex items-center justify-center p-4 no-print overscroll-contain"
-          >
-            <div
-              className="fixed inset-0 bg-slate-900/40 backdrop-blur-[4px]"
-              onClick={() => {
-                if (!isSigningOut) setSignOutConfirmOpen(false);
-              }}
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 1.06 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.96 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              className="relative z-10 w-full max-w-[300px] bg-white/95 backdrop-blur-2xl border border-slate-200/80 rounded-2xl shadow-2xl px-5 pt-5 pb-4 text-center"
-            >
-              <h2
-                id="signout-dialog-title"
-                className="font-display text-[17px] font-bold text-[#172B4D] tracking-tight"
+      <div className="flex-1 min-w-0 flex flex-col lg:h-full lg:overflow-y-auto">
+        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-xl border-b border-slate-300 no-print">
+          <div className="mx-auto flex h-full w-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                ref={mobileMenuButtonRef}
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-[#161412] cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg"
+                aria-label="Open restaurant menu"
               >
-                Sign Out?
-              </h2>
-              <p
-                id="signout-dialog-desc"
-                className="mt-1.5 text-[13px] text-slate-600 leading-relaxed"
-              >
-                Are you sure you want to sign out of your account?
-              </p>
-              <div className="mt-4 grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  disabled={isSigningOut}
-                  onClick={() => setSignOutConfirmOpen(false)}
-                  className="h-10 px-3 text-[13px] font-semibold text-[#172B4D] bg-slate-100 hover:bg-slate-200/80 active:scale-[0.98] rounded-xl transition-all cursor-pointer disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={isSigningOut}
-                  onClick={handleConfirmSignOut}
-                  className="h-10 px-3 text-[13px] font-semibold text-white bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50"
-                >
-                  Sign Out
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-xl border-b border-slate-300 px-4 sm:px-6 flex items-center justify-between gap-4 no-print">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-[#172B4D] cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg"
-              aria-label="Open restaurant menu"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              title={sidebarCollapsed ? 'Show Sidebar' : 'Hide Sidebar'}
-              aria-label={sidebarCollapsed ? 'Show navigation sidebar' : 'Hide navigation sidebar'}
-              className="hidden lg:inline-flex items-center justify-center w-9 h-9 text-[#172B4D] bg-white border border-slate-300 hover:bg-slate-50 active:scale-[0.98] rounded-lg transition-all cursor-pointer shrink-0"
-            >
-              {sidebarCollapsed ? (
-                <PanelLeftOpen className="w-4 h-4 text-[#087F5B]" />
-              ) : (
-                <PanelLeftClose className="w-4 h-4 text-slate-600" />
-              )}
-            </button>
-            <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="text-slate-400 hidden sm:inline truncate">{restaurant.name}</span>
-              <span className="text-slate-300 hidden sm:inline">/</span>
-              <h1 className="font-display font-bold text-[#172B4D] truncate">{activeNavLabel}</h1>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {backendMode && onRefresh && (
+                <Menu className="w-5 h-5" />
+              </button>
               <button
                 type="button"
-                onClick={onRefresh}
-                disabled={backendSyncing}
-                aria-label="Sync workspace data with server"
-                className="inline-flex items-center gap-1.5 px-3 h-9 text-xs font-semibold text-[#172B4D] bg-white border border-slate-300 hover:bg-slate-50 active:scale-[0.98] disabled:opacity-60 rounded-lg transition-all whitespace-nowrap cursor-pointer"
+                onClick={toggleSidebar}
+                title={sidebarCollapsed ? 'Show Sidebar' : 'Hide Sidebar'}
+                aria-label={sidebarCollapsed ? 'Show navigation sidebar' : 'Hide navigation sidebar'}
+                className="hidden lg:inline-flex items-center justify-center w-9 h-9 text-[#161412] bg-white border border-slate-300 hover:bg-slate-50 active:scale-[0.98] rounded-lg transition-all cursor-pointer shrink-0"
               >
-                <RefreshCw className={`w-3.5 h-3.5 text-[#087F5B] ${backendSyncing ? 'animate-spin' : ''}`} />
-                <span className="hidden sm:inline">{backendSyncing ? 'Syncing...' : 'Sync'}</span>
+                {sidebarCollapsed ? (
+                  <PanelLeftOpen className="w-4 h-4 text-[#087F5B]" />
+                ) : (
+                  <PanelLeftClose className="w-4 h-4 text-slate-600" />
+                )}
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => onSelectSection('kds')}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-[#172B4D] bg-white border border-slate-300 hover:bg-slate-50 active:scale-[0.98] rounded-lg transition-all whitespace-nowrap cursor-pointer"
-            >
-              <ChefHat className="w-4 h-4 text-[#087F5B]" />
-              Kitchen Display
-            </button>
-            <button
-              type="button"
-              onClick={toggleFullscreen}
-              title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-              aria-label={isFullscreen ? 'Exit fullscreen mode' : 'Enter fullscreen mode'}
-              className="inline-flex items-center justify-center w-9 h-9 text-[#172B4D] bg-white border border-slate-300 hover:bg-slate-50 active:scale-[0.98] rounded-lg transition-all cursor-pointer"
-            >
-              {isFullscreen ? (
-                <Minimize2 className="w-4 h-4 text-[#087F5B]" />
-              ) : (
-                <Maximize2 className="w-4 h-4 text-slate-600" />
+              <div className="flex items-center gap-2 text-sm min-w-0">
+                <span className="text-slate-400 hidden sm:inline truncate">{restaurant.name}</span>
+                <span className="text-slate-300 hidden sm:inline">/</span>
+                <h1 className="font-display font-bold text-[#161412] truncate">{activeNavLabel}</h1>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {staffRole !== 'KITCHEN' && <PwaInstallAction mode="restaurant" />}
+              {backendMode && onRefresh && (
+                <button
+                  type="button"
+                  onClick={onRefresh}
+                  disabled={backendSyncing}
+                  aria-label="Sync workspace data with server"
+                  className="inline-flex items-center gap-1.5 px-3 h-9 text-xs font-semibold text-[#161412] bg-white border border-slate-300 hover:bg-slate-50 active:scale-[0.98] disabled:opacity-60 rounded-lg transition-all whitespace-nowrap cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 text-[#087F5B] ${backendSyncing ? 'animate-spin' : ''}`} />
+                  <span className="hidden sm:inline">{backendSyncing ? 'Syncing...' : 'Sync'}</span>
+                </button>
               )}
-            </button>
+              <button
+                type="button"
+                onClick={() => onSelectSection('kds')}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-[#161412] bg-white border border-slate-300 hover:bg-slate-50 active:scale-[0.98] rounded-lg transition-all whitespace-nowrap cursor-pointer"
+              >
+                <ChefHat className="w-4 h-4 text-[#087F5B]" />
+                Kitchen Display
+              </button>
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                aria-label={isFullscreen ? 'Exit fullscreen mode' : 'Enter fullscreen mode'}
+                className="inline-flex items-center justify-center w-9 h-9 text-[#161412] bg-white border border-slate-300 hover:bg-slate-50 active:scale-[0.98] rounded-lg transition-all cursor-pointer"
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="w-4 h-4 text-[#087F5B]" />
+                ) : (
+                  <Maximize2 className="w-4 h-4 text-slate-600" />
+                )}
+              </button>
+            </div>
           </div>
         </header>
 
         {backendMode && backendError && (
           <div
             role="alert"
-            className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3 text-xs text-amber-950 no-print"
+            className="bg-amber-50 border-b border-amber-200 text-xs text-amber-950 no-print"
           >
-            <div className="flex items-center gap-2 min-w-0">
-              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-              <span className="truncate font-medium">Server sync error: {backendError}</span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {onRefresh && (
-                <button
-                  type="button"
-                  onClick={onRefresh}
-                  className="font-bold text-amber-800 hover:text-amber-950 underline cursor-pointer"
-                >
-                  Retry
-                </button>
-              )}
-              {onDismissError && (
-                <button
-                  type="button"
-                  onClick={onDismissError}
-                  aria-label="Dismiss server error"
-                  className="p-1 text-amber-700 hover:text-amber-950 cursor-pointer rounded"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+            <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
+              <div className="flex min-w-0 items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span className="truncate font-medium">Server sync error: {backendError}</span>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {onRefresh && (
+                  <button
+                    type="button"
+                    onClick={onRefresh}
+                    className="font-bold text-amber-800 hover:text-amber-950 underline cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                )}
+                {onDismissError && (
+                  <button
+                    type="button"
+                    onClick={onDismissError}
+                    aria-label="Dismiss server error"
+                    className="p-1 text-amber-700 hover:text-amber-950 cursor-pointer rounded"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -568,31 +508,29 @@ export const RestaurantLayout: React.FC<RestaurantLayoutProps> = ({
         {!orderingActive && (
           <div
             role="alert"
-            className="bg-red-50 border-b border-red-200 px-4 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 no-print"
+            className="bg-red-50 border-b border-red-200 no-print"
           >
-            <div className="flex items-start sm:items-center gap-2.5 text-xs text-red-900">
-              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5 sm:mt-0" />
-              <span>
-                <strong>Subscription {validity.effectiveStatus}:</strong> New customer QR orders
-                are temporarily disabled. You can still view historical orders, reports, and
-                subscription details.
-              </span>
+            <div className="mx-auto flex w-full max-w-7xl flex-col justify-between gap-2 px-4 py-3 sm:flex-row sm:items-center sm:px-6 lg:px-8">
+              <div className="flex items-start gap-2.5 text-xs text-red-900 sm:items-center">
+                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5 sm:mt-0" />
+                <span>
+                  <strong>Subscription {validity.effectiveStatus}:</strong> New customer QR orders
+                  are temporarily disabled. You can still view historical orders, reports, and
+                  subscription details.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onSelectSection('subscription')}
+                className="text-xs font-bold text-red-700 hover:text-red-900 underline self-start sm:self-auto cursor-pointer whitespace-nowrap"
+              >
+                View My Plan
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => onSelectSection('subscription')}
-              className="text-xs font-bold text-red-700 hover:text-red-900 underline self-start sm:self-auto cursor-pointer whitespace-nowrap"
-            >
-              View My Plan
-            </button>
           </div>
         )}
 
-        <main
-          className={`flex-1 p-4 sm:p-6 lg:p-8 w-full mx-auto min-w-0 ${
-            sidebarCollapsed ? 'max-w-full' : 'max-w-7xl'
-          }`}
-        >
+        <main className="mx-auto w-full max-w-7xl min-w-0 flex-1 px-4 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
           {children}
         </main>
       </div>

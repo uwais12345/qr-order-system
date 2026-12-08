@@ -4,12 +4,12 @@
  * ======================
  * Safe, versioned caching strategy:
  * - Never caches API requests (/api/*), Socket.IO (/socket.io/*), health checks, or non-GET methods.
- * - Never caches auth tokens, checkout responses, or payment payloads.
+ * - Only caches public app-shell assets and responses without private/no-store directives.
  * - Pre-caches minimal app shell + offline fallback.
- * - Cleans up old cache versions automatically on activate.
+ * - Activates updates only after the user requests them.
  */
 
-const SW_VERSION = 'v1';
+const SW_VERSION = 'v2';
 const SHELL_CACHE = `serveqr-shell-${SW_VERSION}`;
 const ASSET_CACHE = `serveqr-assets-${SW_VERSION}`;
 
@@ -18,8 +18,12 @@ const PRECACHE_URLS = [
   '/index.html',
   '/offline.html',
   '/manifest.webmanifest',
+  '/favicon.ico',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/icons/icon-maskable-192.png',
+  '/icons/icon-maskable-512.png',
+  '/icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -27,8 +31,13 @@ self.addEventListener('install', (event) => {
     caches
       .open(SHELL_CACHE)
       .then((cache) => cache.addAll(PRECACHE_URLS))
-      .then(() => self.skipWaiting())
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    event.waitUntil(self.skipWaiting());
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -39,7 +48,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys.map((key) => {
-            if (!validCaches.has(key)) {
+            if (key.startsWith('serveqr-') && !validCaches.has(key)) {
               return caches.delete(key);
             }
             return Promise.resolve(false);
@@ -52,9 +61,12 @@ self.addEventListener('activate', (event) => {
 
 function isBypassPath(pathname) {
   return (
+    pathname === '/api' ||
     pathname.startsWith('/api/') ||
+    pathname === '/socket.io' ||
     pathname.startsWith('/socket.io/') ||
-    pathname === '/health'
+    pathname === '/health' ||
+    pathname.startsWith('/health/')
   );
 }
 
@@ -63,8 +75,34 @@ function isStaticAsset(pathname) {
     pathname.startsWith('/assets/') ||
     pathname.startsWith('/icons/') ||
     pathname.startsWith('/src/assets/') ||
-    /\.(?:js|css|png|jpg|jpeg|webp|svg|ico|woff2?)$/i.test(pathname)
+    pathname === '/favicon.ico'
   );
+}
+
+function isCacheableResponse(response) {
+  if (
+    !response ||
+    response.status !== 200 ||
+    !response.ok ||
+    response.type === 'opaque' ||
+    response.redirected
+  ) {
+    return false;
+  }
+  const cacheControl = response.headers.get('Cache-Control') || '';
+  return (
+    !/\b(?:private|no-store)\b/i.test(cacheControl) &&
+    !response.headers.has('Set-Cookie')
+  );
+}
+
+function hasSensitiveQuery(url) {
+  for (const key of url.searchParams.keys()) {
+    if (/(?:token|auth|session|credential|secret|password|code|signature)/i.test(key)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 self.addEventListener('fetch', (event) => {
@@ -78,6 +116,9 @@ self.addEventListener('fetch', (event) => {
   // Only handle same-origin requests; never cache third-party payment SDKs or APIs
   if (url.origin !== self.location.origin) return;
 
+  // Authenticated requests and tokenized URLs must never enter the public asset cache.
+  if (request.headers.has('Authorization') || hasSensitiveQuery(url)) return;
+
   // Never cache private/authenticated API, Socket.IO, or health endpoints
   if (isBypassPath(url.pathname)) return;
 
@@ -85,10 +126,14 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
-        .then((response) => {
-          if (response && response.ok) {
-            const clone = response.clone();
-            caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', clone)).catch(() => {});
+        .then(async (response) => {
+          if (isCacheableResponse(response)) {
+            try {
+              const cache = await caches.open(SHELL_CACHE);
+              await cache.put('/index.html', response.clone());
+            } catch (error) {
+              console.warn('ServeQR could not update the offline app shell cache.', error);
+            }
           }
           return response;
         })
@@ -110,17 +155,24 @@ self.addEventListener('fetch', (event) => {
 
   // Static assets: Stale-While-Revalidate for fast loads & safe updates
   if (isStaticAsset(url.pathname)) {
+    const networkPromise = fetch(request)
+      .then(async (response) => {
+        if (isCacheableResponse(response)) {
+          try {
+            const cache = await caches.open(ASSET_CACHE);
+            await cache.put(request, response.clone());
+          } catch (error) {
+            console.warn('ServeQR could not update its public asset cache.', error);
+          }
+        }
+        return response;
+      })
+      .catch(() => null);
+
+    event.waitUntil(networkPromise.then(() => undefined));
     event.respondWith(
       caches.open(ASSET_CACHE).then(async (cache) => {
         const cached = await cache.match(request);
-        const networkPromise = fetch(request)
-          .then((response) => {
-            if (response && response.ok) {
-              cache.put(request, response.clone()).catch(() => {});
-            }
-            return response;
-          })
-          .catch(() => null);
 
         if (cached) {
           return cached;
@@ -128,6 +180,13 @@ self.addEventListener('fetch', (event) => {
         const networkRes = await networkPromise;
         return (
           networkRes ||
+          new Response('', { status: 504, statusText: 'Offline asset unavailable' })
+        );
+      }).catch(async (error) => {
+        console.warn('ServeQR could not read its public asset cache.', error);
+        const networkResponse = await networkPromise;
+        return (
+          networkResponse ||
           new Response('', { status: 504, statusText: 'Offline asset unavailable' })
         );
       })
