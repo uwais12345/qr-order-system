@@ -421,7 +421,7 @@ export const PwaInstallAction: React.FC<PwaInstallActionProps> = ({ mode = 'defa
                 aria-modal="true"
                 aria-labelledby="restaurant-pwa-install-title"
                 aria-describedby="restaurant-pwa-install-description"
-                className="max-h-[min(90vh,760px)] w-full max-w-lg overflow-y-auto rounded-[26px] border border-white/70 bg-white p-5 shadow-[0_24px_80px_rgba(15,23,42,0.22)] sm:p-7"
+                className="max-h-[min(92vh,720px)] w-full max-w-md overflow-y-auto rounded-[24px] border border-white/70 bg-white p-5 shadow-[0_24px_80px_rgba(15,23,42,0.22)] sm:p-6"
                 onClick={(event) => event.stopPropagation()}
               >
                 <div className="flex items-start gap-4">
@@ -454,28 +454,19 @@ export const PwaInstallAction: React.FC<PwaInstallActionProps> = ({ mode = 'defa
                   </button>
                 </div>
 
-                <ul className="mt-5 grid gap-2 sm:grid-cols-3">
-                  {[
-                    'Launch from your desktop or Start menu',
-                    'Open in a focused app window',
-                    'Get back to orders and restaurant tools quickly',
-                  ].map((benefit) => (
-                    <li
-                      key={benefit}
-                      className="flex items-start gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-xs font-medium leading-relaxed text-slate-700"
-                    >
-                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#087F5B]" />
-                      <span>{benefit}</span>
-                    </li>
-                  ))}
-                </ul>
-
                 {pwa.installStatus === 'installed' ? (
-                  <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4" role="status">
-                    <p className="text-sm font-semibold text-emerald-900">ServeQR is installed.</p>
-                    <p className="mt-1 text-sm leading-relaxed text-emerald-800">
-                      Open ServeQR from your desktop or Start menu, then choose the Restaurant Portal.
-                    </p>
+                  <div className="mt-4 rounded-2xl bg-[#087F5B] p-4 text-white shadow-sm" role="status">
+                    <div className="flex items-start gap-3">
+                      <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/20 text-white">
+                        <Check className="h-3.5 w-3.5" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-white">ServeQR is installed</p>
+                        <p className="mt-1 text-xs leading-relaxed text-emerald-50">
+                          Launch ServeQR anytime from your desktop or Start menu.
+                        </p>
+                      </div>
+                    </div>
                   </div>
                 ) : (
                   <>
@@ -513,11 +504,11 @@ export const PwaInstallAction: React.FC<PwaInstallActionProps> = ({ mode = 'defa
                       </p>
                     )}
 
-                    <div className="mt-5 rounded-2xl border border-slate-200 p-4">
+                    <div className="mt-4 rounded-2xl border border-slate-200 p-3.5">
                       <h3 className="text-sm font-semibold text-slate-900">
                         {hasNativeInstallPrompt ? `Manual steps in ${browserName}` : `Install using ${browserName}`}
                       </h3>
-                      <ol className="mt-3 space-y-2.5">
+                      <ol className="mt-2.5 space-y-2">
                         {installSteps.map((step, index) => (
                           <li key={step} className="flex gap-3 text-sm leading-relaxed text-slate-600">
                             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-700">

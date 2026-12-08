@@ -242,10 +242,15 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
       onDismissError={clearBackendError}
       onSelectSection={navigateToSection}
       onLogout={() => {
+        try {
+          window.sessionStorage.removeItem('serveqr_sa_portal_access');
+        } catch {
+          // ignore
+        }
         logoutRestaurantOwner();
-        onNavigate('/');
+        onNavigate('/restaurant/login');
       }}
-      onGoHome={() => onNavigate('/')}
+      onGoHome={() => navigateToSection('dashboard')}
     >
       <motion.div
         key={effectiveSection}

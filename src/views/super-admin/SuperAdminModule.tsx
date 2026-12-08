@@ -84,6 +84,11 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({ pathname, on
         onSelectSection={(next) => onNavigate(getSuperAdminSectionPath(next))}
         onOpenAddRestaurant={() => setShowAddWizard(true)}
         onLogout={() => {
+          try {
+            window.sessionStorage.setItem('serveqr_sa_portal_access', '1');
+          } catch {
+            // ignore
+          }
           logoutSuperAdmin();
           onNavigate('/');
         }}

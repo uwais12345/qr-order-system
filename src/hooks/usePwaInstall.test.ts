@@ -175,7 +175,7 @@ test('Web App Manifest is valid, installable, and all referenced icons exist', (
   assert.equal(manifest.start_url, '/');
   assert.equal(manifest.scope, '/');
   assert.equal(manifest.display_override, undefined);
-  assert.equal(manifest.theme_color, '#087F5B');
+  assert.equal(manifest.theme_color, '#161412');
   assert.equal(manifest.background_color, '#F7F9FC');
   assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 4);
 

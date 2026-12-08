@@ -8,7 +8,7 @@
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#F7F9FC",
-  "theme_color": "#087F5B",
+  "theme_color": "#161412",
   "categories": ["food", "lifestyle"],
   "icons": [
     {

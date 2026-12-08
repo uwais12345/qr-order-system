@@ -2,7 +2,7 @@ import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'motion/react';
 import { parseTableQrRoute } from './domain/serveqrLogic';
 import { isPortalRoutePath } from './domain/portalRoutes';
-import { ServeQRProvider } from './store/ServeQRStore';
+import { ServeQRProvider, useServeQR } from './store/ServeQRStore';
 import { ConfirmProvider } from './components/common/ConfirmDialog';
 import { NotificationProvider } from './components/common/NotificationProvider';
 import { AppErrorBoundary } from './components/common/AppErrorBoundary';
@@ -46,6 +46,7 @@ function getCurrentLocationState() {
 
 const ServeQRRouter: React.FC = () => {
   const [loc, setLoc] = useState(getCurrentLocationState);
+  const { auth, authChecking } = useServeQR();
   const reducedMotion = useReducedMotion();
 
   useEffect(() => {
@@ -79,12 +80,38 @@ const ServeQRRouter: React.FC = () => {
     }
   }, [loc.pathname, loc.search]);
 
-  const navigate = useCallback((to: string) => {
+  const navigate = useCallback((to: string, options?: { replace?: boolean }) => {
     const url = new URL(to, window.location.origin);
-    window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    if (options?.replace) {
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    } else {
+      window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
     setLoc({ pathname: url.pathname, search: url.search });
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, []);
+
+  // Restore authenticated portal or enforce role-based entry when landing on shared root "/"
+  useEffect(() => {
+    if (loc.pathname !== '/' || authChecking) return;
+    if (auth.superAdminLoggedIn) {
+      navigate('/super-admin/dashboard', { replace: true });
+      return;
+    }
+    if (auth.restaurantOwnerLoggedIn) {
+      navigate('/restaurant/dashboard', { replace: true });
+      return;
+    }
+    let allowPortalLanding = false;
+    try {
+      allowPortalLanding = window.sessionStorage.getItem('serveqr_sa_portal_access') === '1';
+    } catch {
+      allowPortalLanding = false;
+    }
+    if (!allowPortalLanding) {
+      navigate('/restaurant/login', { replace: true });
+    }
+  }, [auth.restaurantOwnerLoggedIn, auth.superAdminLoggedIn, authChecking, loc.pathname, navigate]);
 
   const renderRoute = () => {
     // 1. Customer QR Ordering route: /menu/:slug?table=T01
@@ -134,7 +161,21 @@ const ServeQRRouter: React.FC = () => {
       );
     }
 
-    // 4. Default ServeQR Portal Entry
+    // 4. Default ServeQR Portal Entry (only Super Admin post-logout may view PortalLanding; others redirect)
+    let allowPortalLanding = false;
+    try {
+      allowPortalLanding = window.sessionStorage.getItem('serveqr_sa_portal_access') === '1';
+    } catch {
+      allowPortalLanding = false;
+    }
+    if (authChecking || auth.superAdminLoggedIn || auth.restaurantOwnerLoggedIn || !allowPortalLanding) {
+      return (
+        <AdminWorkspaceSkeleton
+          colorScheme={auth.restaurantOwnerLoggedIn || !allowPortalLanding ? 'restaurant' : undefined}
+        />
+      );
+    }
+
     return <PortalLanding onNavigate={navigate} />;
   };
 
