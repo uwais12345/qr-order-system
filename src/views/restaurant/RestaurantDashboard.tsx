@@ -8,7 +8,16 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowRight } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  Flame,
+  Grid2x2,
+  IndianRupee,
+  QrCode,
+  ShoppingBag,
+} from 'lucide-react';
 import {
   computePopularItems,
   computeRestaurantMetrics,
@@ -21,6 +30,7 @@ import type { Restaurant } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
 import { StatusLabel } from '../../components/StatusText';
 import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
+import { AdminPageHeader } from '../../components/restaurant/AdminUi';
 import type { RestaurantSection } from './RestaurantLayout';
 
 interface RestaurantDashboardProps {
@@ -77,46 +87,81 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <RestaurantBrandAvatar restaurant={restaurant} size="lg" />
-          <div className="min-w-0">
-            <h2 className="font-display text-2xl font-bold text-[#172B4D] truncate">
-              {restaurant.name} Overview
-            </h2>
-            <p className="text-sm text-slate-600 mt-0.5 truncate">
-              {restaurant.branches[0]?.name} · {restaurant.settings.operatingHours}
-            </p>
+      <AdminPageHeader
+        title={`${restaurant.name} Overview`}
+        subtitle={`${restaurant.branches[0]?.name ?? ''} · ${restaurant.settings.operatingHours}`}
+        leading={<RestaurantBrandAvatar restaurant={restaurant} size="lg" />}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigateSection('kds')}
+              className="h-9 px-3.5 text-xs font-semibold text-[#161412] bg-white border border-slate-200 hover:bg-slate-50 active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
+            >
+              Open Kitchen Display
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateSection('billing')}
+              className="h-9 px-3.5 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
+            >
+              Cashier &amp; Billing
+            </button>
           </div>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={() => onNavigateSection('kds')}
-            className="h-9 px-3.5 text-xs font-semibold text-[#172B4D] bg-white border border-slate-200 hover:bg-slate-50 active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
-          >
-            Open Kitchen Display
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigateSection('billing')}
-            className="h-9 px-3.5 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
-          >
-            Cashier &amp; Billing
-          </button>
-        </div>
-      </div>
+        }
+      />
 
       {/* 7 KPI Cards — fluid grid from 2 columns on mobile to 7 on ultra-wide */}
       <div className="kpi-grid">
-        {kpis.map((kpi) => (
-          <div key={kpi.label} className="bg-white border border-slate-400/90 rounded-xl p-4 min-w-0 shadow-xs hover:border-[#087F5B]/60 transition-colors">
-            <p className="text-xs text-slate-500 font-medium leading-tight">{kpi.label}</p>
-            <p className="mt-2 font-mono text-xl font-bold text-[#172B4D] tabular-nums truncate">
-              {kpi.value}
-            </p>
-          </div>
-        ))}
+        {kpis.map((kpi, idx) => {
+          const icons = [
+            ShoppingBag,
+            IndianRupee,
+            Clock,
+            Flame,
+            CheckCircle2,
+            Grid2x2,
+            QrCode,
+          ];
+          const Icon = icons[idx] ?? ShoppingBag;
+          const isSales = kpi.label === 'Total Sales';
+          return (
+            <div
+              key={kpi.label}
+              className={`rounded-xl p-4 min-w-0 border transition-all shadow-[0_1px_3px_rgba(15,23,42,0.06)] ${
+                isSales
+                  ? 'bg-[#141414] border-[#262626] text-white'
+                  : 'bg-white border-slate-300/90 hover:border-slate-400 text-[#161412]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p
+                  className={`text-[11px] font-semibold uppercase tracking-wider leading-tight truncate ${
+                    isSales ? 'text-slate-300' : 'text-slate-500'
+                  }`}
+                >
+                  {kpi.label}
+                </p>
+                <span
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                    isSales
+                      ? 'bg-[#087F5B] text-white'
+                      : 'bg-slate-100 text-[#161412]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                </span>
+              </div>
+              <p
+                className={`mt-2.5 font-display text-2xl font-bold tabular-nums truncate ${
+                  isSales ? 'text-white' : 'text-[#161412]'
+                }`}
+              >
+                {kpi.value}
+              </p>
+            </div>
+          );
+        })}
       </div>
 
       {/* Sales Chart + Table Occupancy Overview */}
@@ -124,7 +169,7 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
         <section className="lg:col-span-8 bg-white border border-slate-400/90 rounded-xl p-4 sm:p-6 min-w-0 overflow-hidden shadow-xs">
           <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
             <div className="min-w-0">
-              <h3 className="font-display text-base font-bold text-[#172B4D]">
+              <h3 className="font-display text-base font-bold text-[#161412]">
                 Intraday Sales Trend
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -170,7 +215,7 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
         <section className="lg:col-span-4 bg-white border border-slate-400/90 rounded-xl p-5 sm:p-6 flex flex-col justify-between shadow-xs">
           <div>
             <div className="flex items-center justify-between mb-4">
-              <h3 className="font-display text-base font-bold text-[#172B4D]">
+              <h3 className="font-display text-base font-bold text-[#161412]">
                 Table Occupancy
               </h3>
               <button
@@ -198,10 +243,10 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-mono text-sm font-bold text-[#172B4D]">
+                      <span className="font-mono text-sm font-bold text-[#161412]">
                         {table.tableNumber}
                       </span>
-                      <StatusLabel status={table.status} />
+                      <StatusLabel colorScheme="restaurant" status={table.status} />
                     </div>
                     <p className="text-xs text-slate-500 mt-1 truncate">
                       {table.section} · {table.capacity} seats
@@ -214,7 +259,7 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
 
           <div className="mt-5 pt-3 border-t border-slate-300 flex items-center justify-between text-xs text-slate-600">
             <span>Occupied Now</span>
-            <span className="font-mono font-semibold text-[#172B4D] tabular-nums">
+            <span className="font-mono font-semibold text-[#161412] tabular-nums">
               {metrics.occupiedTables} / {metrics.totalTables}
             </span>
           </div>
@@ -225,7 +270,7 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <section className="lg:col-span-7 bg-white border border-slate-500 rounded-xl overflow-hidden shadow-sm">
           <div className="px-6 py-4 border-b border-slate-300 flex items-center justify-between">
-            <h3 className="font-display text-base font-bold text-[#172B4D]">Recent Orders</h3>
+            <h3 className="font-display text-base font-bold text-[#161412]">Recent Orders</h3>
             <button
               type="button"
               onClick={() => onNavigateSection('orders')}
@@ -238,7 +283,7 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
               <thead>
-                <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#172B4D]">
+                <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#161412]">
                   <th className="py-3 px-5">Order</th>
                   <th className="py-3 px-4">Table</th>
                   <th className="py-3 px-4">Items</th>
@@ -257,7 +302,7 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
                   orders.slice(0, 6).map((order) => (
                     <tr key={order.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-5">
-                        <p className="font-mono text-xs font-semibold text-[#172B4D]">
+                        <p className="font-mono text-xs font-semibold text-[#161412]">
                           {formatOrderDisplayId(order)}
                         </p>
                         <p className="text-xs text-slate-500">
@@ -274,7 +319,7 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
                         {formatCurrency(order.totalAmount, cur)}
                       </td>
                       <td className="py-3 px-5">
-                        <StatusLabel status={order.status} />
+                        <StatusLabel colorScheme="restaurant" status={order.status} />
                       </td>
                     </tr>
                   ))
@@ -292,20 +337,20 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
                 <div key={order.id} className="pt-2.5 first:pt-0 space-y-1.5">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-[#172B4D]">
+                      <span className="font-mono text-xs font-bold text-[#161412]">
                         {formatOrderDisplayId(order)}
                       </span>
                       <span className="text-[11px] font-mono text-[#087F5B] bg-emerald-50 px-1.5 py-0.5 rounded font-semibold">
                         Table {order.tableNumber}
                       </span>
                     </div>
-                    <StatusLabel status={order.status} />
+                    <StatusLabel colorScheme="restaurant" status={order.status} />
                   </div>
                   <div className="flex items-center justify-between text-xs text-slate-600">
                     <span className="truncate max-w-[190px]">
                       {order.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
                     </span>
-                    <span className="font-mono font-bold text-[#172B4D] tabular-nums shrink-0">
+                    <span className="font-mono font-bold text-[#161412] tabular-nums shrink-0">
                       {formatCurrency(order.totalAmount, cur)}
                     </span>
                   </div>
@@ -317,7 +362,7 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
 
         <section className="lg:col-span-5 bg-white border border-slate-400/90 rounded-xl p-6 shadow-xs">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="font-display text-base font-bold text-[#172B4D]">
+            <h3 className="font-display text-base font-bold text-[#161412]">
               Popular Food Items
             </h3>
             <button
@@ -340,7 +385,7 @@ export const RestaurantDashboard: React.FC<RestaurantDashboardProps> = ({
                   className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[#172B4D] truncate">
+                    <p className="text-sm font-semibold text-[#161412] truncate">
                       {idx + 1}. {item.name}
                     </p>
                     <p className="text-xs text-slate-500 font-mono tabular-nums">

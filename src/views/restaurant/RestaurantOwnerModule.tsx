@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { Lock, ShieldCheck } from 'lucide-react';
+import { motion } from 'motion/react';
 import { scopeOrdersByRestaurant } from '../../domain/serveqrLogic';
+import { getRestaurantSection, getRestaurantSectionPath } from '../../domain/portalRoutes';
 import { useServeQR } from '../../store/ServeQRStore';
 import { ServeQRLogo } from '../../components/ServeQRLogo';
+import { adminPageTransitionVariants } from '../../components/common/motionTokens';
 import { AuthLoginView } from '../AuthLoginView';
 import { RestaurantLayout, type RestaurantSection } from './RestaurantLayout';
 import { RestaurantDashboard } from './RestaurantDashboard';
@@ -20,10 +23,12 @@ import {
 import { AdminWorkspaceSkeleton } from '../../components/common/PortalSkeletons';
 
 interface RestaurantOwnerModuleProps {
+  pathname: string;
   onNavigate: (path: string) => void;
 }
 
 export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
+  pathname,
   onNavigate,
 }) => {
   const {
@@ -38,9 +43,10 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
     logoutRestaurantOwner,
     completeOwnerFirstLoginPasswordChange,
   } = useServeQR();
-  const [section, setSection] = useState<RestaurantSection>(() =>
-    auth.staffRole === 'KITCHEN' ? 'kds' : 'dashboard'
-  );
+  const section = getRestaurantSection(pathname);
+  const navigateToSection = (next: RestaurantSection) => {
+    onNavigate(getRestaurantSectionPath(next));
+  };
 
   // Mandatory first-login password setup state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -54,7 +60,7 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
     : null;
 
   if (authChecking || (auth.restaurantOwnerLoggedIn && !restaurant && backendSyncing)) {
-    return <AdminWorkspaceSkeleton />;
+    return <AdminWorkspaceSkeleton colorScheme="restaurant" />;
   }
 
   if (!restaurant) {
@@ -103,14 +109,14 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
       <div className="min-h-screen bg-[#F7F9FC] flex flex-col items-center justify-center p-4">
         <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-5">
           <div className="flex items-center justify-between">
-            <ServeQRLogo size="sm" />
+            <ServeQRLogo size="sm" darkColor="#161412" />
             <span className="text-xs font-mono font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md">
               First Login Setup
             </span>
           </div>
 
           <div>
-            <h1 className="font-display text-xl font-bold text-[#172B4D]">
+            <h1 className="font-display text-xl font-bold text-[#161412]">
               Set Your Permanent Password
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
@@ -234,29 +240,40 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
       backendError={backendError}
       onRefresh={() => void refreshFromBackend()}
       onDismissError={clearBackendError}
-      onSelectSection={setSection}
+      onSelectSection={navigateToSection}
       onLogout={() => {
+        try {
+          window.sessionStorage.removeItem('serveqr_sa_portal_access');
+        } catch {
+          // ignore
+        }
         logoutRestaurantOwner();
-        onNavigate('/');
+        onNavigate('/restaurant/login');
       }}
-      onGoHome={() => onNavigate('/')}
+      onGoHome={() => navigateToSection('dashboard')}
     >
-      <div key={effectiveSection} className="w-full">
+      <motion.div
+        key={effectiveSection}
+        variants={adminPageTransitionVariants}
+        initial="initial"
+        animate="animate"
+        className="w-full"
+      >
         {effectiveSection === 'dashboard' && (
-          <RestaurantDashboard restaurant={restaurant} onNavigateSection={setSection} />
+          <RestaurantDashboard restaurant={restaurant} onNavigateSection={navigateToSection} />
         )}
         {effectiveSection === 'menu' && <MenuManagementView restaurant={restaurant} />}
         {effectiveSection === 'tables' && (
           <TableManagementView
             restaurant={restaurant}
-            onOpenQrManagement={() => setSection('qr')}
+            onOpenQrManagement={() => navigateToSection('qr')}
           />
         )}
         {effectiveSection === 'qr' && (
           <QrManagementView
             restaurant={restaurant}
             onTestQrRoute={(path) => onNavigate(path)}
-            onGoToTables={() => setSection('tables')}
+            onGoToTables={() => navigateToSection('tables')}
           />
         )}
         {effectiveSection === 'orders' && <OrdersView restaurant={restaurant} />}
@@ -265,7 +282,7 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
         {effectiveSection === 'reports' && <RestaurantReportsView restaurant={restaurant} />}
         {effectiveSection === 'subscription' && <RestaurantSubscriptionView restaurant={restaurant} />}
         {effectiveSection === 'settings' && <RestaurantSettingsView restaurant={restaurant} />}
-      </div>
+      </motion.div>
     </RestaurantLayout>
   );
 };

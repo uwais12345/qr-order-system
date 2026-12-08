@@ -11,6 +11,7 @@ import { useServeQR } from '../../store/ServeQRStore';
 import { StatusLabel } from '../../components/StatusText';
 import { CancelOrderModal } from '../../components/orders/CancelOrderModal';
 import { SmartScrollTabs } from '../../components/restaurant/SmartScrollTabs';
+import { AdminPageHeader } from '../../components/restaurant/AdminUi';
 
 interface OrdersViewProps {
   restaurant: Restaurant;
@@ -96,13 +97,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
 
   return (
     <div className="space-y-4 lg:space-y-3.5 lg:max-h-[calc(100dvh-9.5rem)] lg:flex lg:flex-col">
-      {/* Compact POS Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
-        <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h2 className="font-display text-lg sm:text-xl font-bold text-[#172B4D] tracking-tight">
-              Orders
-            </h2>
+      <AdminPageHeader
+        title="Orders"
+        className="shrink-0"
+        badge={
+          <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 tabular-nums">
               <span className="w-1.5 h-1.5 rounded-full bg-[#087F5B]" />
               {activeOrdersCount} active
@@ -114,34 +113,32 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
               </span>
             )}
           </div>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Manage incoming dine-in orders and track kitchen progress across tables.
-          </p>
-        </div>
-
-        {/* Search Input */}
-        <div className="relative w-full sm:w-72 shrink-0">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search order ID, table, guest..."
-            aria-label="Search orders"
-            className="w-full h-9 pl-9 pr-8 text-xs sm:text-sm text-[#172B4D] placeholder:text-slate-400 bg-white border border-slate-300 focus:border-[#087F5B] focus:outline-none focus:ring-2 focus:ring-[#087F5B]/15 rounded-lg transition-colors"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              aria-label="Clear order search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 inline-flex items-center justify-center rounded text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
+        }
+        subtitle="Manage incoming dine-in orders and track kitchen progress across tables."
+        actions={
+          <div className="relative w-full shrink-0 sm:w-72">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search order ID, table, guest..."
+              aria-label="Search orders"
+              className="w-full h-9 pl-9 pr-8 text-xs sm:text-sm text-[#161412] placeholder:text-slate-400 bg-white border border-slate-300 focus:border-[#087F5B] focus:outline-none focus:ring-2 focus:ring-[#087F5B]/15 rounded-lg transition-colors"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="Clear order search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 inline-flex items-center justify-center rounded text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        }
+      />
 
       {/* Status Filter Tabs */}
       <div className="shrink-0">
@@ -163,7 +160,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
         <div className="min-h-0 overflow-auto qr-scrollbar">
           <table className="w-full table-fixed text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
             <thead className="sticky top-0 z-10">
-              <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#172B4D]">
+              <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#161412]">
                 <th className="py-3 px-4 w-[110px]">Order</th>
                 <th className="py-3 px-3 w-[76px]">Table</th>
                 <th className="py-3 px-3 w-[140px]">Customer</th>
@@ -183,7 +180,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                       <div className="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400">
                         <ClipboardList className="w-5 h-5" />
                       </div>
-                      <p className="text-sm font-semibold text-[#172B4D]">No orders found</p>
+                      <p className="text-sm font-semibold text-[#161412]">No orders found</p>
                       <p className="text-xs text-slate-500">
                         {hasActiveFilter
                           ? 'No orders match your current status filter or search query.'
@@ -216,19 +213,19 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                       key={order.id}
                       className="align-top hover:bg-slate-50/70 transition-colors"
                     >
-                      <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#172B4D] whitespace-nowrap tabular-nums">
+                      <td className="py-3.5 px-4 font-mono text-xs font-bold text-[#161412] whitespace-nowrap tabular-nums">
                         {formatOrderDisplayId(order)}
                       </td>
 
                       <td className="py-3.5 px-3 whitespace-nowrap">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 font-mono text-xs font-bold text-[#172B4D]">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 font-mono text-xs font-bold text-[#161412]">
                           {order.tableNumber}
                         </span>
                       </td>
 
                       <td className="py-3.5 px-3 overflow-hidden">
                         <p
-                          className="text-xs font-semibold text-[#172B4D] truncate"
+                          className="text-xs font-semibold text-[#161412] truncate"
                           title={order.customerName || 'Walk-in Guest'}
                         >
                           {order.customerName || 'Walk-in Guest'}
@@ -244,7 +241,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                         <div className="space-y-1">
                           {order.items.map((item) => (
                             <div key={item.id} className="flex items-start gap-1.5 leading-snug">
-                              <span className="font-mono font-semibold text-[#172B4D] tabular-nums shrink-0 min-w-[24px]">
+                              <span className="font-mono font-semibold text-[#161412] tabular-nums shrink-0 min-w-[24px]">
                                 {item.quantity}×
                               </span>
                               <span className="min-w-0 truncate">
@@ -266,7 +263,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                       </td>
 
                       <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                        <p className="font-mono text-xs font-bold text-[#172B4D] tabular-nums">
+                        <p className="font-mono text-xs font-bold text-[#161412] tabular-nums">
                           {formatCurrency(order.totalAmount, cur)}
                         </p>
                         <p className="text-[11px] text-slate-500 mt-0.5">
@@ -303,7 +300,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                       </td>
 
                       <td className="py-3.5 px-3 whitespace-nowrap">
-                        <StatusLabel status={order.status} badge />
+                        <StatusLabel colorScheme="restaurant" status={order.status} badge />
                         {order.status === 'Cancelled' && order.cancellationReason && (
                           <p className="text-[11px] text-slate-500 mt-1 max-w-[190px] whitespace-normal leading-snug">
                             {order.cancellationReason}
@@ -354,7 +351,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
             <div className="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400 mx-auto">
               <ClipboardList className="w-5 h-5" />
             </div>
-            <p className="text-sm font-semibold text-[#172B4D]">No orders found</p>
+            <p className="text-sm font-semibold text-[#161412]">No orders found</p>
             <p className="text-xs text-slate-500">
               {hasActiveFilter
                 ? 'No orders match the current filter.'
@@ -389,10 +386,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                 {/* Band 1: Table, Order ID, Status & Timestamp */}
                 <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-300">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-300 text-[#172B4D] font-mono font-bold text-xs shrink-0">
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-300 text-[#161412] font-mono font-bold text-xs shrink-0">
                       T{order.tableNumber.replace(/^T/i, '')}
                     </span>
-                    <span className="font-mono text-xs font-bold text-[#172B4D] truncate tabular-nums">
+                    <span className="font-mono text-xs font-bold text-[#161412] truncate tabular-nums">
                       {formatOrderDisplayId(order)}
                     </span>
                   </div>
@@ -404,13 +401,13 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                         minute: '2-digit',
                       })}
                     </span>
-                    <StatusLabel status={order.status} badge />
+                    <StatusLabel colorScheme="restaurant" status={order.status} badge />
                   </div>
                 </div>
 
                 {/* Band 2: Customer Row */}
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[#172B4D] truncate">
+                  <span className="font-semibold text-[#161412] truncate">
                     {order.customerName || 'Walk-in Guest'}
                   </span>
                   {order.customerPhone && (
@@ -430,11 +427,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                 <div className="bg-slate-50 border border-slate-300 rounded-lg p-2.5 space-y-1.5 text-xs">
                   {order.items.map((item) => (
                     <div key={item.id} className="flex items-start gap-2">
-                      <span className="font-mono font-semibold text-[#172B4D] tabular-nums shrink-0 min-w-[26px]">
+                      <span className="font-mono font-semibold text-[#161412] tabular-nums shrink-0 min-w-[26px]">
                         {item.quantity}×
                       </span>
                       <div className="min-w-0 flex-1 text-slate-700 leading-snug">
-                        <span className="font-medium text-[#172B4D]">{item.name}</span>
+                        <span className="font-medium text-[#161412]">{item.name}</span>
                         {item.selectedCustomizations.length > 0 && (
                           <span className="text-slate-500 block text-[11px] mt-0.5">
                             {item.selectedCustomizations.map((c) => c.choiceLabel).join(', ')}
@@ -445,7 +442,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                   ))}
                   <div className="pt-1.5 border-t border-slate-300 flex items-center justify-between text-[11px] text-slate-500">
                     <span>Total items</span>
-                    <span className="font-mono font-semibold text-[#172B4D] tabular-nums">
+                    <span className="font-mono font-semibold text-[#161412] tabular-nums">
                       {totalQty}
                     </span>
                   </div>
@@ -455,7 +452,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                 <div className="flex items-center justify-between gap-3 pt-0.5">
                   <div>
                     <p className="text-[11px] text-slate-500">Total amount</p>
-                    <p className="font-mono font-bold text-base text-[#172B4D] tabular-nums leading-tight">
+                    <p className="font-mono font-bold text-base text-[#161412] tabular-nums leading-tight">
                       {formatCurrency(order.totalAmount, cur)}
                     </p>
                   </div>

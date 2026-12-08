@@ -6,6 +6,7 @@ interface QrCodeDisplayProps {
   size?: number;
   alt: string;
   className?: string;
+  darkColor?: string;
   onDataUrlReady?: (dataUrl: string) => void;
 }
 
@@ -14,6 +15,7 @@ export const QrCodeDisplay: React.FC<QrCodeDisplayProps> = ({
   size = 180,
   alt,
   className = '',
+  darkColor = '#172B4D',
   onDataUrlReady,
 }) => {
   const [dataUrl, setDataUrl] = useState<string>('');
@@ -25,7 +27,7 @@ export const QrCodeDisplay: React.FC<QrCodeDisplayProps> = ({
       width: Math.max(size * 2, 320),
       margin: 2,
       color: {
-        dark: '#172B4D',
+        dark: darkColor,
         light: '#FFFFFF',
       },
       errorCorrectionLevel: 'M',
@@ -44,7 +46,7 @@ export const QrCodeDisplay: React.FC<QrCodeDisplayProps> = ({
     return () => {
       active = false;
     };
-  }, [value, size, onDataUrlReady]);
+  }, [value, size, darkColor, onDataUrlReady]);
 
   if (error) {
     return (
@@ -83,11 +85,12 @@ export async function downloadTableQrPng(params: {
   restaurantName: string;
   branchName: string;
   tableNumber: string;
+  darkColor?: string;
 }) {
   const qrDataUrl = await QRCode.toDataURL(params.url, {
     width: 600,
     margin: 2,
-    color: { dark: '#172B4D', light: '#FFFFFF' },
+    color: { dark: params.darkColor ?? '#172B4D', light: '#FFFFFF' },
     errorCorrectionLevel: 'H',
   });
 
@@ -101,7 +104,7 @@ export async function downloadTableQrPng(params: {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   // Top header band
-  ctx.fillStyle = '#172B4D';
+  ctx.fillStyle = params.darkColor ?? '#172B4D';
   ctx.fillRect(0, 0, canvas.width, 148);
 
   ctx.fillStyle = '#FFFFFF';

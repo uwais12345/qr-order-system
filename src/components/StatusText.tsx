@@ -15,7 +15,9 @@ type AnyStatus =
   | TableStatus
   | string;
 
-function getStatusColorClass(status: AnyStatus): string {
+type StatusColorScheme = 'default' | 'restaurant';
+
+function getStatusColorClass(status: AnyStatus, colorScheme: StatusColorScheme): string {
   switch (status) {
     case 'Active':
     case 'ACTIVE':
@@ -38,7 +40,7 @@ function getStatusColorClass(status: AnyStatus): string {
       return 'text-amber-700';
     case 'Accepted':
     case 'Occupied':
-      return 'text-[#172B4D]';
+      return colorScheme === 'restaurant' ? 'text-[#161412]' : 'text-[#172B4D]';
     case 'Suspended':
     case 'SUSPENDED':
     case 'RESTRICTED':
@@ -55,7 +57,7 @@ function getStatusColorClass(status: AnyStatus): string {
   }
 }
 
-function getStatusBadgeClass(status: AnyStatus): string {
+function getStatusBadgeClass(status: AnyStatus, colorScheme: StatusColorScheme): string {
   switch (status) {
     case 'Active':
     case 'ACTIVE':
@@ -78,7 +80,9 @@ function getStatusBadgeClass(status: AnyStatus): string {
       return 'bg-amber-600 text-white border-amber-600';
     case 'Accepted':
     case 'Occupied':
-      return 'bg-[#172B4D] text-white border-[#172B4D]';
+      return colorScheme === 'restaurant'
+        ? 'bg-[#161412] text-white border-[#161412]'
+        : 'bg-[#172B4D] text-white border-[#172B4D]';
     case 'INACTIVE':
     case 'Inactive':
     case 'NOT_CONFIGURED':
@@ -93,7 +97,9 @@ function getStatusBadgeClass(status: AnyStatus): string {
     case 'Refunded':
       return 'bg-[#FF0033] text-white border-[#FF0033]';
     default:
-      return 'bg-white text-[#172B4D] border-slate-300';
+      return colorScheme === 'restaurant'
+        ? 'bg-white text-[#161412] border-slate-300'
+        : 'bg-white text-[#172B4D] border-slate-300';
   }
 }
 
@@ -101,12 +107,14 @@ export const StatusLabel: React.FC<{
   status: AnyStatus;
   badge?: boolean;
   className?: string;
-}> = ({ status, badge = false, className = '' }) => {
+  colorScheme?: StatusColorScheme;
+}> = ({ status, badge = false, className = '', colorScheme = 'default' }) => {
   if (badge) {
     return (
       <span
         className={`inline-flex items-center px-2.5 py-0.5 text-[11px] font-bold tracking-wide rounded-md border whitespace-nowrap ${getStatusBadgeClass(
-          status
+          status,
+          colorScheme
         )} ${className}`}
       >
         {status}
@@ -116,7 +124,8 @@ export const StatusLabel: React.FC<{
   return (
     <span
       className={`inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap ${getStatusColorClass(
-        status
+        status,
+        colorScheme
       )} ${className}`}
     >
       {status}

@@ -22,6 +22,11 @@ import { useServeQR } from '../../store/ServeQRStore';
 import { formatCurrency } from '../../domain/serveqrLogic';
 import { StatusLabel } from '../../components/StatusText';
 import { useConfirm } from '../../components/common/ConfirmDialog';
+import {
+  AdminSettingsGroup,
+  ADMIN_BTN_PRIMARY,
+  ADMIN_BTN_SECONDARY,
+} from '../../components/restaurant/AdminUi';
 import { IosSelect } from '../../components/restaurant/IosSelect';
 
 interface PaymentSettingsSectionProps {
@@ -242,6 +247,7 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
   const handleDisconnect = async () => {
     if (!backendMode) return;
     const ok = await confirm({
+      colorScheme: 'restaurant',
       title: 'Disconnect Razorpay Linked Account?',
       description:
         'Online payments will be disabled immediately for customers until you reconnect or complete onboarding again. Past order & settlement history remains intact.',
@@ -277,52 +283,48 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
       effectiveStatus === 'ONBOARDING_PENDING');
 
   return (
-    <section
+    <AdminSettingsGroup
       id="payment-settings-section"
-      className="bg-white border border-slate-400/90 rounded-xl p-5 sm:p-6 space-y-5 shadow-xs"
+      title="Payment Settings"
+      description={
+        backendMode
+          ? ONBOARDING_DESCRIPTIONS[effectiveStatus]
+          : 'Prototype demo mode active — simulated Online Payment and Pay at Restaurant toggles.'
+      }
+      actions={
+        <>
+          <StatusLabel colorScheme="restaurant" status={effectiveStatus} badge />
+          {backendMode && (
+            <div className="flex flex-wrap items-center gap-2">
+              {remoteConfig?.linkedAccountId && effectiveStatus !== 'DISCONNECTED' && (
+                <button
+                  type="button"
+                  disabled={syncing || loading}
+                  onClick={handleSyncStatus}
+                  className={ADMIN_BTN_SECONDARY}
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                  {syncing ? 'Verifying...' : 'Sync Status'}
+                </button>
+              )}
+              {canStartOrReconnect && (
+                <button
+                  type="button"
+                  onClick={() => setShowOnboardingForm((v) => !v)}
+                  className={ADMIN_BTN_PRIMARY}
+                >
+                  <CreditCard className="w-3.5 h-3.5" />
+                  {remoteConfig?.linkedAccountId
+                    ? 'Update / Reconnect Route'
+                    : 'Connect Razorpay Route'}
+                </button>
+              )}
+            </div>
+          )}
+        </>
+      }
+      contentClassName="space-y-5"
     >
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h3 className="font-display text-base font-bold text-[#172B4D]">
-              Payment Settings &amp; Razorpay Route
-            </h3>
-            <StatusLabel status={effectiveStatus} badge />
-          </div>
-          <p className="text-xs text-slate-600 mt-1">
-            {backendMode
-              ? ONBOARDING_DESCRIPTIONS[effectiveStatus]
-              : 'Prototype demo mode active — simulated Online Payment and Pay at Restaurant toggles.'}
-          </p>
-        </div>
-
-        {backendMode && (
-          <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
-            {remoteConfig?.linkedAccountId && effectiveStatus !== 'DISCONNECTED' && (
-              <button
-                type="button"
-                disabled={syncing || loading}
-                onClick={handleSyncStatus}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#172B4D] bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer disabled:opacity-60"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                {syncing ? 'Verifying...' : 'Sync Status'}
-              </button>
-            )}
-            {canStartOrReconnect && (
-              <button
-                type="button"
-                onClick={() => setShowOnboardingForm((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer"
-              >
-                <CreditCard className="w-3.5 h-3.5" />
-                {remoteConfig?.linkedAccountId ? 'Update / Reconnect Route' : 'Connect Razorpay Route'}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
       {backendMode && remoteConfig && remoteConfig.gatewayConfiguredOnServer === false && (
         <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
           <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
@@ -371,7 +373,7 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             className="fixed top-5 left-1/2 -translate-x-1/2 z-[110] pointer-events-none px-4 max-w-[92vw]"
           >
-            <div className="bg-[#172B4D]/95 backdrop-blur-xl text-white border border-white/10 rounded-full shadow-2xl px-4 py-2.5 text-xs font-semibold flex items-center gap-2">
+            <div className="bg-[#161412]/95 backdrop-blur-xl text-white border border-white/10 rounded-full shadow-2xl px-4 py-2.5 text-xs font-semibold flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
               <span className="truncate">{successMsg}</span>
             </div>
@@ -379,63 +381,70 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Dual Independent Payment Toggles */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <label
-          className={`p-4 rounded-xl border flex items-start justify-between gap-3 transition-colors ${
-            canEnableOnline
-              ? 'border-emerald-200 bg-emerald-50/30 cursor-pointer hover:border-[#087F5B]'
-              : 'border-slate-200 bg-slate-50/70'
-          }`}
-        >
-          <div>
-            <div className="flex items-center gap-2">
-              <p className="text-sm font-bold text-[#172B4D]">Online Payment (Razorpay Route)</p>
+      <div className="space-y-2.5">
+        <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+          Payment methods
+        </h4>
+        <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
+          <label
+            className={`flex items-center justify-between gap-4 p-4 transition-colors ${
+              canEnableOnline
+                ? 'bg-white cursor-pointer hover:bg-emerald-50/40'
+                : 'bg-slate-50/70'
+            }`}
+          >
+            <div className="flex min-w-0 items-start gap-3">
+              <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-[#087F5B]" />
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-[#161412]">
+                  Online Payment (Razorpay Route)
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  {!backendMode
+                    ? 'Active in prototype demo mode.'
+                    : canEnableOnline
+                    ? 'Customers can pay online via UPI/Cards/NetBanking directly into your linked account.'
+                    : 'Requires an ACTIVE Razorpay Linked Account without platform suspension.'}
+                </p>
+              </div>
             </div>
-            <p className="text-xs text-slate-600 mt-1">
-              {!backendMode
-                ? 'Active in prototype demo mode.'
-                : canEnableOnline
-                ? 'Customers can pay online via UPI/Cards/NetBanking directly into your linked account.'
-                : 'Requires an ACTIVE Razorpay Linked Account without platform suspension.'}
-            </p>
-          </div>
-          {backendMode ? (
+            {backendMode ? (
+              <input
+                type="checkbox"
+                aria-label="Enable Online Payment"
+                disabled={!canEnableOnline || submitting}
+                checked={isOnlineEnabled}
+                onChange={(e) => void handleToggleOnlinePayment(e.target.checked)}
+                className="mt-1 w-5 h-5 rounded border-slate-300 accent-[#087F5B] shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+              />
+            ) : (
+              <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-[#087F5B]">
+                Demo On
+              </span>
+            )}
+          </label>
+
+          <label className="flex cursor-pointer items-center justify-between gap-4 bg-white p-4 transition-colors hover:bg-slate-50">
+            <div className="flex min-w-0 items-start gap-3">
+              <Store className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-[#161412]">Pay at Restaurant</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Independent of online gateway setup. Guests pay via cash, card, or UPI at table
+                  or cashier counter.
+                </p>
+              </div>
+            </div>
             <input
               type="checkbox"
-              aria-label="Enable Online Payment"
-              disabled={!canEnableOnline || submitting}
-              checked={isOnlineEnabled}
-              onChange={(e) => void handleToggleOnlinePayment(e.target.checked)}
-              className="mt-1 w-5 h-5 rounded border-slate-300 accent-[#087F5B] shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+              aria-label="Enable Pay at Restaurant"
+              disabled={submitting}
+              checked={isPayAtRestaurantEnabled}
+              onChange={(e) => void handleTogglePayAtRestaurant(e.target.checked)}
+              className="mt-1 w-5 h-5 rounded border-slate-300 accent-[#087F5B] shrink-0 cursor-pointer"
             />
-          ) : (
-            <span className="px-2.5 py-1 text-[11px] font-bold text-[#087F5B] bg-emerald-100 rounded-md whitespace-nowrap">
-              Demo On
-            </span>
-          )}
-        </label>
-
-        <label className="p-4 rounded-xl border border-slate-200 bg-white flex items-start justify-between gap-3 cursor-pointer hover:border-slate-300 transition-colors">
-          <div>
-            <div className="flex items-center gap-2">
-              <Store className="w-4 h-4 text-slate-600" />
-              <p className="text-sm font-bold text-[#172B4D]">Pay at Restaurant</p>
-            </div>
-            <p className="text-xs text-slate-600 mt-1">
-              Independent of online gateway setup. Guests pay via cash, card, or UPI at table or
-              cashier counter.
-            </p>
-          </div>
-          <input
-            type="checkbox"
-            aria-label="Enable Pay at Restaurant"
-            disabled={submitting}
-            checked={isPayAtRestaurantEnabled}
-            onChange={(e) => void handleTogglePayAtRestaurant(e.target.checked)}
-            className="mt-1 w-5 h-5 rounded border-slate-300 accent-[#087F5B] shrink-0 cursor-pointer"
-          />
-        </label>
+          </label>
+        </div>
       </div>
 
       {backendMode && !isOnlineEnabled && !isPayAtRestaurantEnabled && (
@@ -443,6 +452,17 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
           <strong>Warning:</strong> Both Online Payment and Pay at Restaurant are currently
           unavailable. Customers will not be able to submit orders at checkout until one option is
           enabled.
+        </div>
+      )}
+
+      {backendMode && (
+        <div>
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Razorpay Route configuration
+          </h4>
+          <p className="mt-1 text-xs text-slate-500">
+            Linked account details, merchant onboarding, and settlement records.
+          </p>
         </div>
       )}
 
@@ -454,7 +474,7 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
               <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
                 Linked Merchant Summary
               </p>
-              <p className="font-mono text-xs font-semibold text-[#172B4D] mt-0.5">
+              <p className="font-mono text-xs font-semibold text-[#161412] mt-0.5">
                 {remoteConfig.linkedAccountId
                   ? `Account ID: ${remoteConfig.linkedAccountId}`
                   : 'Account ID: Pending creation'}
@@ -478,13 +498,13 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
           <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
             <div>
               <dt className="text-slate-500">Legal Business</dt>
-              <dd className="font-semibold text-[#172B4D] mt-0.5">
+              <dd className="font-semibold text-[#161412] mt-0.5">
                 {remoteConfig.legalBusinessName || '—'}
               </dd>
             </div>
             <div>
               <dt className="text-slate-500">Settlement Bank (Masked)</dt>
-              <dd className="font-mono text-[#172B4D] mt-0.5">
+              <dd className="font-mono text-[#161412] mt-0.5">
                 {remoteConfig.bankAccountLast4
                   ? `••••${remoteConfig.bankAccountLast4} (${remoteConfig.bankIfsc || ''})`
                   : '—'}
@@ -521,7 +541,7 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
         <div className="border border-slate-200 rounded-xl p-4 sm:p-5 bg-slate-50/40 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h4 className="font-display text-sm font-bold text-[#172B4D]">
+              <h4 className="font-display text-sm font-bold text-[#161412]">
                 Razorpay Route Merchant KYC &amp; Settlement Form
               </h4>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -740,14 +760,14 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
 
       {/* Recent Route & Cashier Transactions Ledger */}
       {backendMode && transactions.length > 0 && (
-        <div className="border-t border-slate-300 pt-4 space-y-2.5">
-          <h4 className="font-display text-xs font-bold uppercase tracking-wide text-slate-500">
+        <div className="space-y-2.5">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
             Recent Payment &amp; Route Transfer Records
           </h4>
-          <div className="overflow-x-auto bg-white border border-slate-500 rounded-xl shadow-sm">
-            <table className="w-full text-left border-collapse text-xs [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <table className="w-full min-w-[700px] border-collapse text-left text-xs">
               <thead>
-                <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#172B4D]">
+                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
                   <th className="py-2.5 px-3">Order</th>
                   <th className="py-2.5 px-3">Method</th>
                   <th className="py-2.5 px-3">Status</th>
@@ -756,24 +776,24 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
                   <th className="py-2.5 px-3">Settlement</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-400/80">
+              <tbody className="divide-y divide-slate-100">
                 {transactions.map((tx) => (
                   <tr key={tx.id}>
-                    <td className="py-2 pr-4 font-mono font-semibold text-[#172B4D]">
+                    <td className="whitespace-nowrap px-3 py-2.5 font-mono font-semibold text-[#161412]">
                       {tx.orderNumber || tx.orderId.slice(0, 8)}
                     </td>
-                    <td className="py-2 pr-4 text-slate-600">{tx.method}</td>
-                    <td className="py-2 pr-4">
-                      <StatusLabel status={tx.status} badge />
+                    <td className="whitespace-nowrap px-3 py-2.5 text-slate-600">{tx.method}</td>
+                    <td className="whitespace-nowrap px-3 py-2.5">
+                      <StatusLabel colorScheme="restaurant" status={tx.status} badge />
                     </td>
-                    <td className="py-2 pr-4 text-right font-mono tabular-nums">
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono tabular-nums">
                       {formatCurrency(Number(tx.amount), cur)}
                     </td>
-                    <td className="py-2 pr-4 font-mono text-slate-600">
+                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-slate-600">
                       {tx.transferStatus}
                       {tx.providerTransferRef ? ` (${tx.providerTransferRef})` : ''}
                     </td>
-                    <td className="py-2 font-mono text-slate-600">
+                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-slate-600">
                       {tx.settlementStatus || '—'}
                     </td>
                   </tr>
@@ -783,6 +803,6 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
           </div>
         </div>
       )}
-    </section>
+    </AdminSettingsGroup>
   );
 };

@@ -6,7 +6,24 @@ export interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
 }
 
-export type PwaInstallStatus = 'installed' | 'prompt-ready' | 'ios-manual' | 'unsupported';
+export type PwaInstallStatus =
+  | 'installed'
+  | 'prompt-ready'
+  | 'install-pending'
+  | 'ios-manual'
+  | 'unsupported';
+export type PwaBrowser =
+  | 'ios-safari'
+  | 'ios-other'
+  | 'windows-edge'
+  | 'windows-chrome'
+  | 'android-chrome'
+  | 'unsupported';
+
+export interface PwaInstallGuide {
+  title: string;
+  instructions: string;
+}
 
 const ONE_TIME_HINT_DISMISSED_KEY = 'serveqr_pwa_hint_dismissed_v1';
 
@@ -20,12 +37,93 @@ export function detectIsIosSafari(userAgent: string, maxTouchPoints = 0): boolea
   return isSafari && !isOtherIosBrowser;
 }
 
+export function detectPwaBrowser(userAgent: string, maxTouchPoints = 0): PwaBrowser {
+  const ua = userAgent || '';
+  const isIosDevice =
+    /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && maxTouchPoints > 1);
+  if (isIosDevice) return detectIsIosSafari(ua, maxTouchPoints) ? 'ios-safari' : 'ios-other';
+  if (/Windows NT/i.test(ua) && /Edg\//i.test(ua)) return 'windows-edge';
+  if (/Windows NT/i.test(ua) && /Chrome\//i.test(ua)) return 'windows-chrome';
+  if (/Android/i.test(ua) && /Chrome\//i.test(ua) && !/EdgA?\//i.test(ua)) {
+    return 'android-chrome';
+  }
+  return 'unsupported';
+}
+
+export function getPwaInstallGuide(browser: PwaBrowser): PwaInstallGuide {
+  switch (browser) {
+    case 'ios-safari':
+      return {
+        title: 'Add ServeQR to Home Screen',
+        instructions: 'In Safari, tap Share → Add to Home Screen → Add.',
+      };
+    case 'ios-other':
+      return {
+        title: 'Install from Safari',
+        instructions: 'Open this page in Safari, then tap Share → Add to Home Screen → Add.',
+      };
+    case 'windows-edge':
+      return {
+        title: 'Install ServeQR in Edge',
+        instructions:
+          'Open Settings and more (…) → Apps → Install this site as an app, then confirm.',
+      };
+    case 'windows-chrome':
+      return {
+        title: 'Install ServeQR in Chrome',
+        instructions:
+          'Use the Install icon in the address bar, or open ⋮ → Cast, save, and share → Install page as app.',
+      };
+    case 'android-chrome':
+      return {
+        title: 'Install ServeQR in Chrome',
+        instructions: 'Open ⋮ → Install app (or Add to Home screen), then confirm.',
+      };
+    default:
+      return {
+        title: 'Install options',
+        instructions:
+          'ServeQR works in this browser. For a Windows app, open this site in the latest Chrome or Edge and use its Install app option.',
+      };
+  }
+}
+
+export function getRestaurantInstallSteps(browser: PwaBrowser): string[] {
+  switch (browser) {
+    case 'windows-chrome':
+      return [
+        'Open the Restaurant Portal in Chrome.',
+        'Click the Install icon in the address bar, if available.',
+        'Otherwise, open the Chrome menu (⋮).',
+        'Select Cast, save and share → Install page as app (wording may vary).',
+        'Confirm installation.',
+        'Open ServeQR from your desktop or Start menu.',
+      ];
+    case 'windows-edge':
+      return [
+        'Open the Restaurant Portal in Microsoft Edge.',
+        'Open the Edge menu (⋯).',
+        'Select Apps → Install this site as an app.',
+        'Confirm installation.',
+        'Open ServeQR from your desktop or Start menu.',
+      ];
+    default:
+      return [
+        'For the desktop app, open the Restaurant Portal in the latest Chrome or Microsoft Edge on Windows.',
+        'Use the browser install option and confirm installation.',
+        'Open ServeQR from your desktop or Start menu.',
+      ];
+  }
+}
+
 export function resolvePwaInstallStatus(params: {
   isStandalone: boolean;
   hasDeferredPrompt: boolean;
   isIosSafari: boolean;
+  isPromptPending?: boolean;
 }): PwaInstallStatus {
   if (params.isStandalone) return 'installed';
+  if (params.isPromptPending) return 'install-pending';
   if (params.hasDeferredPrompt) return 'prompt-ready';
   if (params.isIosSafari) return 'ios-manual';
   return 'unsupported';
@@ -45,11 +143,13 @@ function checkIsStandalone(): boolean {
 export function usePwaInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState<boolean>(() => checkIsStandalone());
+  const [isInstallPromptPending, setIsInstallPromptPending] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [showIosGuide, setShowIosGuide] = useState(false);
   const [showUnsupportedInfo, setShowUnsupportedInfo] = useState(false);
+  const [installError, setInstallError] = useState<string | null>(null);
   const [hintDismissed, setHintDismissed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
     try {
@@ -63,10 +163,21 @@ export function usePwaInstall() {
     typeof navigator !== 'undefined'
       ? detectIsIosSafari(navigator.userAgent, navigator.maxTouchPoints ?? 0)
       : false;
+  const browser =
+    typeof navigator !== 'undefined'
+      ? detectPwaBrowser(navigator.userAgent, navigator.maxTouchPoints ?? 0)
+      : 'unsupported';
+  const installGuide = getPwaInstallGuide(browser);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
+    const standaloneQuery = window.matchMedia?.('(display-mode: standalone)');
+    const updateStandaloneState = () => {
+      const standalone = checkIsStandalone();
+      setIsInstalled(standalone);
+      if (standalone) setIsInstallPromptPending(false);
+    };
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
       setDeferredPrompt(e as BeforeInstallPromptEvent);
@@ -74,8 +185,11 @@ export function usePwaInstall() {
 
     const handleAppInstalled = () => {
       setIsInstalled(true);
+      setIsInstallPromptPending(false);
       setDeferredPrompt(null);
       setShowIosGuide(false);
+      setShowUnsupportedInfo(false);
+      setInstallError(null);
     };
 
     const handleOnline = () => setIsOnline(true);
@@ -85,12 +199,26 @@ export function usePwaInstall() {
     window.addEventListener('appinstalled', handleAppInstalled);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener('focus', updateStandaloneState);
+    document.addEventListener('visibilitychange', updateStandaloneState);
+    if (typeof standaloneQuery?.addEventListener === 'function') {
+      standaloneQuery.addEventListener('change', updateStandaloneState);
+    } else {
+      standaloneQuery?.addListener(updateStandaloneState);
+    }
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('focus', updateStandaloneState);
+      document.removeEventListener('visibilitychange', updateStandaloneState);
+      if (typeof standaloneQuery?.removeEventListener === 'function') {
+        standaloneQuery.removeEventListener('change', updateStandaloneState);
+      } else {
+        standaloneQuery?.removeListener(updateStandaloneState);
+      }
     };
   }, []);
 
@@ -98,6 +226,7 @@ export function usePwaInstall() {
     isStandalone: isInstalled,
     hasDeferredPrompt: Boolean(deferredPrompt),
     isIosSafari,
+    isPromptPending: isInstallPromptPending,
   });
 
   const dismissOneTimeHint = useCallback(() => {
@@ -108,6 +237,7 @@ export function usePwaInstall() {
       // ignore storage errors
     }
   }, []);
+  const clearInstallError = useCallback(() => setInstallError(null), []);
 
   const triggerInstall = useCallback(async () => {
     if (installStatus === 'installed') return;
@@ -117,10 +247,11 @@ export function usePwaInstall() {
         await deferredPrompt.prompt();
         const choice = await deferredPrompt.userChoice;
         if (choice.outcome === 'accepted') {
-          setIsInstalled(true);
+          setIsInstallPromptPending(true);
         }
       } catch {
-        // Ignore cancelled prompt errors
+        setInstallError('The browser could not open the install prompt. Use the manual steps below.');
+        setShowUnsupportedInfo(true);
       } finally {
         setDeferredPrompt(null);
       }
@@ -141,8 +272,13 @@ export function usePwaInstall() {
   return {
     installStatus,
     isInstalled,
+    isInstallPromptPending,
     isOnline,
     isIosSafari,
+    browser,
+    installGuide,
+    installError,
+    clearInstallError,
     showIosGuide,
     setShowIosGuide,
     showUnsupportedInfo,

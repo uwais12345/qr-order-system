@@ -1,8 +1,13 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import {
+  getSuperAdminRestaurantPath,
+  getSuperAdminRoute,
+  getSuperAdminSectionPath,
+} from '../../domain/portalRoutes';
 import { useServeQR } from '../../store/ServeQRStore';
 import { AuthLoginView } from '../AuthLoginView';
-import { SuperAdminLayout, type SuperAdminSection } from './SuperAdminLayout';
+import { SuperAdminLayout } from './SuperAdminLayout';
 import { SuperAdminDashboard } from './SuperAdminDashboard';
 import { RestaurantsView } from './RestaurantsView';
 import { AddRestaurantWizard } from './AddRestaurantWizard';
@@ -15,10 +20,11 @@ import {
 import { adminPageTransitionVariants } from '../../components/common/motionTokens';
 
 interface SuperAdminModuleProps {
+  pathname: string;
   onNavigate: (path: string) => void;
 }
 
-export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({ onNavigate }) => {
+export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({ pathname, onNavigate }) => {
   const {
     auth,
     authChecking,
@@ -29,9 +35,8 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({ onNavigate }
     clearBackendError,
     logoutSuperAdmin,
   } = useServeQR();
-  const [section, setSection] = useState<SuperAdminSection>('dashboard');
-  const [inspectingRestaurantId, setInspectingRestaurantId] = useState<string | null>(null);
   const [showAddWizard, setShowAddWizard] = useState(false);
+  const { section, restaurantId: inspectingRestaurantId } = getSuperAdminRoute(pathname);
 
   if (authChecking) {
     return (
@@ -76,12 +81,14 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({ onNavigate }
         backendError={backendError}
         onRefresh={() => void refreshFromBackend()}
         onDismissError={clearBackendError}
-        onSelectSection={(next) => {
-          setInspectingRestaurantId(null);
-          setSection(next);
-        }}
+        onSelectSection={(next) => onNavigate(getSuperAdminSectionPath(next))}
         onOpenAddRestaurant={() => setShowAddWizard(true)}
         onLogout={() => {
+          try {
+            window.sessionStorage.setItem('serveqr_sa_portal_access', '1');
+          } catch {
+            // ignore
+          }
           logoutSuperAdmin();
           onNavigate('/');
         }}
@@ -99,7 +106,7 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({ onNavigate }
             >
               <RestaurantInspectionView
                 restaurantId={inspectingRestaurantId}
-                onBack={() => setInspectingRestaurantId(null)}
+                onBack={() => onNavigate(getSuperAdminSectionPath('restaurants'))}
               />
             </motion.div>
           </AnimatePresence>
@@ -116,16 +123,15 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({ onNavigate }
               {section === 'dashboard' ? (
                 <SuperAdminDashboard
                   onOpenAddRestaurant={() => setShowAddWizard(true)}
-                  onInspectRestaurant={(r) => {
-                    setSection('restaurants');
-                    setInspectingRestaurantId(r.id);
-                  }}
-                  onViewAllRestaurants={() => setSection('restaurants')}
+                  onInspectRestaurant={(r) => onNavigate(getSuperAdminRestaurantPath(r.id))}
+                  onViewAllRestaurants={() =>
+                    onNavigate(getSuperAdminSectionPath('restaurants'))
+                  }
                 />
               ) : section === 'restaurants' ? (
                 <RestaurantsView
                   onOpenAddRestaurant={() => setShowAddWizard(true)}
-                  onInspectRestaurant={(r) => setInspectingRestaurantId(r.id)}
+                  onInspectRestaurant={(r) => onNavigate(getSuperAdminRestaurantPath(r.id))}
                 />
               ) : section === 'subscriptions' ? (
                 <SuperAdminSubscriptionsView />
@@ -144,8 +150,7 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({ onNavigate }
           onClose={() => setShowAddWizard(false)}
           onCreated={(rest) => {
             setShowAddWizard(false);
-            setSection('restaurants');
-            setInspectingRestaurantId(rest.id);
+            onNavigate(getSuperAdminRestaurantPath(rest.id));
           }}
         />
       )}

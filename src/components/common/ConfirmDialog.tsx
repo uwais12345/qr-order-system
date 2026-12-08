@@ -1,8 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import { AlertCircle, AlertTriangle, CheckCircle2, HelpCircle, Loader2, X } from 'lucide-react';
-import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
+import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
+import { AlertCircle, AlertTriangle, CheckCircle2, HelpCircle, Loader2 } from 'lucide-react';
 import { FoodImage } from '../FoodImage';
+import { DialogShell } from './DialogShell';
 
 const MaterialDeleteIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
   <svg
@@ -29,10 +28,12 @@ export interface ConfirmOptions {
   details?: string;
   preview?: ConfirmItemPreview;
   variant?: ConfirmVariant;
+  colorScheme?: 'restaurant';
   confirmLabel?: string;
   cancelLabel?: string;
   confirmButtonClassName?: string;
   icon?: React.ReactNode;
+  returnFocus?: () => HTMLElement | null;
   onConfirm?: () => Promise<void> | void;
 }
 
@@ -59,14 +60,11 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const confirmButtonRef = useRef<HTMLButtonElement | null>(null);
-  const triggerElementRef = useRef<HTMLElement | null>(null);
+  const dialogOpenRef = useRef(false);
 
   const confirm = useCallback((options: ConfirmOptions): Promise<boolean> => {
-    // Record triggering element to return focus after dialog closes
-    if (typeof document !== 'undefined') {
-      triggerElementRef.current = document.activeElement as HTMLElement | null;
-    }
+    if (dialogOpenRef.current) return Promise.resolve(false);
+    dialogOpenRef.current = true;
     setErrorMessage(null);
     setIsProcessing(false);
 
@@ -84,14 +82,10 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (dialogState?.resolve) {
       dialogState.resolve(result);
     }
+    dialogOpenRef.current = false;
     setDialogState(null);
     setIsProcessing(false);
     setErrorMessage(null);
-
-    // Return focus to triggering element without jumping scroll position
-    if (triggerElementRef.current && typeof triggerElementRef.current.focus === 'function') {
-      triggerElementRef.current.focus({ preventScroll: true });
-    }
   };
 
   const handleConfirmAction = async () => {
@@ -112,31 +106,6 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
       handleClose(true);
     }
   };
-
-  // Lock background page scroll (including iOS Safari) while confirmation dialog is open
-  useBodyScrollLock(Boolean(dialogState?.isOpen));
-
-  // Keyboard navigation & accessibility lock
-  useEffect(() => {
-    if (!dialogState?.isOpen) return;
-
-    // Focus confirm button when opened
-    const timer = setTimeout(() => {
-      confirmButtonRef.current?.focus();
-    }, 40);
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isProcessing) {
-        handleClose(false);
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [dialogState?.isOpen, isProcessing]);
 
   const variant = dialogState?.options.variant || 'destructive';
 
@@ -175,40 +144,36 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
     <ConfirmContext.Provider value={{ confirm }}>
       {children}
 
-      <AnimatePresence>
-        {dialogState?.isOpen && (
-          <div
-            className="fixed inset-0 z-[100] flex items-center justify-center p-4 select-none overscroll-contain touch-none"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="confirm-dialog-title"
-            aria-describedby="confirm-dialog-desc"
-          >
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.16 }}
-              onClick={() => handleClose(false)}
-              className="fixed inset-0 bg-slate-900/40 backdrop-blur-[4px]"
-            />
-
-            {/* Centered iOS Alert Card */}
-            <motion.div
-              initial={{ opacity: 0, scale: 1.06 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.96 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              className="relative w-full max-w-[320px] bg-white/95 backdrop-blur-2xl border border-slate-200/80 rounded-2xl shadow-2xl px-5 pt-5 pb-4 text-center z-10 flex flex-col items-center touch-auto overscroll-contain max-h-[85dvh] overflow-y-auto"
-            >
+      <DialogShell
+        open={Boolean(dialogState?.isOpen)}
+        onClose={() => handleClose(false)}
+        labelledBy="confirm-dialog-title"
+        describedBy="confirm-dialog-desc"
+        closeOnBackdrop
+        canClose={!isProcessing}
+        trapFocus={dialogState?.options.colorScheme === 'restaurant'}
+        initialFocusSelector={
+          dialogState?.options.colorScheme === 'restaurant'
+            ? undefined
+            : '#confirm-dialog-confirm'
+        }
+        legacyAnimation={dialogState?.options.colorScheme !== 'restaurant'}
+        returnFocus={dialogState?.options.returnFocus}
+        panelClassName="max-w-[320px] px-5 pt-5 pb-4 text-center flex flex-col items-center max-h-[85dvh] overflow-y-auto touch-auto overscroll-contain"
+      >
+        {dialogState && (
+          <>
               {/* Contextual Icon */}
               {renderIcon()}
 
               {/* Title */}
               <h2
                 id="confirm-dialog-title"
-                className="font-display text-[17px] font-bold text-[#172B4D] leading-snug tracking-tight"
+                className={`font-display text-[17px] font-bold leading-snug tracking-tight ${
+                  dialogState.options.colorScheme === 'restaurant'
+                    ? 'text-[#161412]'
+                    : 'text-[#172B4D]'
+                }`}
               >
                 {dialogState.options.title}
               </h2>
@@ -234,7 +199,13 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
                     </div>
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="font-display font-bold text-[14px] text-[#172B4D] truncate">
+                    <p
+                      className={`font-display font-bold text-[14px] truncate ${
+                        dialogState.options.colorScheme === 'restaurant'
+                          ? 'text-[#161412]'
+                          : 'text-[#172B4D]'
+                      }`}
+                    >
                       {dialogState.options.preview.title}
                     </p>
                     {dialogState.options.preview.subtitle && (
@@ -267,20 +238,24 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
               {/* Side-by-side Action Buttons */}
               <div className="mt-4 w-full grid grid-cols-2 gap-2.5">
                 <button
+                  id="confirm-dialog-confirm"
                   type="button"
                   disabled={isProcessing}
                   onClick={() => handleClose(false)}
-                  className="w-full min-h-[40px] py-2 px-3 text-[13px] font-semibold text-[#172B4D] bg-slate-100 hover:bg-slate-200/80 active:scale-[0.98] rounded-xl transition-all cursor-pointer disabled:opacity-50"
+                  className={`w-full min-h-[44px] py-2 px-3 text-[13px] font-semibold bg-slate-100 hover:bg-slate-200/80 active:scale-[0.98] rounded-xl transition-all cursor-pointer disabled:opacity-50 ${
+                    dialogState.options.colorScheme === 'restaurant'
+                      ? 'text-[#161412]'
+                      : 'text-[#172B4D]'
+                  }`}
                 >
                   {dialogState.options.cancelLabel || 'Cancel'}
                 </button>
 
                 <button
-                  ref={confirmButtonRef}
                   type="button"
                   disabled={isProcessing}
                   onClick={handleConfirmAction}
-                  className={`w-full min-h-[40px] py-2 px-3 text-[13px] font-semibold rounded-xl transition-all active:scale-[0.98] cursor-pointer shadow-xs disabled:opacity-60 flex items-center justify-center gap-1.5 ${
+                  className={`w-full min-h-[44px] py-2 px-3 text-[13px] font-semibold rounded-xl transition-all active:scale-[0.98] cursor-pointer shadow-xs disabled:opacity-60 flex items-center justify-center gap-1.5 ${
                     dialogState.options.confirmButtonClassName ||
                     (variant === 'destructive'
                       ? 'bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1'
@@ -299,10 +274,9 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
                   )}
                 </button>
               </div>
-            </motion.div>
-          </div>
+          </>
         )}
-      </AnimatePresence>
+      </DialogShell>
     </ConfirmContext.Provider>
   );
 };

@@ -9,7 +9,7 @@ import {
   Share,
   Smartphone,
 } from 'lucide-react';
-import type { PwaInstallStatus } from '../../hooks/usePwaInstall';
+import type { PwaInstallGuide, PwaInstallStatus } from '../../hooks/usePwaInstall';
 import {
   dropdownVariants,
   modalBackdropVariants,
@@ -20,23 +20,29 @@ import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 interface CustomerOverflowMenuProps {
   installStatus: PwaInstallStatus;
   isIosSafari: boolean;
+  installGuide: PwaInstallGuide;
+  installError: string | null;
   onInstallClick: () => void;
   onOpenOrders?: () => void;
   showIosGuide: boolean;
   onCloseIosGuide: () => void;
   showUnsupportedInfo: boolean;
   onCloseUnsupportedInfo: () => void;
+  onClearInstallError: () => void;
 }
 
 export const CustomerOverflowMenu: React.FC<CustomerOverflowMenuProps> = ({
   installStatus,
   isIosSafari,
+  installGuide,
+  installError,
   onInstallClick,
   onOpenOrders,
   showIosGuide,
   onCloseIosGuide,
   showUnsupportedInfo,
   onCloseUnsupportedInfo,
+  onClearInstallError,
 }) => {
   const [open, setOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
@@ -96,6 +102,14 @@ export const CustomerOverflowMenu: React.FC<CustomerOverflowMenuProps> = ({
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>App Installed</span>
                 </div>
+              ) : installStatus === 'install-pending' ? (
+                <div
+                  role="menuitem"
+                  className="px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-semibold text-slate-600 mx-1.5 rounded-xl mb-1"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>Installation in progress</span>
+                </div>
               ) : canInstall ? (
                 <button
                   type="button"
@@ -120,7 +134,7 @@ export const CustomerOverflowMenu: React.FC<CustomerOverflowMenuProps> = ({
                   className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left text-[13px] font-medium text-slate-600 hover:bg-slate-100/80 transition-colors cursor-pointer"
                 >
                   <Smartphone className="w-4 h-4 text-slate-400 shrink-0" />
-                  <span>Add to Home Screen</span>
+                  <span>Installation help</span>
                 </button>
               )}
 
@@ -163,6 +177,7 @@ export const CustomerOverflowMenu: React.FC<CustomerOverflowMenuProps> = ({
                   onClick={() => {
                     onCloseIosGuide();
                     onCloseUnsupportedInfo();
+                    onClearInstallError();
                   }}
                 >
                   <motion.div
@@ -189,29 +204,30 @@ export const CustomerOverflowMenu: React.FC<CustomerOverflowMenuProps> = ({
                       id="pwa-install-title"
                       className="font-serif text-[20px] font-bold text-[#172B4D] leading-snug"
                     >
-                      Install ServeQR
+                      {installGuide.title}
                     </h2>
                     <p className="mt-1.5 text-[13px] text-slate-500 leading-relaxed max-w-[270px]">
-                      Add ServeQR to your home screen for instant, full-screen table ordering.
+                      Keep ServeQR close for quick access to menus and live order tracking.
                     </p>
 
                     <div className="mt-4 w-full bg-[#F2F2F7] rounded-2xl px-3.5 py-2.5 text-[12px] text-slate-600 flex items-center justify-center gap-1.5">
                       {isIosSafari ? (
                         <>
                           <Share className="w-3.5 h-3.5 text-[#087F5B] shrink-0" />
-                          <span>
-                            Tap <strong>Share</strong> → <strong>Add to Home Screen</strong> in Safari
-                          </span>
+                          <span>{installGuide.instructions}</span>
                         </>
                       ) : (
                         <>
                           <Smartphone className="w-3.5 h-3.5 text-[#087F5B] shrink-0" />
-                          <span>
-                            Use your browser&apos;s <strong>Install app</strong> option in the address bar or menu
-                          </span>
+                          <span>{installGuide.instructions}</span>
                         </>
                       )}
                     </div>
+                    {installError && (
+                      <p role="alert" className="mt-3 w-full rounded-lg bg-amber-50 px-3 py-2 text-left text-xs text-amber-900">
+                        {installError}
+                      </p>
+                    )}
 
                     <div className="mt-5 w-full grid grid-cols-2 gap-3">
                       <button
@@ -219,6 +235,7 @@ export const CustomerOverflowMenu: React.FC<CustomerOverflowMenuProps> = ({
                         onClick={() => {
                           onCloseIosGuide();
                           onCloseUnsupportedInfo();
+                          onClearInstallError();
                         }}
                         className="w-full min-h-[48px] py-2.5 px-4 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200/80 active:scale-[0.98] rounded-xl transition-all cursor-pointer"
                       >
@@ -229,6 +246,7 @@ export const CustomerOverflowMenu: React.FC<CustomerOverflowMenuProps> = ({
                         onClick={() => {
                           onCloseIosGuide();
                           onCloseUnsupportedInfo();
+                          onClearInstallError();
                         }}
                         className="w-full min-h-[48px] py-2.5 px-4 text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.98] rounded-xl transition-all cursor-pointer shadow-sm"
                       >

@@ -91,14 +91,20 @@ export const CustomerMenuSkeleton: React.FC = () => (
 /**
  * SaaS Dashboard skeleton for Super Admin (/super-admin*) and Restaurant Admin (/restaurant*).
  */
-export const AdminWorkspaceSkeleton: React.FC = () => (
+export const AdminWorkspaceSkeleton: React.FC<{
+  colorScheme?: 'default' | 'restaurant';
+}> = ({ colorScheme = 'default' }) => (
   <div
     aria-busy="true"
     aria-label="Loading workspace"
     className="min-h-screen bg-[#F7F9FC] flex"
   >
     {/* Desktop Sidebar Skeleton */}
-    <aside className="hidden lg:flex flex-col w-64 shrink-0 bg-[#172B4D] p-4 space-y-4">
+    <aside
+      className={`hidden lg:flex flex-col w-64 shrink-0 p-4 space-y-4 ${
+        colorScheme === 'restaurant' ? 'bg-[#161412]' : 'bg-[#172B4D]'
+      }`}
+    >
       <div className="h-9 w-32 rounded-lg bg-white/10 animate-pulse" />
       <div className="flex items-center gap-3 py-2 border-y border-white/10">
         <div className="w-10 h-10 rounded-xl bg-white/15 animate-pulse shrink-0" />

@@ -290,8 +290,8 @@ interface ServeQRContextValue {
     orderId: string,
     nextStatus: OrderStatus,
     reason?: string,
-    options?: { rejectPending?: boolean }
-  ) => void;
+    options?: { rejectPending?: boolean; waitForServer?: boolean }
+  ) => Promise<{ success: true } | { success: false; error: string }>;
   updateOrderPrepEstimate: (orderId: string, estimatedPrepMinutes: number) => void;
   createBillAndRecordPayment: (input: {
     restaurantId: string;
@@ -2305,17 +2305,24 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const updateOrderStatus = useCallback(
-    (
+    async (
       orderId: string,
       nextStatus: OrderStatus,
       reason?: string,
-      options?: { rejectPending?: boolean }
+      options?: { rejectPending?: boolean; waitForServer?: boolean }
     ) => {
       const targetOrder = state.orders.find((o) => o.id === orderId);
+      if (!targetOrder) {
+        return {
+          success: false as const,
+          error: 'Order is no longer available. Refresh the kitchen display.',
+        };
+      }
+
       const shouldReject =
         nextStatus === 'Cancelled' &&
         (options?.rejectPending ||
-          (targetOrder?.status === 'Pending' && auth.staffRole === 'KITCHEN'));
+          (targetOrder.status === 'Pending' && auth.staffRole === 'KITCHEN'));
       const defaultReason =
         nextStatus === 'Cancelled' ? DEFAULT_ORDER_CANCELLATION_REASON : undefined;
       const effectiveReason =
@@ -2324,38 +2331,45 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
             ? reason.trim()
             : defaultReason
           : undefined;
+      const commitUpdatedOrder = () =>
+        commitState((prev) => ({
+          ...prev,
+          orders: prev.orders.map((o) =>
+            o.id === orderId
+              ? {
+                  ...o,
+                  status: nextStatus,
+                  ...(nextStatus === 'Cancelled' && effectiveReason
+                    ? { cancellationReason: effectiveReason }
+                    : {}),
+                  updatedAt: new Date().toISOString(),
+                }
+              : o
+          ),
+        }));
 
-      commitState((prev) => ({
-        ...prev,
-        orders: prev.orders.map((o) =>
-          o.id === orderId
-            ? {
-                ...o,
-                status: nextStatus,
-                ...(nextStatus === 'Cancelled' && effectiveReason
-                  ? { cancellationReason: effectiveReason }
-                  : {}),
-                updatedAt: new Date().toISOString(),
-              }
-            : o
-        ),
-      }));
+      const waitForServer = backendMode && options?.waitForServer === true;
+      if (!waitForServer) commitUpdatedOrder();
 
-      if (backendMode && targetOrder) {
+      if (backendMode) {
         const backendStatus = shouldReject ? 'REJECTED' : mapUiOrderStatusToBackend(nextStatus);
-
-        void serveqrApi.restaurant
-          .transitionOrderStatus(targetOrder.restaurantId, orderId, {
+        try {
+          await serveqrApi.restaurant.transitionOrderStatus(targetOrder.restaurantId, orderId, {
             toStatus: backendStatus,
             ...(backendStatus === 'CANCELLED' || backendStatus === 'REJECTED'
               ? { reason: effectiveReason }
               : {}),
-          })
-          .catch((err) => {
-            setBackendError(err instanceof Error ? err.message : 'Failed to update order status');
-            void refreshFromBackend();
           });
+          if (waitForServer) commitUpdatedOrder();
+        } catch (err) {
+          const message = err instanceof Error ? err.message : 'Failed to update order status';
+          await refreshFromBackend();
+          setBackendError(message);
+          return { success: false as const, error: message };
+        }
       }
+
+      return { success: true as const };
     },
     [auth.staffRole, backendMode, commitState, refreshFromBackend, state.orders]
   );

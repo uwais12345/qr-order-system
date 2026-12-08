@@ -23,6 +23,13 @@ import type { Restaurant } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
 import { useConfirm } from '../../components/common/ConfirmDialog';
 import { PaymentSettingsSection } from './PaymentSettingsSection';
+import {
+  AdminPageHeader,
+  AdminSettingsGroup,
+  ADMIN_BTN_PRIMARY,
+  ADMIN_INPUT,
+  ADMIN_TEXTAREA,
+} from '../../components/restaurant/AdminUi';
 import { IosSelect } from '../../components/restaurant/IosSelect';
 import { getOptimizedMediaUrl, uploadRestaurantMedia } from '../../services/mediaUpload';
 
@@ -71,33 +78,28 @@ export const RestaurantReportsView: React.FC<RestaurantProps> = ({ restaurant })
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display text-xl sm:text-2xl font-bold text-[#172B4D] tracking-tight">
-            Reports &amp; Analytics
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Sales velocity, popular menu items, payment method breakdown, and table turnover.
-          </p>
-        </div>
-
-        <div className="w-full sm:w-auto grid grid-cols-3 sm:inline-flex p-1 bg-slate-100 border border-slate-200 rounded-lg self-start shrink-0">
-          {(['Daily', 'Weekly', 'Monthly'] as const).map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => setPeriod(p)}
-              className={`px-3 h-9 text-xs font-semibold rounded-md cursor-pointer text-center transition-all whitespace-nowrap ${
-                period === p
-                  ? 'bg-white text-[#172B4D] shadow-2xs'
-                  : 'text-slate-600 hover:text-[#172B4D]'
-              }`}
-            >
-              {p} Sales
-            </button>
-          ))}
-        </div>
-      </div>
+      <AdminPageHeader
+        title="Reports & Analytics"
+        subtitle="Sales velocity, popular menu items, payment method breakdown, and table turnover."
+        actions={
+          <div className="grid w-full grid-cols-3 rounded-xl border border-slate-200 bg-slate-100 p-1 sm:inline-flex sm:w-auto">
+            {(['Daily', 'Weekly', 'Monthly'] as const).map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setPeriod(p)}
+                className={`px-3 h-9 text-xs font-semibold rounded-md cursor-pointer text-center transition-all whitespace-nowrap ${
+                  period === p
+                    ? 'bg-white text-[#161412] shadow-2xs'
+                    : 'text-slate-600 hover:text-[#161412]'
+                }`}
+              >
+                {p} Sales
+              </button>
+            ))}
+          </div>
+        }
+      />
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white border border-slate-400/90 rounded-xl p-5 shadow-xs">
@@ -108,13 +110,13 @@ export const RestaurantReportsView: React.FC<RestaurantProps> = ({ restaurant })
         </div>
         <div className="bg-white border border-slate-400/90 rounded-xl p-5 shadow-xs">
           <p className="text-xs text-slate-500">{period} Total Orders</p>
-          <p className="mt-1.5 font-mono text-2xl font-bold text-[#172B4D] tabular-nums">
+          <p className="mt-1.5 font-mono text-2xl font-bold text-[#161412] tabular-nums">
             {periodOrderCount}
           </p>
         </div>
         <div className="bg-white border border-slate-400/90 rounded-xl p-5 shadow-xs">
           <p className="text-xs text-slate-500">Average Order Value</p>
-          <p className="mt-1.5 font-mono text-2xl font-bold text-[#172B4D] tabular-nums">
+          <p className="mt-1.5 font-mono text-2xl font-bold text-[#161412] tabular-nums">
             {formatCurrency(avgTicket, cur)}
           </p>
         </div>
@@ -123,7 +125,7 @@ export const RestaurantReportsView: React.FC<RestaurantProps> = ({ restaurant })
       {/* Revenue Chart + Payment Report */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <section className="lg:col-span-8 bg-white border border-slate-400/90 rounded-xl p-6 shadow-xs">
-          <h3 className="font-display text-base font-bold text-[#172B4D] mb-4">
+          <h3 className="font-display text-base font-bold text-[#161412] mb-4">
             {period} Revenue Report
           </h3>
           <div className="h-64 w-full">
@@ -151,14 +153,14 @@ export const RestaurantReportsView: React.FC<RestaurantProps> = ({ restaurant })
         </section>
 
         <section className="lg:col-span-4 bg-white border border-slate-400/90 rounded-xl p-6 shadow-xs">
-          <h3 className="font-display text-base font-bold text-[#172B4D] mb-4">
+          <h3 className="font-display text-base font-bold text-[#161412] mb-4">
             Payment Method Report
           </h3>
           <div className="divide-y divide-slate-300">
             {paymentBreakdown.map((row) => (
               <div key={row.method} className="py-3 first:pt-0 last:pb-0 flex items-center justify-between">
                 <div>
-                  <p className="text-sm font-semibold text-[#172B4D]">{row.method}</p>
+                  <p className="text-sm font-semibold text-[#161412]">{row.method}</p>
                   <p className="text-xs text-slate-500 font-mono">
                     {row.count} settled bill{row.count === 1 ? '' : 's'}
                   </p>
@@ -176,11 +178,11 @@ export const RestaurantReportsView: React.FC<RestaurantProps> = ({ restaurant })
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <section className="lg:col-span-6 bg-white border border-slate-500 rounded-xl overflow-hidden shadow-sm">
           <div className="px-6 py-4 border-b border-slate-300">
-            <h3 className="font-display text-base font-bold text-[#172B4D]">Popular Items</h3>
+            <h3 className="font-display text-base font-bold text-[#161412]">Popular Items</h3>
           </div>
           <table className="w-full text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
             <thead>
-              <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#172B4D]">
+              <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#161412]">
                 <th className="py-3 px-6">Dish</th>
                 <th className="py-3 px-4 text-right">Qty Sold</th>
                 <th className="py-3 px-6 text-right">Revenue</th>
@@ -196,7 +198,7 @@ export const RestaurantReportsView: React.FC<RestaurantProps> = ({ restaurant })
               ) : (
                 popularItems.map((item) => (
                   <tr key={item.menuItemId}>
-                    <td className="py-3 px-6 font-medium text-[#172B4D]">{item.name}</td>
+                    <td className="py-3 px-6 font-medium text-[#161412]">{item.name}</td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums">{item.quantity}</td>
                     <td className="py-3 px-6 text-right font-mono font-semibold text-[#087F5B] tabular-nums">
                       {formatCurrency(item.revenue, cur)}
@@ -210,11 +212,11 @@ export const RestaurantReportsView: React.FC<RestaurantProps> = ({ restaurant })
 
         <section className="lg:col-span-6 bg-white border border-slate-500 rounded-xl overflow-hidden shadow-sm">
           <div className="px-6 py-4 border-b border-slate-300">
-            <h3 className="font-display text-base font-bold text-[#172B4D]">Table Performance</h3>
+            <h3 className="font-display text-base font-bold text-[#161412]">Table Performance</h3>
           </div>
           <table className="w-full text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
             <thead>
-              <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#172B4D]">
+              <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#161412]">
                 <th className="py-3 px-6">Table</th>
                 <th className="py-3 px-4">Section</th>
                 <th className="py-3 px-4 text-right">Orders</th>
@@ -224,7 +226,7 @@ export const RestaurantReportsView: React.FC<RestaurantProps> = ({ restaurant })
             <tbody className="divide-y divide-slate-400/80">
               {tablePerformance.map((row) => (
                 <tr key={row.tableNumber}>
-                  <td className="py-3 px-6 font-mono font-bold text-[#172B4D]">
+                  <td className="py-3 px-6 font-mono font-bold text-[#161412]">
                     {row.tableNumber}
                   </td>
                   <td className="py-3 px-4 text-xs text-slate-600">{row.section}</td>
@@ -297,6 +299,7 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
 
   const handleRemoveLogo = async () => {
     const confirmed = await confirm({
+      colorScheme: 'restaurant',
       title: 'Remove Restaurant Logo?',
       description:
         'Your customer QR menu and dashboard will fall back to the default initials monogram until you upload a new logo.',
@@ -335,23 +338,16 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
   };
 
   return (
-    <form onSubmit={handleSaveAll} className="space-y-6 max-w-4xl">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display text-xl sm:text-2xl font-bold text-[#172B4D] tracking-tight">
-            Restaurant Settings
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Customize restaurant branding, payment options, tax rules, and guest checkout settings.
-          </p>
-        </div>
-        <button
-          type="submit"
-          className="h-9 px-4 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.98] rounded-lg cursor-pointer self-start sm:self-auto transition-all whitespace-nowrap shrink-0"
-        >
-          Save Configuration
-        </button>
-      </div>
+    <form onSubmit={handleSaveAll} className="space-y-5">
+      <AdminPageHeader
+        title="Restaurant Settings"
+        subtitle="Manage your restaurant profile, branding, payment options, tax rules, and checkout preferences."
+        actions={
+          <button type="submit" className={ADMIN_BTN_PRIMARY}>
+            Save Configuration
+          </button>
+        }
+      />
 
       <AnimatePresence>
         {savedBanner && (
@@ -364,7 +360,7 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             className="fixed top-5 left-1/2 -translate-x-1/2 z-[110] pointer-events-none px-4 max-w-[92vw]"
           >
-            <div className="bg-[#172B4D]/95 backdrop-blur-xl text-white border border-white/10 rounded-full shadow-2xl px-4 py-2.5 text-xs font-semibold flex items-center gap-2">
+            <div className="bg-[#161412]/95 backdrop-blur-xl text-white border border-white/10 rounded-full shadow-2xl px-4 py-2.5 text-xs font-semibold flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
               <span className="truncate">Settings saved and synced.</span>
             </div>
@@ -372,17 +368,79 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
         )}
       </AnimatePresence>
 
-      {/* RESTAURANT BRANDING SECTION */}
-      <section className="bg-white border border-slate-400/90 rounded-xl p-6 space-y-4 shadow-xs">
-        <div>
-          <h3 className="font-display text-base font-bold text-[#172B4D]">Restaurant Branding</h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Your uploaded logo displays across the Restaurant Admin dashboard, Customer QR landing
-            page, and Customer digital menu top bar.
-          </p>
+      <AdminSettingsGroup
+        title="Restaurant Profile"
+        description="Keep the restaurant name and contact details customers and staff use up to date."
+      >
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label htmlFor="set-r-name" className="mb-1.5 block text-xs font-medium text-slate-600">
+              Restaurant Display Name
+            </label>
+            <input
+              id="set-r-name"
+              type="text"
+              value={profile.name}
+              onChange={(e) => setProfile({ ...profile, name: e.target.value })}
+              className={ADMIN_INPUT}
+            />
+          </div>
+          <div>
+            <label htmlFor="set-r-email" className="mb-1.5 block text-xs font-medium text-slate-600">
+              Email
+            </label>
+            <input
+              id="set-r-email"
+              type="email"
+              value={profile.email}
+              onChange={(e) => setProfile({ ...profile, email: e.target.value })}
+              className={ADMIN_INPUT}
+            />
+          </div>
+          <div>
+            <label htmlFor="set-r-phone" className="mb-1.5 block text-xs font-medium text-slate-600">
+              Phone
+            </label>
+            <input
+              id="set-r-phone"
+              type="tel"
+              value={profile.phone}
+              onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
+              className={ADMIN_INPUT}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label htmlFor="set-r-hours" className="mb-1.5 block text-xs font-medium text-slate-600">
+              Operating Hours
+            </label>
+            <input
+              id="set-r-hours"
+              type="text"
+              value={settings.operatingHours}
+              onChange={(e) => setSettings({ ...settings, operatingHours: e.target.value })}
+              className={ADMIN_INPUT}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label htmlFor="set-r-welcome" className="mb-1.5 block text-xs font-medium text-slate-600">
+              QR Entry Welcome Message
+            </label>
+            <textarea
+              id="set-r-welcome"
+              rows={2}
+              value={settings.welcomeMessage}
+              onChange={(e) => setSettings({ ...settings, welcomeMessage: e.target.value })}
+              className={ADMIN_TEXTAREA}
+            />
+          </div>
         </div>
+      </AdminSettingsGroup>
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-5 pt-1">
+      <AdminSettingsGroup
+        title="Restaurant Branding"
+        description="Your logo appears across the Restaurant Admin dashboard and the customer ordering experience."
+      >
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
           <div className="flex items-center gap-4">
             <div className="w-16 h-16 rounded-2xl overflow-hidden border border-slate-200 flex items-center justify-center bg-slate-50 shrink-0">
               {logoPreview ? (
@@ -401,7 +459,7 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
               )}
             </div>
             <div>
-              <p className="text-sm font-semibold text-[#172B4D]">
+              <p className="text-sm font-semibold text-[#161412]">
                 {logoPreview ? 'Custom Logo Active' : 'Using Initials Monogram'}
               </p>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -430,7 +488,7 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
               type="button"
               disabled={logoUploading}
               onClick={() => fileInputRef.current?.click()}
-              className="px-3.5 py-2 text-xs font-semibold text-white bg-[#172B4D] hover:bg-[#10203A] disabled:opacity-60 rounded-lg cursor-pointer"
+              className={ADMIN_BTN_PRIMARY}
             >
               {logoUploading ? 'Uploading...' : logoPreview ? 'Replace Logo' : 'Upload Logo'}
             </button>
@@ -438,14 +496,14 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
               <button
                 type="button"
                 onClick={handleRemoveLogo}
-                className="px-3.5 py-2 text-xs font-semibold text-white bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 rounded-lg shadow-xs cursor-pointer transition-all"
+                className="inline-flex h-9 items-center justify-center rounded-lg border border-rose-200 bg-white px-3.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/30"
               >
                 Remove Logo
               </button>
             )}
           </div>
         </div>
-      </section>
+      </AdminSettingsGroup>
 
       {/* PAYMENT SETTINGS SECTION */}
       <PaymentSettingsSection
@@ -454,105 +512,46 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
         onLocalSettingsChange={setSettings}
       />
 
-      {/* Restaurant Profile & Branch */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="bg-white border border-slate-400/90 rounded-xl p-6 space-y-4 shadow-xs">
-          <h3 className="font-display text-base font-bold text-[#172B4D]">Restaurant Profile</h3>
-          <div>
-            <label htmlFor="set-r-name" className="block text-xs font-semibold text-slate-700 mb-1">
-              Restaurant Display Name
-            </label>
-            <input
-              id="set-r-name"
-              type="text"
-              value={profile.name}
-              onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+        <AdminSettingsGroup
+          title="Branch Details"
+          description="Manage the main branch name and customer-facing address."
+        >
+          <div className="space-y-4">
             <div>
-              <label htmlFor="set-r-email" className="block text-xs font-semibold text-slate-700 mb-1">
-                Email
+              <label htmlFor="set-b-name" className="mb-1.5 block text-xs font-medium text-slate-600">
+                Main Branch Name
               </label>
               <input
-                id="set-r-email"
-                type="email"
-                value={profile.email}
-                onChange={(e) => setProfile({ ...profile, email: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                id="set-b-name"
+                type="text"
+                value={branch.name}
+                onChange={(e) => setBranch({ ...branch, name: e.target.value })}
+                className={ADMIN_INPUT}
               />
             </div>
             <div>
-              <label htmlFor="set-r-phone" className="block text-xs font-semibold text-slate-700 mb-1">
-                Phone
+              <label htmlFor="set-b-addr" className="mb-1.5 block text-xs font-medium text-slate-600">
+                Branch Address
               </label>
               <input
-                id="set-r-phone"
-                type="tel"
-                value={profile.phone}
-                onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                id="set-b-addr"
+                type="text"
+                value={branch.address}
+                onChange={(e) => setBranch({ ...branch, address: e.target.value })}
+                className={ADMIN_INPUT}
               />
             </div>
           </div>
-          <div>
-            <label htmlFor="set-r-hours" className="block text-xs font-semibold text-slate-700 mb-1">
-              Operating Hours
-            </label>
-            <input
-              id="set-r-hours"
-              type="text"
-              value={settings.operatingHours}
-              onChange={(e) => setSettings({ ...settings, operatingHours: e.target.value })}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-            />
-          </div>
-          <div>
-            <label htmlFor="set-r-welcome" className="block text-xs font-semibold text-slate-700 mb-1">
-              QR Entry Welcome Message
-            </label>
-            <textarea
-              id="set-r-welcome"
-              rows={2}
-              value={settings.welcomeMessage}
-              onChange={(e) => setSettings({ ...settings, welcomeMessage: e.target.value })}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-            />
-          </div>
-        </section>
+        </AdminSettingsGroup>
 
-        <section className="bg-white border border-slate-400/90 rounded-xl p-6 space-y-4 shadow-xs">
-          <h3 className="font-display text-base font-bold text-[#172B4D]">
-            Branch, Tax &amp; Currency
-          </h3>
-          <div>
-            <label htmlFor="set-b-name" className="block text-xs font-semibold text-slate-700 mb-1">
-              Main Branch Name
-            </label>
-            <input
-              id="set-b-name"
-              type="text"
-              value={branch.name}
-              onChange={(e) => setBranch({ ...branch, name: e.target.value })}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-            />
-          </div>
-          <div>
-            <label htmlFor="set-b-addr" className="block text-xs font-semibold text-slate-700 mb-1">
-              Branch Address
-            </label>
-            <input
-              id="set-b-addr"
-              type="text"
-              value={branch.address}
-              onChange={(e) => setBranch({ ...branch, address: e.target.value })}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-            />
-          </div>
-          <div className="grid grid-cols-3 gap-3">
+        <AdminSettingsGroup
+          title="Tax & Billing"
+          description="Set the tax label, rate, and currency used for billing."
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label htmlFor="set-tax-label" className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="set-tax-label" className="mb-1.5 block text-xs font-medium text-slate-600">
                 Tax Label
               </label>
               <input
@@ -560,11 +559,11 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
                 type="text"
                 value={settings.taxLabel}
                 onChange={(e) => setSettings({ ...settings, taxLabel: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                className={ADMIN_INPUT}
               />
             </div>
             <div>
-              <label htmlFor="set-tax-rate" className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="set-tax-rate" className="mb-1.5 block text-xs font-medium text-slate-600">
                 Tax Rate (%)
               </label>
               <input
@@ -577,11 +576,11 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
                 onChange={(e) =>
                   setSettings({ ...settings, taxRatePercent: Number(e.target.value) || 0 })
                 }
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                className={`${ADMIN_INPUT} font-mono`}
               />
             </div>
             <div>
-              <label htmlFor="set-currency" className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="set-currency" className="mb-1.5 block text-xs font-medium text-slate-600">
                 Currency
               </label>
               <IosSelect
@@ -600,23 +599,19 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
               />
             </div>
           </div>
-        </section>
+        </AdminSettingsGroup>
       </div>
 
-      {/* Customer Verification & Order Settings */}
-      <section className="bg-white border border-slate-400/90 rounded-xl p-6 space-y-4 shadow-xs">
-        <div>
-          <h3 className="font-display text-base font-bold text-[#172B4D]">
-            Customer Checkout &amp; Verification Controls
-          </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Customer Name and 10-digit Indian Mobile Number are mandatory at checkout. No guest
-            account registration or login is required.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-300">
-          <label className="flex items-start gap-2.5 text-sm cursor-pointer">
+      <AdminSettingsGroup
+        title="Guest Checkout & Verification"
+        description="Customer name and a 10-digit Indian mobile number remain mandatory; guest accounts are not required."
+      >
+        <div className="divide-y divide-slate-100">
+          <label className="flex cursor-pointer items-center justify-between gap-5 py-3 first:pt-0 last:pb-0">
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-[#161412]">Guest QR Ordering</span>
+              <span className="mt-0.5 block text-xs text-slate-500">Order directly without login</span>
+            </span>
             <input
               type="checkbox"
               checked={settings.customerSettings.guestOrderingEnabled}
@@ -629,15 +624,14 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
                   },
                 })
               }
-              className="mt-1 w-4 h-4 rounded border-slate-300 text-[#087F5B]"
+              className="h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 accent-[#087F5B]"
             />
-            <span>
-              <span className="font-semibold text-[#172B4D] block text-xs">Guest QR Ordering</span>
-              <span className="text-xs text-slate-500">Order directly without login</span>
-            </span>
           </label>
-
-          <label className="flex items-start gap-2.5 text-sm cursor-pointer">
+          <label className="flex cursor-pointer items-center justify-between gap-5 py-3">
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-[#161412]">Mobile OTP Check</span>
+              <span className="mt-0.5 block text-xs text-slate-500">Require demo OTP before checkout</span>
+            </span>
             <input
               type="checkbox"
               checked={settings.customerSettings.otpVerificationEnabled}
@@ -650,15 +644,14 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
                   },
                 })
               }
-              className="mt-1 w-4 h-4 rounded border-slate-300 text-[#087F5B]"
+              className="h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 accent-[#087F5B]"
             />
-            <span>
-              <span className="font-semibold text-[#172B4D] block text-xs">Mobile OTP Check</span>
-              <span className="text-xs text-slate-500">Require demo OTP before checkout</span>
-            </span>
           </label>
-
-          <label className="flex items-start gap-2.5 text-sm cursor-pointer">
+          <label className="flex cursor-pointer items-center justify-between gap-5 py-3 last:pb-0">
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-[#161412]">Waiter Approval</span>
+              <span className="mt-0.5 block text-xs text-slate-500">Hold orders until table confirmation</span>
+            </span>
             <input
               type="checkbox"
               checked={settings.customerSettings.waiterApprovalRequired}
@@ -671,15 +664,11 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
                   },
                 })
               }
-              className="mt-1 w-4 h-4 rounded border-slate-300 text-[#087F5B]"
+              className="h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 accent-[#087F5B]"
             />
-            <span>
-              <span className="font-semibold text-[#172B4D] block text-xs">Waiter Approval</span>
-              <span className="text-xs text-slate-500">Hold orders until table confirmation</span>
-            </span>
           </label>
         </div>
-      </section>
+      </AdminSettingsGroup>
     </form>
   );
 };

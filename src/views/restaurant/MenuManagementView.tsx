@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -11,7 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { CURATED_FOOD_IMAGE_OPTIONS, DEFAULT_CATEGORIES, FOOD_IMAGES } from '../../domain/seedData';
 import {
   formatCurrency,
@@ -25,8 +25,11 @@ import { useServeQR } from '../../store/ServeQRStore';
 import { FoodImage } from '../../components/FoodImage';
 import { VegIndicator } from '../../components/StatusText';
 import { useConfirm } from '../../components/common/ConfirmDialog';
+import { DialogShell } from '../../components/common/DialogShell';
+import { MOTION_DURATIONS, MOTION_EASINGS } from '../../components/common/motionTokens';
 import { SmartScrollTabs } from '../../components/restaurant/SmartScrollTabs';
 import { IosSelect } from '../../components/restaurant/IosSelect';
+import { AdminPageHeader } from '../../components/restaurant/AdminUi';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { uploadRestaurantMedia } from '../../services/mediaUpload';
 
@@ -46,6 +49,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
     toggleMenuItemAvailability,
   } = useServeQR();
   const { confirm } = useConfirm();
+  const reducedMotion = useReducedMotion();
 
   const items = scopeMenuItemsByRestaurant(state.menuItems, restaurant.id);
   const categories = state.categoriesByRestaurant[restaurant.id] ?? DEFAULT_CATEGORIES;
@@ -72,6 +76,11 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
   const [deletingCategory, setDeletingCategory] = useState<string | null>(null);
   const [reassignTarget, setReassignTarget] = useState<string>('');
   const [deleteError, setDeleteError] = useState('');
+  const deleteCategoryTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const returnToDeleteCategoryTrigger = useCallback(
+    () => deleteCategoryTriggerRef.current,
+    []
+  );
   const [categoryNotice, setCategoryNotice] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -424,45 +433,41 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
 
   return (
     <div className="space-y-4 lg:space-y-3.5 lg:max-h-[calc(100dvh-9.5rem)] lg:flex lg:flex-col">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0">
-        <div>
-          <h2 className="font-display text-xl sm:text-2xl font-bold text-[#172B4D] tracking-tight">
-            Menu Management
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            {items.length} dishes across {categories.length} categories · Changes reflect
-            immediately on table QR menus.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={() => setShowCategoryManager(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-[#172B4D] bg-white border border-slate-200 hover:bg-slate-50 active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
-          >
-            <Layers className="w-4 h-4 text-[#087F5B]" />
-            Manage Categories
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setShowCategoryInput((v) => !v);
-              setNewCategoryError('');
-            }}
-            className="px-3.5 h-9 text-xs font-semibold text-[#172B4D] bg-white border border-slate-200 hover:bg-slate-50 active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
-          >
-            + Quick Add
-          </button>
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
-          >
-            <Plus className="w-4 h-4" />
-            Add Food Item
-          </button>
-        </div>
-      </div>
+      <AdminPageHeader
+        title="Menu Management"
+        className="shrink-0"
+        subtitle={`${items.length} dishes across ${categories.length} categories · Changes reflect immediately on table QR menus.`}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowCategoryManager(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-[#161412] bg-white border border-slate-200 hover:bg-slate-50 active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
+            >
+              <Layers className="w-4 h-4 text-[#087F5B]" />
+              Manage Categories
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowCategoryInput((v) => !v);
+                setNewCategoryError('');
+              }}
+              className="px-3.5 h-9 text-xs font-semibold text-[#161412] bg-white border border-slate-200 hover:bg-slate-50 active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
+            >
+              + Quick Add
+            </button>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              Add Food Item
+            </button>
+          </div>
+        }
+      />
 
       {/* Category operation notification banner */}
       {categoryNotice && (
@@ -572,7 +577,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                 onClick={() => setDietFilter(d.id as 'all' | 'veg' | 'nonveg')}
                 className={`px-2.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
                   dietFilter === d.id
-                    ? 'bg-white text-[#172B4D] shadow-xs'
+                    ? 'bg-white text-[#161412] shadow-xs'
                     : 'text-slate-600'
                 }`}
               >
@@ -589,118 +594,139 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search dishes..."
               aria-label="Search menu items"
-              className="w-full h-10 pl-9 pr-3 text-sm text-[#172B4D] placeholder:text-slate-400 bg-white border border-slate-200 focus:border-[#087F5B] focus:outline-none focus:ring-2 focus:ring-[#087F5B]/15 rounded-lg transition-colors"
+              className="w-full h-10 pl-9 pr-3 text-sm text-[#161412] placeholder:text-slate-400 bg-white border border-slate-200 focus:border-[#087F5B] focus:outline-none focus:ring-2 focus:ring-[#087F5B]/15 rounded-lg transition-colors"
             />
           </div>
         </div>
       </div>
 
       {/* Menu Grid */}
-      {filteredItems.length === 0 ? (
-        <div className="bg-white border border-slate-400/90 rounded-xl p-12 text-center shadow-xs">
-          <p className="text-sm font-semibold text-[#172B4D]">No menu items found</p>
-          <p className="text-xs text-slate-500 mt-1">
-            Add your first dish or clear your category filter to view items.
-          </p>
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="mt-4 px-4 py-2 text-xs font-semibold text-white bg-[#087F5B] rounded-lg cursor-pointer"
-          >
-            Add Food Item
-          </button>
-        </div>
-      ) : (
-        <div className="lg:min-h-0 lg:overflow-y-auto lg:pr-1 qr-scrollbar">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
-          {filteredItems.map((item) => (
-            <article
-              key={item.id}
-              className="bg-white border border-slate-400/90 rounded-xl overflow-hidden flex flex-col justify-between shadow-xs hover:border-slate-500 transition-colors"
-            >
-              <div className="p-3 flex items-start gap-3">
-                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-lg overflow-hidden bg-slate-100 shrink-0 border border-slate-300">
-                  <FoodImage src={item.imageUrl} alt={item.name} className="w-full h-full" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <VegIndicator isVeg={item.isVeg} />
-                      <h3 className="font-display font-bold text-[#172B4D] text-sm leading-snug truncate">
-                        {item.name}
-                      </h3>
+      <div className="lg:min-h-0 lg:overflow-y-auto lg:pr-1 qr-scrollbar">
+        <div className="relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+          <AnimatePresence initial={false} mode="popLayout">
+            {filteredItems.length === 0 ? (
+              <motion.div
+                key="empty-menu-items"
+                initial={reducedMotion ? false : { opacity: 0, y: 4 }}
+                animate={reducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{
+                  duration: reducedMotion ? 0 : MOTION_DURATIONS.normal,
+                  ease: MOTION_EASINGS.easeOutQuart,
+                }}
+                className="col-span-full bg-white border border-slate-400/90 rounded-xl p-12 text-center shadow-xs"
+              >
+                <p className="text-sm font-semibold text-[#161412]">No menu items found</p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Add your first dish or clear your category filter to view items.
+                </p>
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  className="mt-4 px-4 py-2 text-xs font-semibold text-white bg-[#087F5B] rounded-lg cursor-pointer"
+                >
+                  Add Food Item
+                </button>
+              </motion.div>
+            ) : (
+              filteredItems.map((item) => (
+                <motion.article
+                  key={item.id}
+                  layout={reducedMotion ? false : 'position'}
+                  initial={reducedMotion ? false : { opacity: 0, y: 6 }}
+                  animate={reducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                  exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  transition={{
+                    duration: reducedMotion ? 0 : MOTION_DURATIONS.normal,
+                    ease: MOTION_EASINGS.easeOutQuart,
+                  }}
+                  className="bg-white border border-slate-400/90 rounded-xl overflow-hidden flex flex-col justify-between shadow-xs hover:border-slate-500 transition-colors"
+                >
+                  <div className="p-3 flex items-start gap-3">
+                    <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-lg overflow-hidden bg-slate-100 shrink-0 border border-slate-300">
+                      <FoodImage src={item.imageUrl} alt={item.name} className="w-full h-full" />
                     </div>
-                    <span className="font-mono font-bold text-[#172B4D] text-sm tabular-nums shrink-0">
-                      {formatCurrency(item.price, cur)}
-                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <VegIndicator isVeg={item.isVeg} />
+                          <h3 className="font-display font-bold text-[#161412] text-sm leading-snug truncate">
+                            {item.name}
+                          </h3>
+                        </div>
+                        <span className="font-mono font-bold text-[#161412] text-sm tabular-nums shrink-0">
+                          {formatCurrency(item.price, cur)}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                        {item.category} · {item.prepTimeMinutes}m
+                        {item.customizations.length > 0
+                          ? ` · ${item.customizations.length} opt${
+                              item.customizations.length > 1 ? 's' : ''
+                            }`
+                          : ''}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-600 leading-snug line-clamp-1">
+                        {item.description || 'Freshly prepared to order.'}
+                      </p>
+                    </div>
                   </div>
-                  <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                    {item.category} · {item.prepTimeMinutes}m
-                    {item.customizations.length > 0
-                      ? ` · ${item.customizations.length} opt${
-                          item.customizations.length > 1 ? 's' : ''
-                        }`
-                      : ''}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-600 leading-snug line-clamp-1">
-                    {item.description || 'Freshly prepared to order.'}
-                  </p>
-                </div>
-              </div>
 
-              <div className="px-3 py-2 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between gap-2">
-                <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={item.available}
-                    onChange={() => toggleMenuItemAvailability(item.id)}
-                    className="w-3.5 h-3.5 rounded border-slate-300 text-[#087F5B] focus:ring-[#087F5B]"
-                  />
-                  <span className={item.available ? 'text-[#087F5B]' : 'text-slate-500'}>
-                    {item.available ? 'Available' : 'Unavailable'}
-                  </span>
-                </label>
+                  <div className="px-3 py-2 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={item.available}
+                        onChange={() => toggleMenuItemAvailability(item.id)}
+                        className="w-3.5 h-3.5 rounded border-slate-300 text-[#087F5B] focus:ring-[#087F5B]"
+                      />
+                      <span className={item.available ? 'text-[#087F5B]' : 'text-slate-500'}>
+                        {item.available ? 'Available' : 'Unavailable'}
+                      </span>
+                    </label>
 
-                <div className="inline-flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(item)}
-                    aria-label={`Edit ${item.name}`}
-                    className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer transition-colors"
-                  >
-                    <Pencil className="w-3 h-3" />
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      const confirmed = await confirm({
-                        title: 'Delete Menu Item?',
-                        description: `Are you sure you want to permanently delete "${item.name}"? This action cannot be undone.`,
-                        details: `${item.category} · ${formatCurrency(item.price, cur)}`,
-                        variant: 'destructive',
-                        confirmLabel: 'Delete Item',
-                        cancelLabel: 'Keep Item',
-                      });
-                      if (confirmed) {
-                        deleteMenuItem(item.id);
-                        showFeedback(`Menu item "${item.name}" deleted.`);
-                      }
-                    }}
-                    aria-label={`Delete ${item.name}`}
-                    className="inline-flex items-center justify-center gap-1 h-7 px-2.5 text-xs font-semibold text-white bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 rounded-lg shadow-xs cursor-pointer transition-all"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                    Delete
-                  </button>
-                </div>
-              </div>
-            </article>
-          ))}
-          </div>
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(item)}
+                        aria-label={`Edit ${item.name}`}
+                        className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer transition-colors"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          const confirmed = await confirm({
+                            colorScheme: 'restaurant',
+                            title: 'Delete Menu Item?',
+                            description: `Are you sure you want to permanently delete "${item.name}"? This action cannot be undone.`,
+                            details: `${item.category} · ${formatCurrency(item.price, cur)}`,
+                            variant: 'destructive',
+                            confirmLabel: 'Delete Item',
+                            cancelLabel: 'Keep Item',
+                          });
+                          if (confirmed) {
+                            deleteMenuItem(item.id);
+                            showFeedback(`Menu item "${item.name}" deleted.`);
+                          }
+                        }}
+                        aria-label={`Delete ${item.name}`}
+                        className="inline-flex items-center justify-center gap-1 h-7 px-2.5 text-xs font-semibold text-white bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 rounded-lg shadow-xs cursor-pointer transition-all"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                </motion.article>
+              ))
+            )}
+          </AnimatePresence>
         </div>
-      )}
+      </div>
 
       {/* Add / Edit Food Modal */}
       {modalOpen && (
@@ -712,7 +738,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
         >
           <div className="w-full max-w-xl bg-white border border-slate-200 rounded-xl overflow-hidden my-4 sm:my-8 max-h-[90dvh] flex flex-col shadow-2xl">
             <div className="px-5 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-              <h3 id="menu-item-modal-title" className="font-display text-lg font-bold text-[#172B4D]">
+              <h3 id="menu-item-modal-title" className="font-display text-lg font-bold text-[#161412]">
                 {editingItem ? `Edit ${editingItem.name}` : 'Add Food Item'}
               </h3>
               <button
@@ -916,7 +942,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                 <div className="sm:col-span-2 pt-3 border-t border-slate-200 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
-                      <p className="text-xs font-bold text-[#172B4D]">
+                      <p className="text-xs font-bold text-[#161412]">
                         Food Customizations, Portions &amp; Add-ons
                       </p>
                       <p className="text-[11px] text-slate-500">
@@ -938,7 +964,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                             ],
                           })
                         }
-                        className="px-2 py-1 text-[11px] font-semibold text-[#172B4D] bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+                        className="px-2 py-1 text-[11px] font-semibold text-[#161412] bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
                       >
                         + Portion Preset
                       </button>
@@ -952,7 +978,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                             choices: [{ label: 'Extra Dip / Side', priceDelta: 30 }],
                           })
                         }
-                        className="px-2 py-1 text-[11px] font-semibold text-[#172B4D] bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+                        className="px-2 py-1 text-[11px] font-semibold text-[#161412] bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
                       >
                         + Add-ons Preset
                       </button>
@@ -1016,7 +1042,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                           >
                             <div className="flex items-center justify-between gap-2 flex-wrap">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-xs font-bold text-[#172B4D]">
+                                <span className="text-xs font-bold text-[#161412]">
                                   {group.name}
                                 </span>
                                 <IosSelect
@@ -1164,7 +1190,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
       )}
 
       {/* CATEGORY MANAGEMENT MODAL */}
-      {showCategoryManager && (
+      {showCategoryManager && !deletingCategory && (
         <div
           role="dialog"
           aria-modal="true"
@@ -1179,7 +1205,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                   <Layers className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 id="cat-manager-title" className="font-display font-bold text-base text-[#172B4D]">
+                  <h3 id="cat-manager-title" className="font-display font-bold text-base text-[#161412]">
                     Category Management
                   </h3>
                   <p className="text-xs text-slate-500">
@@ -1206,7 +1232,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
             <div className="overflow-y-auto p-4 sm:p-5 space-y-5 flex-1">
               {/* Inline Create Category Form */}
               <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 space-y-2">
-                <p className="text-xs font-bold text-[#172B4D]">Add New Category</p>
+                <p className="text-xs font-bold text-[#161412]">Add New Category</p>
                 <form onSubmit={handleManagerAddCategory} className="space-y-2">
                   <div className="flex gap-2 items-center">
                     <input
@@ -1301,7 +1327,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                         className="p-3 bg-white border border-slate-200 hover:border-slate-300 rounded-xl flex items-center justify-between gap-3 transition-colors shadow-2xs"
                       >
                         <div className="min-w-0 flex items-center gap-2">
-                          <span className="font-display font-bold text-sm text-[#172B4D] truncate">
+                          <span className="font-display font-bold text-sm text-[#161412] truncate">
                             {cat}
                           </span>
                           <span className="px-2 py-0.5 text-[11px] font-mono font-medium rounded-full bg-slate-100 text-slate-600 whitespace-nowrap">
@@ -1320,6 +1346,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                             <span className="hidden sm:inline">Rename</span>
                           </button>
                           <button
+                            ref={deleteCategoryTriggerRef}
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
@@ -1359,7 +1386,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                   setRenameError('');
                   setCatManagerNewError('');
                 }}
-                className="px-4 py-2 min-h-[40px] text-xs font-semibold text-[#172B4D] bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
+                className="px-4 py-2 min-h-[40px] text-xs font-semibold text-[#161412] bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
               >
                 Close
               </button>
@@ -1369,23 +1396,28 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
       )}
 
       {/* DELETE CATEGORY CONFIRMATION & REASSIGNMENT MODAL */}
-      {deletingCategory && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-cat-dialog-title"
-          className="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs"
-        >
-          <div className="bg-white rounded-2xl border border-red-200 shadow-2xl max-w-md w-full p-5 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto">
+      <DialogShell
+        open={Boolean(deletingCategory)}
+        onClose={() => {
+          setDeletingCategory(null);
+          setDeleteError('');
+        }}
+        labelledBy="delete-cat-dialog-title"
+        describedBy="delete-cat-dialog-description"
+        returnFocus={returnToDeleteCategoryTrigger}
+        panelClassName="max-w-md p-5 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto"
+      >
+        {deletingCategory && (
+          <>
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-red-100 flex items-center justify-center text-red-600 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
-                <h3 id="delete-cat-dialog-title" className="font-display font-bold text-lg text-[#172B4D]">
+                <h3 id="delete-cat-dialog-title" className="font-display font-bold text-lg text-[#161412]">
                   Delete Category: {deletingCategory}
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p id="delete-cat-dialog-description" className="text-xs text-slate-500">
                   This action cannot be undone.
                 </p>
               </div>
@@ -1465,9 +1497,9 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                 </div>
               );
             })()}
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </DialogShell>
     </div>
   );
 };

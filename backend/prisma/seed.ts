@@ -9,7 +9,7 @@ async function main() {
 
   // 1. Password hash for demo accounts
   const passwordHash = await argon2.hash('serveqr2026');
-  const restaurantAdminPasswordHash = await argon2.hash('mydeen123');
+  const restaurantAdminPasswordHash = await argon2.hash('test123');
 
   // 2. Subscription Plans
   const basicPlan = await prisma.subscriptionPlan.upsert({

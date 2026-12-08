@@ -12,16 +12,10 @@ interface AuthLoginViewProps {
 }
 
 export function getInitialLoginCredentials(
-  role: 'super-admin' | 'restaurant-owner',
-  backendMode: boolean
+  _role: 'super-admin' | 'restaurant-owner',
+  _backendMode: boolean
 ): { email: string; password: string } {
-  if (backendMode) {
-    return { email: '', password: '' };
-  }
-  return {
-    email: role === 'super-admin' ? 'admin@serveqr.io' : 'testing@mydeen.com',
-    password: role === 'super-admin' ? 'serveqr2026' : 'mydeen123',
-  };
+  return { email: '', password: '' };
 }
 
 export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
@@ -38,6 +32,11 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
     loginRestaurantOwner,
   } = useServeQR();
   const isSuperAdmin = role === 'super-admin';
+  const inkColorClass = isSuperAdmin ? 'text-[#172B4D]' : 'text-[#161412]';
+  const hoverInkColorClass = isSuperAdmin
+    ? 'hover:text-[#172B4D]'
+    : 'hover:text-[#161412]';
+  const brandBackgroundClass = isSuperAdmin ? 'bg-[#172B4D]' : 'bg-[#161412]';
 
   const [inviteToken, setInviteToken] = useState<string>(() => {
     if (typeof window === 'undefined' || role === 'super-admin') return '';
@@ -214,12 +213,12 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-[#172B4D] cursor-pointer min-h-[44px]"
+          className={`inline-flex items-center gap-2 text-sm font-medium text-slate-600 ${hoverInkColorClass} cursor-pointer min-h-[44px]`}
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back to ServeQR</span>
         </button>
-        <ServeQRLogo size="sm" />
+        <ServeQRLogo size="sm" darkColor={isSuperAdmin ? '#172B4D' : '#161412'} />
       </header>
 
       <main className="flex-1 flex items-center justify-center p-3 sm:p-6">
@@ -228,7 +227,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
             <div className="space-y-5">
               <div>
                 <p className="text-xs font-semibold text-[#087F5B]">Onboarding Activation</p>
-                <h1 className="font-display text-xl sm:text-2xl font-bold text-[#172B4D] mt-1">
+                <h1 className={`font-display text-xl sm:text-2xl font-bold ${inkColorClass} mt-1`}>
                   Set Your Permanent Password
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
@@ -300,7 +299,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
               <button
                 type="button"
                 onClick={() => setInviteToken('')}
-                className="w-full py-2 text-xs font-medium text-slate-600 hover:text-[#172B4D] cursor-pointer"
+                className={`w-full py-2 text-xs font-medium text-slate-600 ${hoverInkColorClass} cursor-pointer`}
               >
                 Use standard email &amp; password login instead
               </button>
@@ -311,7 +310,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                 <p className="text-xs font-semibold text-[#087F5B]">
                   {isSuperAdmin ? 'Platform Governance' : 'Restaurant Workspace'}
                 </p>
-                <h1 className="font-display text-xl sm:text-2xl font-bold text-[#172B4D] mt-1">
+                <h1 className={`font-display text-xl sm:text-2xl font-bold ${inkColorClass} mt-1`}>
                   {isSuperAdmin ? 'Super Admin Login' : 'Restaurant Owner Login'}
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
@@ -445,12 +444,12 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                     type="button"
                     onClick={() => {
                       setEmail(r.ownerEmail);
-                      setPassword(r.ownerEmail === 'testing@mydeen.com' ? 'mydeen123' : 'serveqr2026');
+                      setPassword(r.ownerEmail === 'testing@mydeen.com' ? 'test123' : 'serveqr2026');
                       setErrors({});
                     }}
                     className="w-full text-left px-3 py-2 min-h-[44px] rounded-lg border border-slate-200 hover:border-[#087F5B]/50 hover:bg-slate-50 transition-colors flex items-center justify-between gap-2 cursor-pointer"
                   >
-                    <span className="text-xs font-semibold text-[#172B4D] truncate">
+                    <span className={`text-xs font-semibold ${inkColorClass} truncate`}>
                       {r.name} ({r.ownerName})
                       {r.subscriptionStatus !== 'ACTIVE' && (
                         <span className="ml-1.5 text-[10px] font-mono text-amber-700">
@@ -479,7 +478,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
           aria-labelledby="forgot-pw-title"
         >
           <div className="w-full max-w-sm bg-white border border-slate-200 rounded-xl p-4 sm:p-6 shadow-2xl max-h-[90dvh] flex flex-col">
-            <h2 id="forgot-pw-title" className="font-display text-lg font-bold text-[#172B4D]">
+            <h2 id="forgot-pw-title" className={`font-display text-lg font-bold ${inkColorClass}`}>
               Reset Password
             </h2>
             {resetSent ? (
@@ -503,7 +502,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowForgotModal(false)}
-                  className="mt-5 w-full py-2.5 px-4 min-h-[44px] text-sm font-semibold text-white bg-[#172B4D] rounded-lg cursor-pointer"
+                  className={`mt-5 w-full py-2.5 px-4 min-h-[44px] text-sm font-semibold text-white ${brandBackgroundClass} rounded-lg cursor-pointer`}
                 >
                   Done
                 </button>
@@ -533,7 +532,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                 </div>
                 {backendMode && resetOtpRequested && (
                   <>
-                    <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-[#172B4D]">
+                    <div className={`px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs ${inkColorClass}`}>
                       If an active account exists for{' '}
                       <span className="font-mono font-semibold">{resetEmail}</span>, a 6-digit OTP has
                       been dispatched.

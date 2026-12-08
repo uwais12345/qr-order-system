@@ -12,6 +12,7 @@ import { StatusLabel } from '../../components/StatusText';
 import { useConfirm } from '../../components/common/ConfirmDialog';
 import { SmartScrollTabs } from '../../components/restaurant/SmartScrollTabs';
 import { IosSelect } from '../../components/restaurant/IosSelect';
+import { AdminPageHeader } from '../../components/restaurant/AdminUi';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 interface TableManagementViewProps {
@@ -143,12 +144,11 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
 
   return (
     <div className="space-y-4 lg:space-y-3.5 lg:max-h-[calc(100dvh-9.5rem)] lg:flex lg:flex-col">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="font-display text-lg sm:text-xl font-bold text-[#172B4D] tracking-tight">
-              Table Management
-            </h2>
+      <AdminPageHeader
+        title="Table Management"
+        className="shrink-0"
+        badge={
+          <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#087F5B] tabular-nums">
               <span className="w-1.5 h-1.5 rounded-full bg-[#087F5B]" />
               {statusCounts.available} available
@@ -165,29 +165,29 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            {tables.length} configured dining tables · Each table has a dedicated QR ordering code.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={onOpenQrManagement}
-            className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-[#172B4D] bg-white border border-slate-200 hover:bg-slate-50 active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
-          >
-            <QrCode className="w-4 h-4 text-[#087F5B]" />
-            View QR Codes
-          </button>
-          <button
-            type="button"
-            onClick={openAdd}
-            className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
-          >
-            <Plus className="w-4 h-4" />
-            Add Table
-          </button>
-        </div>
-      </div>
+        }
+        subtitle={`${tables.length} configured dining tables · Each table has a dedicated QR ordering code.`}
+        actions={
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenQrManagement}
+              className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-[#161412] bg-white border border-slate-200 hover:bg-slate-50 active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
+            >
+              <QrCode className="w-4 h-4 text-[#087F5B]" />
+              View QR Codes
+            </button>
+            <button
+              type="button"
+              onClick={openAdd}
+              className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.98] rounded-lg cursor-pointer whitespace-nowrap shadow-2xs transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              Add Table
+            </button>
+          </div>
+        }
+      />
 
       {/* Section Filter */}
       <div className="shrink-0">
@@ -211,7 +211,7 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
         <div className="min-h-0 overflow-auto qr-scrollbar">
           <table className="w-full table-fixed text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
             <thead className="sticky top-0 z-10">
-              <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#172B4D]">
+              <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#161412]">
                 <th className="py-3 px-5 w-[13%]">Table</th>
                 <th className="py-3 px-4 w-[21%]">Section</th>
                 <th className="py-3 px-4 w-[11%] text-right">Seats</th>
@@ -233,7 +233,7 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
                   return (
                     <tr key={table.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-5">
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 font-mono text-xs font-bold text-[#172B4D]">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 font-mono text-xs font-bold text-[#161412]">
                           {table.tableNumber}
                         </span>
                       </td>
@@ -257,7 +257,7 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2">
-                          <StatusLabel status={table.status} badge />
+                          <StatusLabel colorScheme="restaurant" status={table.status} badge />
                           <IosSelect
                             size="xs"
                             ariaLabel={`Change status for table ${table.tableNumber}`}
@@ -289,6 +289,7 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
                             type="button"
                             onClick={async () => {
                               const confirmed = await confirm({
+                                colorScheme: 'restaurant',
                                 title: 'Delete Dining Table?',
                                 description: `Are you sure you want to permanently delete Table ${table.tableNumber}? Associated QR codes for this table will be invalidated.`,
                                 details: `${table.section} · ${table.capacity} Seats`,
@@ -333,20 +334,20 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
               >
                 <div className="flex items-center justify-between border-b border-slate-300 pb-2.5">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-base font-bold text-[#172B4D]">
+                    <span className="font-mono text-base font-bold text-[#161412]">
                       Table {table.tableNumber}
                     </span>
                     <span className="text-[11px] font-medium text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
                       {table.section}
                     </span>
                   </div>
-                  <StatusLabel status={table.status} />
+                  <StatusLabel colorScheme="restaurant" status={table.status} />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-xs text-slate-600">
                   <div className="bg-slate-50 p-2.5 rounded-lg">
                     <span className="text-slate-400 block text-[11px]">Capacity</span>
-                    <span className="font-bold font-mono text-[#172B4D] text-sm">
+                    <span className="font-bold font-mono text-[#161412] text-sm">
                       {table.capacity} Seats
                     </span>
                   </div>
@@ -398,6 +399,7 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
                       type="button"
                       onClick={async () => {
                         const confirmed = await confirm({
+                          colorScheme: 'restaurant',
                           title: 'Delete Dining Table?',
                           description: `Are you sure you want to permanently delete Table ${table.tableNumber}? Associated QR codes for this table will be invalidated.`,
                           details: `${table.section} · ${table.capacity} Seats`,
@@ -432,7 +434,7 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
         >
           <div className="w-full max-w-md bg-white border border-slate-400 rounded-2xl shadow-xl overflow-hidden max-h-[90dvh] flex flex-col">
             <div className="px-5 py-4 border-b border-slate-300 flex items-center justify-between bg-slate-50/70">
-              <h3 id="table-modal-title" className="font-display text-base font-bold text-[#172B4D]">
+              <h3 id="table-modal-title" className="font-display text-base font-bold text-[#161412]">
                 {editingTable ? `Edit Table ${editingTable.tableNumber}` : 'Add Dining Table'}
               </h3>
               <button
