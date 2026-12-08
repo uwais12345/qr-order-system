@@ -3,6 +3,9 @@ import { OtpPurpose, RestaurantStatus } from '@prisma/client';
 import { superAdminService } from './superAdmin.service.js';
 import { otpService } from '../otp/otp.service.js';
 import { paymentConfigurationService } from '../payment/paymentConfig.service.js';
+import { mediaService } from '../media/media.service.js';
+import { serializeSuperAdminPaymentStatus } from './superAdmin.serializer.js';
+import { PUBLIC_RESTAURANT_ID_REGEX } from './superAdmin.schema.js';
 
 export async function getDashboardHandler(_req: Request, res: Response, next: NextFunction) {
   try {
@@ -142,8 +145,15 @@ export async function listSuperAdminPaymentStatusHandler(
   next: NextFunction
 ) {
   try {
-    const data = await paymentConfigurationService.listSuperAdminPaymentStatuses(
-      req.query as any
+    const [rows, publicIdMap] = await Promise.all([
+      paymentConfigurationService.listSuperAdminPaymentStatuses(req.query as any),
+      superAdminService.getPublicIdMapByInternalIds(),
+    ]);
+    const data = rows.map((row) =>
+      serializeSuperAdminPaymentStatus(
+        row,
+        publicIdMap.get(row.restaurantId) ?? row.restaurantId
+      )
     );
     res.json({ success: true, data });
   } catch (error) {
@@ -157,10 +167,13 @@ export async function getSuperAdminRestaurantPaymentStatusHandler(
   next: NextFunction
 ) {
   try {
-    const data = await paymentConfigurationService.getRestaurantPaymentSettings(
-      req.params.restaurantId
-    );
-    res.json({ success: true, data });
+    const internalId = await superAdminService.resolveRestaurantId(req.params.restaurantId);
+    const data = await paymentConfigurationService.getRestaurantPaymentSettings(internalId);
+    const publicIdMap = await superAdminService.getPublicIdMapByInternalIds();
+    const publicId = PUBLIC_RESTAURANT_ID_REGEX.test(req.params.restaurantId)
+      ? req.params.restaurantId.trim().toUpperCase()
+      : publicIdMap.get(internalId) ?? data.restaurantId;
+    res.json({ success: true, data: serializeSuperAdminPaymentStatus(data, publicId) });
   } catch (error) {
     next(error);
   }
@@ -172,12 +185,38 @@ export async function updateSuperAdminPaymentAccessHandler(
   next: NextFunction
 ) {
   try {
+    const internalId = await superAdminService.resolveRestaurantId(req.params.restaurantId);
     const data = await paymentConfigurationService.updatePlatformPaymentAccess(
-      req.params.restaurantId,
+      internalId,
       req.body,
       req.user!.id
     );
-    res.json({ success: true, data });
+    const publicId = PUBLIC_RESTAURANT_ID_REGEX.test(req.params.restaurantId)
+      ? req.params.restaurantId.trim().toUpperCase()
+      : (await superAdminService.getPublicIdMapByInternalIds()).get(internalId) ?? data.restaurantId;
+    res.json({ success: true, data: serializeSuperAdminPaymentStatus(data, publicId) });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function signSuperAdminMediaUploadHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const { purpose, restaurantId } = req.body as {
+      purpose: 'restaurant-logo' | 'menu-item';
+      restaurantId?: string;
+    };
+    let folderScope = 'onboarding-drafts';
+    if (restaurantId) {
+      const identity = await superAdminService.resolveRestaurantIdentity(restaurantId);
+      folderScope = identity.publicId;
+    }
+    const result = mediaService.createSignedUploadParams(folderScope, { purpose });
+    res.json({ success: true, data: result });
   } catch (error) {
     next(error);
   }

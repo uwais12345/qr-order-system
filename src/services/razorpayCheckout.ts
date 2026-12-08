@@ -7,6 +7,8 @@ export interface RazorpayCheckoutOptions {
   providerOrderId: string;
   customerName: string;
   customerPhone: string;
+  customerEmail?: string;
+  description?: string;
 }
 
 export interface RazorpayCheckoutResult {
@@ -57,11 +59,12 @@ export async function openRazorpayCheckout(
       amount: opts.amountPaise,
       currency: opts.currency,
       name: opts.restaurantName,
-      description: `Order ${opts.orderNumber}`,
+      description: opts.description || `Order ${opts.orderNumber}`,
       order_id: opts.providerOrderId,
       prefill: {
         name: opts.customerName,
         contact: opts.customerPhone,
+        ...(opts.customerEmail ? { email: opts.customerEmail } : {}),
       },
       theme: { color: '#087F5B' },
       handler: (response: {

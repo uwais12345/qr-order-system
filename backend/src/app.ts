@@ -22,6 +22,11 @@ import {
   restaurantPaymentRouter,
   webhookPaymentRouter,
 } from './modules/payment/payment.routes.js';
+import {
+  adminBillingRouter,
+  billingWebhookRouter,
+  restaurantBillingRouter,
+} from './modules/billing/billing.routes.js';
 
 export function createApp() {
   const app = express();
@@ -77,6 +82,7 @@ export function createApp() {
 
   // 2. Payment Webhooks (must receive exact raw Buffer body BEFORE express.json)
   app.use(`${env.API_PREFIX}/webhooks`, webhookPaymentRouter);
+  app.use(`${env.API_PREFIX}/billing/webhooks`, billingWebhookRouter);
 
   // 3. Body Parser & Request Correlation Logger
   app.use(express.json({ limit: '1mb' }));
@@ -128,6 +134,8 @@ export function createApp() {
   // 6. Mount API Routes
   app.use(`${env.API_PREFIX}/auth`, authLimiter, authRoutes);
   app.use(`${env.API_PREFIX}/super-admin`, superAdminRoutes);
+  app.use(`${env.API_PREFIX}/billing/admin`, adminBillingRouter);
+  app.use(`${env.API_PREFIX}/restaurants/:restaurantId/billing`, restaurantBillingRouter);
   app.use(`${env.API_PREFIX}/restaurants/:restaurantId/tables`, tableRoutes);
   app.use(`${env.API_PREFIX}/restaurants/:restaurantId/menu`, menuRoutes);
   app.use(`${env.API_PREFIX}/restaurants/:restaurantId/orders`, orderRoutes);

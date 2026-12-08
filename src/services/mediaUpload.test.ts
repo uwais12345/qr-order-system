@@ -58,9 +58,18 @@ test('validateImageFile enforces MIME image types and 5 MB max limit', () => {
   );
 });
 
-test('isValidInlineImageUri enforces safe base64 image types and max payload length', () => {
+test('isValidInlineImageUri enforces safe base64 image types, sanitizes SVGs, and enforces max payload length', () => {
   assert.equal(isValidInlineImageUri('data:image/jpeg;base64,/9j/4AAQSkZJRg=='), true);
   assert.equal(isValidInlineImageUri('data:text/html;base64,PHNjcmlwdD4='), false);
+
+  const safeSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><circle cx="10" cy="10" r="8"/></svg>').toString('base64');
+  const scriptSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString('base64');
+  const onloadSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="fetch(1)"></svg>').toString('base64');
+
+  assert.equal(isValidInlineImageUri(`data:image/svg+xml;base64,${safeSvg}`), true);
+  assert.equal(isValidInlineImageUri(`data:image/svg+xml;base64,${scriptSvg}`), false);
+  assert.equal(isValidInlineImageUri(`data:image/svg+xml;base64,${onloadSvg}`), false);
+
   const oversized = `data:image/jpeg;base64,${'A'.repeat(MAX_INLINE_DATA_URI_LENGTH)}`;
   assert.equal(isValidInlineImageUri(oversized), false);
 });

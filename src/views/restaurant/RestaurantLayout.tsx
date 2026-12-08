@@ -87,7 +87,7 @@ const OWNER_NAV_GROUPS: Array<{
     title: 'BUSINESS',
     items: [
       { id: 'reports', label: 'Reports', icon: BarChart3 },
-      { id: 'subscription', label: 'My Plan', icon: CreditCard },
+      { id: 'subscription', label: 'My Subscription', icon: CreditCard },
       { id: 'settings', label: 'Settings', icon: Settings },
     ],
   },

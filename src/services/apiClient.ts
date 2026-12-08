@@ -1,3 +1,11 @@
+import type {
+  BillingAdminOverviewDto,
+  BillingGatewayStatusDto,
+  BillingInvoiceDto,
+  SubscriptionPaymentRecordDto,
+  TenantBillingSummaryDto,
+} from './subscriptionInvoice';
+
 const viteEnv = (import.meta as unknown as { env?: Record<string, string> }).env;
 const API_BASE_URL = viteEnv?.VITE_API_BASE_URL || '/api/v1';
 
@@ -149,6 +157,51 @@ export async function refreshStaffSessionTokens(): Promise<boolean> {
   return staffRefreshInFlight;
 }
 
+function formatValidationIssues(issues?: { path: string; message: string }[]): string | null {
+  if (!Array.isArray(issues) || issues.length === 0) return null;
+  const first = issues[0];
+  if (!first?.message) return null;
+  const cleanField = first.path ? `${first.path.replace(/^body\./, '')}: ` : '';
+  return `${cleanField}${first.message}`;
+}
+
+function getSafeClientErrorMessage(
+  status: number,
+  envelope: ApiEnvelope<unknown> | null
+): string {
+  const rawMessage = envelope?.error?.message?.trim();
+  const looksInternal =
+    Boolean(rawMessage) &&
+    /(prisma|postgres|sequelize|sql|stack|econnrefused|syntax error|unexpected token|relation "|column ")/i.test(
+      rawMessage!
+    );
+
+  if (status >= 500) {
+    if (rawMessage && !looksInternal && status === 503) {
+      return rawMessage;
+    }
+    return 'An unexpected server error occurred. Please try again shortly.';
+  }
+
+  if (status === 413) {
+    return 'Uploaded image or payload is too large. Please choose a smaller file.';
+  }
+
+  const issueText = formatValidationIssues(envelope?.error?.issues);
+  if (issueText && (!rawMessage || rawMessage === 'Validation failed')) {
+    return issueText;
+  }
+
+  if (rawMessage && !looksInternal) {
+    return rawMessage;
+  }
+
+  if (status === 404) return 'The requested record could not be found.';
+  if (status === 403) return 'You do not have permission to perform this action.';
+  if (status === 401) return 'Your session has expired. Please sign in again.';
+  return 'Request could not be completed. Please try again.';
+}
+
 async function requestJson<T>(
   path: string,
   options: RequestInit & { authMode?: 'staff' | 'guest' | 'none'; retryOn401?: boolean } = {}
@@ -172,10 +225,21 @@ async function requestJson<T>(
     }
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...fetchOptions,
-    headers: requestHeaders,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...fetchOptions,
+      headers: requestHeaders,
+    });
+  } catch (err) {
+    const isAbort = err instanceof DOMException && err.name === 'AbortError';
+    throw new ApiError(
+      isAbort
+        ? 'The request timed out. Please try again.'
+        : 'Unable to reach ServeQR server. Please check your network connection and try again.',
+      0
+    );
+  }
 
   if (response.status === 401 && authMode === 'staff' && retryOn401) {
     const refreshed = await refreshStaffSessionTokens();
@@ -190,25 +254,15 @@ async function requestJson<T>(
     try {
       envelope = JSON.parse(rawText) as ApiEnvelope<T>;
     } catch {
-      throw new ApiError(
-        `Server returned an invalid response (${response.status || 'network error'}). Please ensure the backend service is running.`,
-        response.status || 502
-      );
+      envelope = null;
     }
   }
 
-  if (!envelope) {
+  if (!response.ok || !envelope?.success) {
     throw new ApiError(
-      `Unable to reach the backend service (HTTP ${response.status || 502}). Please ensure the backend server is running.`,
-      response.status || 502
-    );
-  }
-
-  if (!response.ok || !envelope.success) {
-    throw new ApiError(
-      envelope.error?.message || `API request failed (${response.status})`,
+      getSafeClientErrorMessage(response.status, envelope),
       response.status,
-      envelope.error?.details ?? envelope.error?.issues
+      envelope?.error?.details ?? envelope?.error?.issues
     );
   }
 
@@ -337,7 +391,20 @@ export const serveqrApi = {
         body: JSON.stringify(payload),
       }),
     listAuditLogs: (restaurantId?: string) =>
-      requestJson<any>(`/super-admin/audit-logs${restaurantId ? `?restaurantId=${restaurantId}` : ''}`),
+      requestJson<any>(`/super-admin/audit-logs${restaurantId ? `?restaurantId=${encodeURIComponent(restaurantId)}` : ''}`),
+    signMediaUpload: (purpose: 'menu-item' | 'restaurant-logo', restaurantId?: string) =>
+      requestJson<{
+        configured: boolean;
+        provider: 'cloudinary';
+        uploadUrl?: string;
+        apiKey?: string;
+        timestamp?: number;
+        folder?: string;
+        signature?: string;
+      }>('/super-admin/media/sign-upload', {
+        method: 'POST',
+        body: JSON.stringify(restaurantId ? { purpose, restaurantId } : { purpose }),
+      }),
     sendOnboardingEmailOtp: (email: string) =>
       requestJson<{
         challengeId: string;
@@ -818,5 +885,157 @@ export const serveqrApi = {
         authMode: 'guest',
         body: JSON.stringify(payload),
       }),
+  },
+
+  billing: {
+    // Super Admin (Payment Receiver + Gateway Owner + Full Subscription Management)
+    getAdminOverview: (params?: {
+      status?: string;
+      restaurantId?: string;
+      month?: string;
+      limit?: number;
+    }) => {
+      const qs = new URLSearchParams();
+      if (params?.status && params.status !== 'ALL') qs.set('status', params.status);
+      if (params?.restaurantId) qs.set('restaurantId', params.restaurantId);
+      if (params?.month) qs.set('month', params.month);
+      if (params?.limit) qs.set('limit', String(params.limit));
+      const q = qs.toString();
+      return requestJson<BillingAdminOverviewDto>(`/billing/admin/overview${q ? `?${q}` : ''}`);
+    },
+    getAdminGateway: () => requestJson<BillingGatewayStatusDto>('/billing/admin/gateway'),
+    updateAdminGateway: (payload: {
+      billingReceiverName?: string;
+      billingSupportEmail?: string;
+      billingGstin?: string | null;
+      allowRestaurantSelfCancel?: boolean;
+      allowRestaurantOnlinePay?: boolean;
+      razorpayKeyId?: string;
+      razorpayKeySecret?: string;
+      razorpayWebhookSecret?: string;
+      clearCustomCredentials?: boolean;
+    }) =>
+      requestJson<BillingGatewayStatusDto>('/billing/admin/gateway', {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    verifyAdminGateway: () =>
+      requestJson<BillingGatewayStatusDto>('/billing/admin/gateway/verify', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }),
+    createAdminPlan: (payload: {
+      name: string;
+      code: string;
+      price: number;
+      billingPeriod?: 'MONTHLY' | 'ANNUAL';
+      featureConfig?: Record<string, unknown>;
+    }) =>
+      requestJson<any>('/billing/admin/plans', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    recordManualPayment: (payload: {
+      restaurantId: string;
+      planCode: string;
+      billingCycle: 'MONTHLY' | 'ANNUAL';
+      amount?: number;
+      status: 'SUCCEEDED' | 'PENDING' | 'FAILED';
+      paymentMethod?: string;
+      providerReference?: string;
+      failureReason?: string;
+    }) =>
+      requestJson<SubscriptionPaymentRecordDto>('/billing/admin/payments/record', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    toggleSubscriptionLifecycle: (
+      restaurantId: string,
+      payload: { action: 'SUSPEND' | 'REACTIVATE'; reason?: string }
+    ) =>
+      requestJson<any>(
+        `/billing/admin/restaurants/${encodeURIComponent(restaurantId)}/subscription/lifecycle`,
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      ),
+    getAdminInvoice: (invoiceNumber: string) =>
+      requestJson<BillingInvoiceDto>(
+        `/billing/admin/invoices/${encodeURIComponent(invoiceNumber)}`
+      ),
+
+    // Restaurant Admin (Payment Sender + Own Subscription & Billing Details Only)
+    getTenantBilling: (restaurantId: string) =>
+      requestJson<TenantBillingSummaryDto>(`/restaurants/${encodeURIComponent(restaurantId)}/billing`),
+    createCheckoutOrder: (
+      restaurantId: string,
+      payload: { billingCycle?: 'MONTHLY' | 'ANNUAL'; planCode?: string; idempotencyKey?: string } = {}
+    ) =>
+      requestJson<{
+        invoiceNumber: string;
+        providerOrderId: string;
+        keyId: string;
+        amountInr: number;
+        amountPaise: number;
+        currency: string;
+        receiverName: string;
+        planName: string;
+        planCode: string;
+        billingCycle: string;
+        prefill: { name: string; email: string; contact: string };
+      }>(`/restaurants/${encodeURIComponent(restaurantId)}/billing/create-order`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    verifyCheckoutPayment: (
+      restaurantId: string,
+      payload: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string }
+    ) =>
+      requestJson<{
+        verified: boolean;
+        idempotentReplay: boolean;
+        payment: SubscriptionPaymentRecordDto;
+        subscription: {
+          status: string;
+          endsAt: string | null;
+          nextBillingAt: string | null;
+          paymentMethodLabel: string | null;
+        } | null;
+      }>(`/restaurants/${encodeURIComponent(restaurantId)}/billing/verify`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    recordPaymentFailure: (
+      restaurantId: string,
+      payload: { razorpayOrderId?: string; failureCode?: string; failureReason?: string }
+    ) =>
+      requestJson<SubscriptionPaymentRecordDto>(
+        `/restaurants/${encodeURIComponent(restaurantId)}/billing/payment-failed`,
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      ),
+    cancelOrResumeSubscription: (
+      restaurantId: string,
+      payload: { action: 'CANCEL_AT_PERIOD_END' | 'RESUME'; reason?: string }
+    ) =>
+      requestJson<{
+        planCode: string;
+        status: string;
+        autoRenew: boolean;
+        cancelAtPeriodEnd: boolean;
+        cancelledAt: string | null;
+        endsAt: string | null;
+        nextBillingAt: string | null;
+      }>(`/restaurants/${encodeURIComponent(restaurantId)}/billing/cancel`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    getTenantInvoice: (restaurantId: string, invoiceNumber: string) =>
+      requestJson<BillingInvoiceDto>(
+        `/restaurants/${encodeURIComponent(restaurantId)}/billing/invoices/${encodeURIComponent(invoiceNumber)}`
+      ),
   },
 };

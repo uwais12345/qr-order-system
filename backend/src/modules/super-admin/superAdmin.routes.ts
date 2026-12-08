@@ -10,7 +10,10 @@ import {
   createPlanSchema,
   createRestaurantSchema,
   listRestaurantsQuerySchema,
+  planIdentifierSchema,
+  restaurantIdentifierSchema,
   sendOnboardingEmailOtpSchema,
+  signSuperAdminMediaUploadSchema,
   updatePlanSchema,
   updatePlatformSettingsSchema,
   updateRestaurantSchema,
@@ -29,6 +32,7 @@ import {
   listRestaurantsHandler,
   listSuperAdminPaymentStatusHandler,
   sendOnboardingEmailOtpHandler,
+  signSuperAdminMediaUploadHandler,
   updatePlanHandler,
   updatePlatformSettingsHandler,
   updateRestaurantHandler,
@@ -41,8 +45,8 @@ import {
 } from '../payment/payment.schema.js';
 
 const router = Router();
-const restaurantParams = z.object({ restaurantId: z.string().uuid() });
-const planParams = z.object({ planId: z.string().uuid() });
+const restaurantParams = z.object({ restaurantId: restaurantIdentifierSchema });
+const planParams = z.object({ planId: planIdentifierSchema });
 
 router.use(requireAuth, requirePlatformRole(PlatformRole.SUPER_ADMIN));
 
@@ -112,6 +116,12 @@ router.get(
   '/audit-logs',
   validateRequest({ query: auditLogsQuerySchema }),
   listAuditLogsHandler
+);
+
+router.post(
+  '/media/sign-upload',
+  validateRequest({ body: signSuperAdminMediaUploadSchema }),
+  signSuperAdminMediaUploadHandler
 );
 
 router.get('/settings', getPlatformSettingsHandler);

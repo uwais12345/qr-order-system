@@ -449,9 +449,10 @@ export function mapBackendRestaurantToUi(dto: any, existing?: Restaurant): Resta
     .slice(0, 2)
     .toUpperCase();
 
+  const displayRestaurantId = String(dto.publicId ?? dto.id);
   const branches = (dto.branches ?? []).map((b: any, idx: number) => ({
     id: b.id,
-    restaurantId: dto.id,
+    restaurantId: displayRestaurantId,
     name: b.name,
     address: b.addressLine1 ?? '',
     city: b.city ?? '',
@@ -510,7 +511,7 @@ export function mapBackendRestaurantToUi(dto: any, existing?: Restaurant): Resta
           const effectiveYr =
             sub.customAnnualPrice != null ? Number(sub.customAnnualPrice) : baseYr;
           return {
-            id: sub.id ?? `INV-SUB-${dto.id.slice(0, 6)}`,
+            id: sub.invoiceRef ?? sub.id ?? `INV-SUB-${displayRestaurantId.slice(0, 6)}`,
             date: sub.createdAt
               ? new Date(sub.createdAt).toISOString().slice(0, 10)
               : sub.startsAt
@@ -529,12 +530,17 @@ export function mapBackendRestaurantToUi(dto: any, existing?: Restaurant): Resta
       : existing?.subscriptionBillingHistory ?? [];
 
   return {
-    id: dto.id,
+    id: displayRestaurantId,
     slug: dto.slug,
     name: dto.name,
     logoText: existing?.logoText ?? initials,
     logoColor: existing?.logoColor ?? '#087F5B',
-    logoImageUrl: dto.logoUrl ?? existing?.logoImageUrl,
+    logoImageUrl:
+      dto.logoUrl === null
+        ? undefined
+        : dto.logoUrl !== undefined
+        ? dto.logoUrl
+        : existing?.logoImageUrl,
     businessType: dto.businessType ?? existing?.businessType ?? 'Dining Restaurant',
     email: dto.contactEmail ?? ownerMembership?.user?.email ?? existing?.email ?? '',
     phone: dto.contactPhone ?? existing?.phone ?? '',

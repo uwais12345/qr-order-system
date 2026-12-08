@@ -182,10 +182,12 @@ describe('Super Admin Module API', () => {
     });
 
     const txMock = {
-      tenant: { create: vi.fn().mockResolvedValue({ id: 'tenant-1', name: 'Spice House' }) },
+      tenant: { create: vi.fn().mockResolvedValue({ id: '11111111-1111-4111-8111-111111111111', name: 'Spice House' }) },
       restaurant: {
         create: vi.fn().mockResolvedValue({
-          id: 'rst-new',
+          id: '22222222-2222-4222-8222-222222222222',
+          publicId: 'SR001',
+          tenantId: '11111111-1111-4111-8111-111111111111',
           name: 'Spice House',
           slug: 'spice-house',
         }),
@@ -220,7 +222,12 @@ describe('Super Admin Module API', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.success).toBe(true);
+    expect(res.body.data.restaurant.id).toBe('SR001');
+    expect(res.body.data.restaurant.publicId).toBe('SR001');
     expect(res.body.data.restaurant.slug).toBe('spice-house');
+    expect(res.body.data.restaurant.tenantId).toBeUndefined();
+    expect(res.body.data.owner.id).toBeUndefined();
+    expect(JSON.stringify(res.body.data)).not.toMatch(/11111111-1111-4111-8111-111111111111|22222222-2222-4222-8222-222222222222/);
     expect(txMock.restaurantMembership.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ role: RestaurantRole.OWNER }),
@@ -412,8 +419,8 @@ describe('Super Admin Module API', () => {
         customMonthlyPrice: 3999,
         customAnnualPrice: 39990,
         paymentStatus: 'PENDING',
-        providerReference: 'Partner negotiated annual discount',
-      });
+          providerReference: 'Partner negotiated annual discount',
+        });
 
     expect(res.status).toBe(201);
     expect(txMock.restaurantSubscription.create).toHaveBeenCalledWith(
@@ -426,5 +433,106 @@ describe('Super Admin Module API', () => {
         }),
       })
     );
+  });
+
+  it('resolves custom public IDs (SR001) across Super Admin endpoints without exposing database UUIDs', async () => {
+    const internalRstUuid = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const internalBranchUuid = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const internalUserUuid = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+    (prisma.user.findUnique as any).mockResolvedValueOnce({
+      id: 'sa-uuid',
+      email: 'admin@serveqr.io',
+      displayName: 'Admin',
+      platformRole: PlatformRole.SUPER_ADMIN,
+      status: 'ACTIVE',
+      memberships: [],
+    });
+
+    (prisma.restaurant.findUnique as any)
+      .mockResolvedValueOnce({ id: internalRstUuid, publicId: 'SR001' })
+      .mockResolvedValueOnce({
+        id: internalRstUuid,
+        publicId: 'SR001',
+        tenantId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+        name: 'ABC Restaurant',
+        slug: 'abc-restaurant',
+        logoUrl: 'https://res.cloudinary.com/demo/image/upload/abc.png',
+        status: 'ACTIVE',
+        accountStatus: 'ACTIVE',
+        branches: [
+          {
+            id: internalBranchUuid,
+            name: 'Main Branch',
+            city: 'Bengaluru',
+            tables: [],
+            _count: { tables: 5 },
+          },
+        ],
+        subscriptions: [],
+        memberships: [
+          {
+            id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+            role: RestaurantRole.OWNER,
+            user: { id: internalUserUuid, email: 'rahul@abc.in', displayName: 'Rahul' },
+          },
+        ],
+        taxRules: [],
+        paymentConfig: null,
+        auditLogs: [],
+      });
+
+    (prisma.customerOrder as any).aggregate = vi.fn().mockResolvedValue({
+      _count: { id: 3 },
+      _sum: { grandTotal: 1500 },
+    });
+    (prisma.customerOrder as any).findMany = vi.fn().mockResolvedValue([]);
+    (prisma.payment.aggregate as any).mockResolvedValue({ _count: { id: 2 }, _sum: { amount: 1200 } });
+
+    const res = await request(app)
+      .get('/api/v1/super-admin/restaurants/SR001')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.id).toBe('SR001');
+    expect(res.body.data.publicId).toBe('SR001');
+    expect(res.body.data.branches[0].id).toBe('SR001-B1');
+    const serialized = JSON.stringify(res.body.data);
+    expect(serialized).not.toContain(internalRstUuid);
+    expect(serialized).not.toContain(internalBranchUuid);
+    expect(serialized).not.toContain(internalUserUuid);
+    expect(serialized).not.toContain('dddddddd-dddd-4ddd-8ddd-dddddddddddd');
+  });
+
+  it('signs media upload for Super Admin draft and custom SR restaurant IDs without active tenant lock', async () => {
+    (prisma.user.findUnique as any).mockResolvedValue({
+      id: 'sa-uuid',
+      email: 'admin@serveqr.io',
+      displayName: 'Admin',
+      platformRole: PlatformRole.SUPER_ADMIN,
+      status: 'ACTIVE',
+      memberships: [],
+    });
+
+    const draftRes = await request(app)
+      .post('/api/v1/super-admin/media/sign-upload')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ purpose: 'restaurant-logo' });
+
+    expect(draftRes.status).toBe(200);
+    expect(draftRes.body.data.provider).toBe('cloudinary');
+
+    (prisma.restaurant.findUnique as any).mockResolvedValueOnce({
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      publicId: 'SR002',
+    });
+
+    const existingRes = await request(app)
+      .post('/api/v1/super-admin/media/sign-upload')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ purpose: 'restaurant-logo', restaurantId: 'SR002' });
+
+    expect(existingRes.status).toBe(200);
+    expect(existingRes.body.data.provider).toBe('cloudinary');
   });
 });

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import type { Restaurant } from '../domain/types';
 import { getOptimizedMediaUrl } from '../services/mediaUpload';
 
@@ -23,8 +23,13 @@ export const RestaurantBrandAvatar: React.FC<RestaurantBrandAvatarProps> = ({
 }) => {
   const sizeCls = SIZE_CLASSES[size];
   const optimizedLogoUrl = getOptimizedMediaUrl(restaurant.logoImageUrl, 'avatar');
+  const [imgFailed, setImgFailed] = useState(false);
 
-  if (optimizedLogoUrl) {
+  useEffect(() => {
+    setImgFailed(false);
+  }, [optimizedLogoUrl]);
+
+  if (optimizedLogoUrl && !imgFailed) {
     return (
       <span
         className={`inline-flex items-center justify-center overflow-hidden bg-white border border-slate-200/90 shrink-0 ${sizeCls} ${className}`}
@@ -35,6 +40,7 @@ export const RestaurantBrandAvatar: React.FC<RestaurantBrandAvatarProps> = ({
           className="w-full h-full object-cover"
           loading="eager"
           decoding="sync"
+          onError={() => setImgFailed(true)}
         />
       </span>
     );

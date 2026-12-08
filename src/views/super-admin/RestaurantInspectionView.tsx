@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, CreditCard, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CreditCard, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import {
   formatCurrency,
   formatOrderDisplayId,
@@ -8,10 +8,11 @@ import {
   scopeOrdersByRestaurant,
   scopeTablesByRestaurant,
 } from '../../domain/serveqrLogic';
-import type { Restaurant, RestaurantPaymentConfigSummary } from '../../domain/types';
+import type { Restaurant, RestaurantPaymentConfigSummary, RestaurantStatus } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
 import { isBackendApiEnabled, serveqrApi } from '../../services/apiClient';
 import { mapBackendOrderStatusToUi, mapBackendRestaurantToUi } from '../../services/mappers';
+import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
 import { StatusLabel } from '../../components/StatusText';
 import { useConfirm } from '../../components/common/ConfirmDialog';
 
@@ -52,6 +53,10 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
   );
   const [remoteRestaurant, setRemoteRestaurant] = useState<Restaurant | null>(null);
   const [inspectionStats, setInspectionStats] = useState<BackendInspectionSnapshot | null>(null);
+  const [inspectionLoading, setInspectionLoading] = useState(false);
+  const [inspectionError, setInspectionError] = useState<string | null>(null);
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
 
   const restaurant = remoteRestaurant ?? storeRestaurant;
@@ -85,13 +90,13 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
     }
   }, [backendMode, restaurantId]);
 
-  useEffect(() => {
+  const loadInspectionSnapshot = useCallback(async () => {
     if (!backendMode || !restaurantId) return;
-    let active = true;
-    serveqrApi.superAdmin
-      .getRestaurant(restaurantId)
-      .then((dto) => {
-        if (!active || !dto) return;
+    setInspectionLoading(true);
+    setInspectionError(null);
+    try {
+      const dto = await serveqrApi.superAdmin.getRestaurant(restaurantId);
+      if (dto) {
         setRemoteRestaurant((prev) => mapBackendRestaurantToUi(dto, prev ?? storeRestaurant));
         if (dto.inspectionStats) {
           const branchTableCounts: Record<string, number> = {};
@@ -105,14 +110,35 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
             branchTableCounts,
           });
         }
-      })
-      .catch(() => {
-        // Keep store fallback if inspection detail fetch fails
-      });
-    return () => {
-      active = false;
-    };
-  }, [backendMode, restaurantId, storeRestaurant?.status, storeRestaurant?.subscriptionStatus]);
+      }
+    } catch (err) {
+      setInspectionError(
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'Unable to load live workspace inspection details.'
+      );
+    } finally {
+      setInspectionLoading(false);
+    }
+  }, [backendMode, restaurantId, storeRestaurant]);
+
+  useEffect(() => {
+    void loadInspectionSnapshot();
+  }, [loadInspectionSnapshot, storeRestaurant?.status, storeRestaurant?.subscriptionStatus]);
+
+  const handleStatusChange = async (nextStatus: RestaurantStatus) => {
+    if (!restaurant || statusBusy) return;
+    setStatusError(null);
+    setStatusBusy(true);
+    try {
+      const res = await updateRestaurantStatus(restaurant.id, nextStatus);
+      if (!res.ok) {
+        setStatusError(res.error || 'Unable to update restaurant workspace status.');
+      }
+    } finally {
+      setStatusBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (backendMode) {
@@ -177,16 +203,38 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
   };
 
   if (!restaurant) {
+    if (inspectionLoading) {
+      return (
+        <div className="bg-white border border-slate-200 rounded-xl p-8 flex items-center justify-center gap-3 text-sm text-slate-600">
+          <span className="h-4 w-4 rounded-full border-2 border-[#087F5B] border-t-transparent animate-spin" />
+          Loading restaurant workspace...
+        </div>
+      );
+    }
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
-        <p className="text-sm text-slate-600">Restaurant workspace not found.</p>
-        <button
-          type="button"
-          onClick={onBack}
-          className="mt-4 px-4 py-2 text-sm font-semibold text-white bg-[#172B4D] rounded-lg cursor-pointer"
-        >
-          Back to Restaurants
-        </button>
+      <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-4">
+        <p className="text-sm text-slate-700 font-medium">
+          {inspectionError || 'Restaurant workspace not found.'}
+        </p>
+        <div className="flex items-center justify-center gap-3 flex-wrap">
+          {backendMode && inspectionError && (
+            <button
+              type="button"
+              onClick={() => void loadInspectionSnapshot()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4" />
+              Retry
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onBack}
+            className="px-4 py-2 text-sm font-semibold text-white bg-[#172B4D] rounded-lg cursor-pointer"
+          >
+            Back to Restaurants
+          </button>
+        </div>
       </div>
     );
   }
@@ -243,6 +291,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
+          <RestaurantBrandAvatar restaurant={restaurant} size="lg" />
           <div className="min-w-0">
             <div className="flex items-center gap-2.5 flex-wrap">
               <h2 className="font-display text-xl sm:text-2xl font-bold text-[#172B4D] truncate">
@@ -260,16 +309,18 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
           {restaurant.status !== 'Active' ? (
             <button
               type="button"
-              onClick={() => updateRestaurantStatus(restaurant.id, 'Active')}
-              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer"
+              disabled={statusBusy}
+              onClick={() => void handleStatusChange('Active')}
+              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
             >
               Activate Workspace
             </button>
           ) : (
             <button
               type="button"
-              onClick={() => updateRestaurantStatus(restaurant.id, 'Inactive')}
-              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-amber-700 bg-white border border-amber-300 hover:bg-amber-600 hover:text-white hover:border-amber-600 rounded-lg cursor-pointer transition-colors"
+              disabled={statusBusy}
+              onClick={() => void handleStatusChange('Inactive')}
+              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-amber-700 bg-white border border-amber-300 hover:bg-amber-600 hover:text-white hover:border-amber-600 disabled:opacity-60 rounded-lg cursor-pointer transition-colors"
             >
               Deactivate
             </button>
@@ -277,14 +328,36 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
           {restaurant.status !== 'Suspended' && (
             <button
               type="button"
-              onClick={() => updateRestaurantStatus(restaurant.id, 'Suspended')}
-              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-red-600 bg-white border border-red-200 hover:bg-red-600 hover:text-white hover:border-red-600 rounded-lg cursor-pointer transition-colors"
+              disabled={statusBusy}
+              onClick={() => void handleStatusChange('Suspended')}
+              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-red-600 bg-white border border-red-200 hover:bg-red-600 hover:text-white hover:border-red-600 disabled:opacity-60 rounded-lg cursor-pointer transition-colors"
             >
               Suspend
             </button>
           )}
         </div>
       </div>
+
+      {(statusError || inspectionError) && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-lg bg-red-50 border border-red-200 flex items-center justify-between gap-3 text-xs text-red-800"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+            <span>{statusError || inspectionError}</span>
+          </div>
+          {inspectionError && backendMode && (
+            <button
+              type="button"
+              onClick={() => void loadInspectionSnapshot()}
+              className="font-semibold text-red-700 hover:text-red-900 underline shrink-0 cursor-pointer"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Read-only audit guardrail notice */}
       <div className="px-4 py-3 rounded-lg bg-slate-100 border border-slate-200 flex items-center gap-2.5 text-xs text-slate-700">
