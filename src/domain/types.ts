@@ -260,10 +260,20 @@ export interface OrderItem {
   specialInstructions: string;
 }
 
+export interface OrderStatusHistoryEntry {
+  id?: string;
+  fromStatus?: string | null;
+  toStatus: string;
+  reason?: string | null;
+  createdAt: string;
+}
+
 export interface Order {
   id: string;
   orderNumber?: string;
   restaurantId: string;
+  restaurantName?: string;
+  restaurantLogoUrl?: string | null;
   branchId: string;
   tableId: string;
   tableNumber: string;
@@ -278,8 +288,11 @@ export interface Order {
   taxAmount: number;
   totalAmount: number;
   status: OrderStatus;
+  backendStatus?: string;
   cancellationReason?: string;
+  statusHistory?: OrderStatusHistoryEntry[];
   paymentStatus: PaymentStatus;
+  hasFailedPayment?: boolean;
   paidAmount?: number;
   remainingBalance?: number;
   refundedAmount?: number;
@@ -289,6 +302,9 @@ export interface Order {
   onlinePaymentRef?: string;
   billId?: string;
   estimatedPrepMinutes: number;
+  hasExplicitPrepEstimate?: boolean;
+  estimateUpdatedAt?: string | null;
+  notes?: string | null;
   createdAt: string;
   updatedAt: string;
 }

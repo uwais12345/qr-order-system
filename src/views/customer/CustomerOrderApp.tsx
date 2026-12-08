@@ -1,9 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CheckCircle2,
   ClipboardList,
-  Clock,
-  CreditCard,
   Grid2x2,
   Minus,
   Plus,
@@ -13,17 +10,13 @@ import {
   Store,
   Trash2,
   UtensilsCrossed,
-  RefreshCw,
 } from 'lucide-react';
 import {
   calculateCartItemUnitPrice,
   calculateOrderTotals,
   findCartItemMissingRequiredCustomizations,
   formatCurrency,
-  formatCustomerCancellationNotice,
-  formatOrderDisplayId,
   getAvailableCustomerPaymentMethods,
-  getCustomerTrackingStepIndex,
   hasConfiguredCustomizations,
   hasRequiredCustomizations,
   isRestaurantOrderingAvailable,
@@ -54,13 +47,38 @@ import {
 } from '../../services/guestSessionPersistence';
 import { mapBackendMenuToUi, mapBackendOrderToUi } from '../../services/mappers';
 import { openRazorpayCheckout } from '../../services/razorpayCheckout';
-import { serveqrSocket } from '../../services/socketClient';
+import { serveqrSocket, type RealtimeOrderEnvelope } from '../../services/socketClient';
 import { FoodImage } from '../../components/FoodImage';
 import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
 import { ServeQRLogo } from '../../components/ServeQRLogo';
-import { StatusLabel, VegIndicator } from '../../components/StatusText';
+import { VegIndicator } from '../../components/StatusText';
 import { useConfirm } from '../../components/common/ConfirmDialog';
 import { CustomerOverflowMenu } from '../../components/customer/CustomerOverflowMenu';
+import {
+  advanceOrderNotificationQueue,
+  createNotificationQueueState,
+  CustomerOrderNotificationBanner,
+  enqueueOrderNotification,
+  type NotificationQueueState,
+} from '../../components/customer/CustomerOrderNotificationBanner';
+import { CustomerOrderTrackingView } from '../../components/customer/CustomerOrderTrackingView';
+import {
+  CustomerPageSkeleton,
+  MenuCategorySkeleton,
+  MenuItemSkeleton,
+} from '../../components/customer/CustomerSkeletons';
+import {
+  createRealtimeTrackingState,
+  processCustomerRealtimeOrderEvent,
+  reconcileHydratedOrdersSnapshot,
+  type RealtimeOrderTrackingState,
+} from '../../services/customerOrderTracking';
+import {
+  isOrderSoundMuted,
+  playOrderUpdateChime,
+  setOrderSoundMuted,
+  unlockOrderAudioContext,
+} from '../../services/orderNotificationSound';
 import { DemoPaymentModal } from './DemoPaymentModal';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
@@ -71,7 +89,6 @@ import {
 import { FoodCustomizationSheet } from './FoodCustomizationSheet';
 import { CardsBadge, GPayBadge, RazorpayBadge, UpiLogo } from '../../components/PaymentLogos';
 import { usePwaRuntime } from '../../components/pwa/PwaRuntime';
-import { PostOrderInstallPrompt } from '../../components/customer/PostOrderInstallPrompt';
 import { reconcileCartWithLiveMenu } from '../../services/cartRealtimeSync';
 
 function getTabEnteredKey(restaurantSlug: string, tableNumber: string): string {
@@ -106,14 +123,6 @@ interface CustomerOrderAppProps {
 
 type CustomerTab = 'menu' | 'categories' | 'search' | 'cart' | 'orders';
 
-const TRACKING_STEPS = [
-  { label: 'Order Placed', desc: 'Sent directly to the restaurant' },
-  { label: 'Order Accepted', desc: 'Confirmed by kitchen staff' },
-  { label: 'Preparing', desc: 'Chef is freshly cooking your dishes' },
-  { label: 'Ready', desc: 'Plated and ready for table pickup' },
-  { label: 'Served', desc: 'Delivered to your dining table' },
-];
-
 export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
   restaurantSlug,
   tableNumber,
@@ -131,6 +140,52 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
   const [acceptedPriceChangeSig, setAcceptedPriceChangeSig] = useState<string | null>(null);
 
   const [liveBackendOrders, setLiveBackendOrders] = useState<Order[] | null>(null);
+  const [ordersLoading, setOrdersLoading] = useState<boolean>(false);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(() => {
+    const stored = loadGuestSessionRecord(restaurantSlug, tableNumber);
+    return stored?.confirmedOrderId ?? null;
+  });
+  const [soundMuted, setSoundMuted] = useState<boolean>(() => isOrderSoundMuted());
+  const soundMutedRef = useRef<boolean>(soundMuted);
+  useEffect(() => {
+    soundMutedRef.current = soundMuted;
+  }, [soundMuted]);
+
+  const [notificationQueue, setNotificationQueue] = useState<NotificationQueueState>(
+    createNotificationQueueState
+  );
+  const trackerStateRef = useRef<RealtimeOrderTrackingState>(createRealtimeTrackingState());
+  const liveOrdersRef = useRef<Order[]>([]);
+  const localOrdersBaselineReadyRef = useRef<boolean>(false);
+
+  const handleToggleSoundMuted = useCallback(() => {
+    setSoundMuted((prev) => {
+      const next = !prev;
+      setOrderSoundMuted(next);
+      if (!next) {
+        unlockOrderAudioContext();
+      }
+      return next;
+    });
+  }, []);
+
+  const handleDismissNotification = useCallback((id: string) => {
+    setNotificationQueue((prev) => advanceOrderNotificationQueue(prev, id));
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleUnlock = () => {
+      unlockOrderAudioContext();
+    };
+    window.addEventListener('pointerdown', handleUnlock, { passive: true, once: true });
+    window.addEventListener('keydown', handleUnlock, { passive: true, once: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('keydown', handleUnlock);
+    };
+  }, []);
   const [liveBackendMenu, setLiveBackendMenu] = useState<{
     categories: string[];
     menuItems: MenuItem[];
@@ -239,14 +294,37 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     setSessionBootState('loading');
     setSessionErrorMessage(null);
 
-    const hydrateGuestOrders = async () => {
+    const hydrateGuestOrders = async (mode: 'initial' | 'refresh' | 'reconnect' = 'initial') => {
+      if (active && mode === 'initial' && liveOrdersRef.current.length === 0) {
+        setOrdersLoading(true);
+      }
       try {
         const ordersDto = await serveqrApi.guest.listOrders();
-        if (active) {
-          setLiveBackendOrders(ordersDto.map(mapBackendOrderToUi));
+        if (!active) return;
+        const mapped = ordersDto.map(mapBackendOrderToUi);
+        const reconciled = reconcileHydratedOrdersSnapshot(trackerStateRef.current, mapped, {
+          notifyOnDiff: false,
+        });
+        trackerStateRef.current = reconciled.trackerState;
+        liveOrdersRef.current = mapped;
+        setLiveBackendOrders(mapped);
+        setOrdersError(null);
+
+        for (const order of mapped) {
+          if (order.status !== 'Served' && order.status !== 'Completed' && order.status !== 'Cancelled') {
+            void serveqrSocket.subscribeOrder(order.id);
+          }
         }
-      } catch {
-        // Ignore transient network errors
+      } catch (err) {
+        if (active && liveOrdersRef.current.length === 0) {
+          setOrdersError(
+            err instanceof Error ? err.message : 'Unable to load your table orders right now.'
+          );
+        }
+      } finally {
+        if (active && mode === 'initial') {
+          setOrdersLoading(false);
+        }
       }
     };
 
@@ -330,22 +408,59 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
         applyMenuDto(menuDto);
         setLiveSessionReady(true);
         setSessionBootState('ready');
-        await hydrateGuestOrders();
+        await hydrateGuestOrders('initial');
 
         if (accessToken) {
+          const activeRestId = String(menuDto.restaurant.id);
           serveqrSocket.connectAsGuest(accessToken);
+
+          const handleRealtimeOrderEvent = (event: RealtimeOrderEnvelope<Record<string, unknown>>) => {
+            if (!active) return;
+            const result = processCustomerRealtimeOrderEvent({
+              orders: liveOrdersRef.current,
+              trackerState: trackerStateRef.current,
+              event,
+              activeRestaurantId: activeRestId,
+            });
+            if (!result.applied) {
+              if (
+                result.reason === 'unknown_order' &&
+                event?.resource?.restaurantId === activeRestId
+              ) {
+                void hydrateGuestOrders('refresh');
+              }
+              return;
+            }
+            trackerStateRef.current = result.trackerState;
+            liveOrdersRef.current = result.orders;
+            setLiveBackendOrders(result.orders);
+
+            if (result.notification) {
+              const notif = result.notification;
+              setNotificationQueue((prev) => enqueueOrderNotification(prev, notif));
+              void playOrderUpdateChime({
+                eventKey: notif.dedupeKey,
+                muted: soundMutedRef.current,
+                isUrgentReady: notif.backendStatus === 'READY',
+              });
+            }
+          };
+
           unsubs.push(
             serveqrSocket.onConnectionChange((connected) => {
               if (active) setSocketConnected(connected);
             }),
-            serveqrSocket.onEvent('order:status_updated', () => void hydrateGuestOrders()),
-            serveqrSocket.onEvent('order:estimate_updated', () => void hydrateGuestOrders()),
-            serveqrSocket.onEvent('payment:updated', () => void hydrateGuestOrders()),
+            serveqrSocket.onOrderCreated(() => {
+              void hydrateGuestOrders('refresh');
+            }),
+            serveqrSocket.onOrderStatusUpdated(handleRealtimeOrderEvent),
+            serveqrSocket.onOrderEstimateUpdated(handleRealtimeOrderEvent),
+            serveqrSocket.onPaymentUpdated(handleRealtimeOrderEvent),
             serveqrSocket.onMenuUpdated(() => void hydrateGuestMenu()),
             serveqrSocket.onRestaurantUpdated(() => void hydrateGuestMenu()),
             serveqrSocket.onReconnect(() => {
               void hydrateGuestMenu();
-              void hydrateGuestOrders();
+              void hydrateGuestOrders('reconnect');
             })
           );
 
@@ -353,7 +468,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
           const fallbackInterval = window.setInterval(() => {
             if (!serveqrSocket.isConnected() && (typeof navigator === 'undefined' || navigator.onLine)) {
               void hydrateGuestMenu();
-              void hydrateGuestOrders();
+              void hydrateGuestOrders('refresh');
             }
           }, 15000);
           unsubs.push(() => window.clearInterval(fallbackInterval));
@@ -581,11 +696,49 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     );
   }, [guestSessionId, liveBackendOrders, restaurant, state.orders, table]);
 
+  useEffect(() => {
+    liveOrdersRef.current = mySessionOrders;
+  }, [mySessionOrders]);
+
+  // Local / non-backend mode real-time transition watcher (e.g. BroadcastChannel sync from Restaurant Admin tab)
+  useEffect(() => {
+    if (backendMode) return;
+    if (mySessionOrders.length === 0) return;
+    if (!localOrdersBaselineReadyRef.current) {
+      trackerStateRef.current = reconcileHydratedOrdersSnapshot(
+        trackerStateRef.current,
+        mySessionOrders,
+        { notifyOnDiff: false }
+      ).trackerState;
+      localOrdersBaselineReadyRef.current = true;
+      return;
+    }
+    const diff = reconcileHydratedOrdersSnapshot(trackerStateRef.current, mySessionOrders, {
+      notifyOnDiff: true,
+    });
+    trackerStateRef.current = diff.trackerState;
+    for (const notif of diff.notifications) {
+      setNotificationQueue((prev) => enqueueOrderNotification(prev, notif));
+      void playOrderUpdateChime({
+        eventKey: notif.dedupeKey,
+        muted: soundMutedRef.current,
+        isUrgentReady: notif.backendStatus === 'READY',
+      });
+    }
+  }, [backendMode, mySessionOrders]);
+
   const confirmedOrder = confirmedOrderId
     ? mySessionOrders.find((o) => o.id === confirmedOrderId) ??
       state.orders.find((o) => o.id === confirmedOrderId) ??
       null
     : null;
+
+  useEffect(() => {
+    if (mySessionOrders.length === 0) return;
+    if (!selectedOrderId || !mySessionOrders.some((o) => o.id === selectedOrderId)) {
+      setSelectedOrderId(confirmedOrder?.id ?? mySessionOrders[0].id);
+    }
+  }, [confirmedOrder?.id, mySessionOrders, selectedOrderId]);
 
   const availableDishNames = useMemo(
     () => menuItems.filter((item) => item.available).map((item) => item.name),
@@ -623,25 +776,15 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     });
   }, [dietFilter, menuItems, searchQuery, selectedCategory]);
 
-  // Session validation loading guard (prevents premature redirect/error flash on refresh)
+  // Session validation loading guard (renders isolated Customer skeleton instead of layout shift)
   if (sessionBootState === 'loading') {
+    const skeletonVariant =
+      activeTab === 'orders' ? 'orders' : activeTab === 'cart' ? 'cart' : 'menu';
     return (
-      <div className="min-h-[100svh] bg-[#F2F2F7] flex flex-col items-center justify-center p-5">
-        <div className="w-full max-w-[340px] bg-white/95 backdrop-blur-xl border border-black/[0.06] rounded-[28px] shadow-[0_20px_50px_-12px_rgba(15,23,42,0.12)] px-6 py-8 text-center space-y-4">
-          <div className="w-10 h-10 mx-auto rounded-full border-2 border-[#087F5B]/20 border-t-[#087F5B] animate-spin" />
-          <div className="space-y-1">
-            <h1 className="font-display text-[17px] font-bold text-[#172B4D]">
-              Restoring Table Session
-            </h1>
-            <p className="text-[13px] text-slate-500">
-              Verifying Table {tableNumber.toUpperCase()}...
-            </p>
-          </div>
-          <div className="pt-1 opacity-75 flex justify-center">
-            <ServeQRLogo size="sm" />
-          </div>
-        </div>
-      </div>
+      <CustomerPageSkeleton
+        variant={skeletonVariant}
+        tableLabel={tableNumber.toUpperCase()}
+      />
     );
   }
 
@@ -967,13 +1110,22 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
           const mappedOrder = mapBackendOrderToUi(res.order);
           setLiveBackendOrders((prev) => {
             const list = prev ?? [];
-            return list.some((o) => o.id === mappedOrder.id) ? list : [mappedOrder, ...list];
+            const nextList = list.some((o) => o.id === mappedOrder.id) ? list : [mappedOrder, ...list];
+            trackerStateRef.current = reconcileHydratedOrdersSnapshot(
+              trackerStateRef.current,
+              nextList,
+              { notifyOnDiff: false }
+            ).trackerState;
+            liveOrdersRef.current = nextList;
+            return nextList;
           });
+          void serveqrSocket.subscribeOrder(mappedOrder.id);
           checkoutIdempotencyKeyRef.current = null;
           setGuestCart(restaurant.id, table.tableNumber, []);
           setCheckoutErrors({});
           setShowDemoPaymentModal(false);
           setConfirmedOrderId(mappedOrder.id);
+          setSelectedOrderId(mappedOrder.id);
           setActiveTab('orders');
         } catch (err) {
           setCheckoutErrors({
@@ -1005,7 +1157,31 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     setCheckoutErrors({});
     setShowDemoPaymentModal(false);
     setConfirmedOrderId(placed.id);
+    setSelectedOrderId(placed.id);
     setActiveTab('orders');
+  };
+
+  const handleRetryLoadOrders = async () => {
+    if (!backendMode || !tokenStore.getGuestToken()) return;
+    setOrdersLoading(true);
+    setOrdersError(null);
+    try {
+      const ordersDto = await serveqrApi.guest.listOrders();
+      const mapped = ordersDto.map(mapBackendOrderToUi);
+      trackerStateRef.current = reconcileHydratedOrdersSnapshot(
+        trackerStateRef.current,
+        mapped,
+        { notifyOnDiff: false }
+      ).trackerState;
+      liveOrdersRef.current = mapped;
+      setLiveBackendOrders(mapped);
+    } catch (err) {
+      setOrdersError(
+        err instanceof Error ? err.message : 'Unable to load your table orders right now.'
+      );
+    } finally {
+      setOrdersLoading(false);
+    }
   };
 
   const handleRefreshMenu = async () => {
@@ -1133,10 +1309,19 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
               razorpaySignature: rzpResult.razorpaySignature,
             });
             const refreshedOrders = await serveqrApi.guest.listOrders();
-            setLiveBackendOrders(refreshedOrders.map(mapBackendOrderToUi));
+            const mappedOrders = refreshedOrders.map(mapBackendOrderToUi);
+            trackerStateRef.current = reconcileHydratedOrdersSnapshot(
+              trackerStateRef.current,
+              mappedOrders,
+              { notifyOnDiff: false }
+            ).trackerState;
+            liveOrdersRef.current = mappedOrders;
+            setLiveBackendOrders(mappedOrders);
+            void serveqrSocket.subscribeOrder(createdOrder.id);
             checkoutIdempotencyKeyRef.current = null;
             setGuestCart(restaurant.id, table.tableNumber, []);
             setConfirmedOrderId(createdOrder.id);
+            setSelectedOrderId(createdOrder.id);
             setActiveTab('orders');
           } catch (err) {
             try {
@@ -1189,10 +1374,19 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
         razorpaySignature: rzpResult.razorpaySignature,
       });
       const refreshedOrders = await serveqrApi.guest.listOrders();
-      setLiveBackendOrders(refreshedOrders.map(mapBackendOrderToUi));
+      const mappedOrders = refreshedOrders.map(mapBackendOrderToUi);
+      trackerStateRef.current = reconcileHydratedOrdersSnapshot(
+        trackerStateRef.current,
+        mappedOrders,
+        { notifyOnDiff: false }
+      ).trackerState;
+      liveOrdersRef.current = mappedOrders;
+      setLiveBackendOrders(mappedOrders);
+      void serveqrSocket.subscribeOrder(order.id);
       checkoutIdempotencyKeyRef.current = null;
       setGuestCart(restaurant.id, table.tableNumber, []);
       setConfirmedOrderId(order.id);
+      setSelectedOrderId(order.id);
       setRetryPaymentError(null);
     } catch (err) {
       setRetryPaymentError({
@@ -1301,6 +1495,17 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
         showStickyCartBar ? 'pb-32' : 'pb-20'
       }`}
     >
+      {/* iOS-Inspired Live Order Update Notification Popup */}
+      <CustomerOrderNotificationBanner
+        notification={notificationQueue.active}
+        queuedCount={notificationQueue.queue.length}
+        onDismiss={handleDismissNotification}
+        onSelectOrder={(orderId) => {
+          setSelectedOrderId(orderId);
+          setActiveTab('orders');
+        }}
+      />
+
       {/* Clean Native iOS-Style Top Navigation Bar */}
       <header className="sticky top-0 z-30 pt-[env(safe-area-inset-top,0px)] h-[calc(54px+env(safe-area-inset-top,0px))] bg-white/90 backdrop-blur-xl border-b border-slate-200/70 px-3.5 sm:px-4 select-none">
         <div className="max-w-5xl mx-auto h-[54px] flex items-center justify-between gap-3">
@@ -1521,7 +1726,12 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
             </div>
 
             {/* B & C. COMPACT MOBILE FOOD CARDS WITH SWIGGY-STYLE STEPPER */}
-            {activeTab !== 'categories' && (
+            {activeTab !== 'categories' && isRefreshingMenu && menuItems.length === 0 ? (
+              <div className="space-y-3.5">
+                <MenuCategorySkeleton />
+                <MenuItemSkeleton count={6} />
+              </div>
+            ) : activeTab !== 'categories' && (
               <>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3 relative">
                   <AnimatePresence initial={false} mode="popLayout">
@@ -2218,283 +2428,27 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
 
         {/* MY ORDERS & LIVE TRACKING TAB */}
         {activeTab === 'orders' && (
-          <div className="space-y-4 max-w-2xl mx-auto">
-            {confirmedOrder && (
-              <>
-                <motion.div
-                  initial={{ opacity: 0, y: -10, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] }}
-                  className="bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200/80 rounded-2xl p-4 flex items-start gap-3 shadow-sm"
-                >
-                  <div className="w-8 h-8 rounded-full bg-[#087F5B] flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
-                    <CheckCircle2 className="w-4 h-4 text-white" />
-                  </div>
-                  <div className="min-w-0">
-                    <h2 className="font-display text-sm sm:text-base font-bold text-[#172B4D]">
-                      {confirmedOrder.paymentStatus === 'Paid'
-                        ? 'Payment Confirmed & Order Placed!'
-                        : 'Order Successfully Placed!'}
-                    </h2>
-                    <p className="text-xs text-slate-600 mt-1 font-mono">
-                      Order <strong>{formatOrderDisplayId(confirmedOrder)}</strong> · Table{' '}
-                      {confirmedOrder.tableNumber} ·{' '}
-                      {confirmedOrder.orderPaymentMethod ?? 'Online Payment'} (
-                      {confirmedOrder.paymentStatus})
-                    </p>
-                    {confirmedOrder.onlinePaymentRef && (
-                      <p className="text-[11px] text-[#087F5B] font-mono mt-0.5">
-                        Demo Payment Ref: {confirmedOrder.onlinePaymentRef}
-                      </p>
-                    )}
-                  </div>
-                </motion.div>
-
-                <PostOrderInstallPrompt
-                  visible={pwa.showSubtleHint && !pwa.isInstallPromptPending && !pwa.hintDismissed}
-                  installStatus={pwa.installStatus}
-                  isIosSafari={pwa.isIosSafari}
-                  installGuide={pwa.installGuide}
-                  installError={pwa.installError}
-                  onInstallClick={() => void pwa.triggerInstall()}
-                  onDismiss={pwa.dismissOneTimeHint}
-                  showIosGuide={pwa.showIosGuide}
-                  onCloseIosGuide={() => pwa.setShowIosGuide(false)}
-                  showUnsupportedInfo={pwa.showUnsupportedInfo}
-                  onCloseUnsupportedInfo={() => pwa.setShowUnsupportedInfo(false)}
-                  onClearInstallError={pwa.clearInstallError}
-                />
-              </>
-            )}
-
-            {mySessionOrders.length === 0 ? (
-              <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5">
-                <div className="flex items-center justify-between pb-3.5 border-b border-slate-100">
-                  <div>
-                    <h1 className="font-display text-lg font-bold text-[#172B4D]">My Orders</h1>
-                    <p className="text-xs text-slate-500">
-                      {restaurant.name} · Table {table.tableNumber}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('menu')}
-                    className="text-xs font-semibold text-[#087F5B] hover:text-[#06674A] cursor-pointer whitespace-nowrap"
-                  >
-                    + Order more
-                  </button>
-                </div>
-
-                <div className="flex flex-col items-center justify-center py-12 px-4 text-center space-y-5">
-                  <div className="relative">
-                    <div className="w-20 h-20 rounded-[22px] bg-gradient-to-br from-slate-100 to-slate-200/80 flex items-center justify-center shadow-inner">
-                      <ClipboardList className="w-9 h-9 text-slate-400" />
-                    </div>
-                    <div className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-[#087F5B] flex items-center justify-center shadow-md">
-                      <Clock className="w-3 h-3 text-white" />
-                    </div>
-                  </div>
-                  <div className="space-y-1.5 max-w-[230px]">
-                    <p className="font-display text-[17px] font-bold text-[#172B4D] leading-snug">
-                      No orders yet
-                    </p>
-                    <p className="text-[13px] text-slate-500 leading-relaxed">
-                      Browse the menu to place your first order and track it live from kitchen to table.
-                    </p>
-                  </div>
-                  <motion.button
-                    type="button"
-                    onClick={() => setActiveTab('menu')}
-                    whileHover={{ scale: 1.03 }}
-                    whileTap={{ scale: 0.97 }}
-                    transition={{ duration: 0.14 }}
-                    className="inline-flex items-center gap-2 px-6 py-3 bg-[#087F5B] hover:bg-[#06674A] text-white text-[14px] font-semibold rounded-full shadow-md cursor-pointer transition-colors"
-                  >
-                    <UtensilsCrossed className="w-4 h-4" />
-                    Browse Menu
-                  </motion.button>
-                </div>
-              </section>
-            ) : (
-              <>
-                <div className="flex items-end justify-between pt-1 pb-0.5">
-                  <div>
-                    <h1 className="font-display text-[22px] font-bold text-[#172B4D] leading-tight tracking-tight">
-                      My Orders
-                    </h1>
-                    <p className="text-[13px] text-slate-500 mt-0.5 leading-snug">
-                      Table {table.tableNumber} · Live kitchen updates
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('menu')}
-                    className="text-[13px] font-semibold text-[#087F5B] cursor-pointer active:opacity-60 transition-opacity whitespace-nowrap mb-0.5"
-                  >
-                    + Order more
-                  </button>
-                </div>
-
-                <div className="space-y-4">
-                  {mySessionOrders.map((order) => {
-                    const activeIdx = getCustomerTrackingStepIndex(order.status);
-                    return (
-                      <article
-                        key={order.id}
-                        className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4"
-                      >
-                      <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-slate-100">
-                        <div>
-                          <p className="font-mono text-base font-bold text-[#172B4D]">
-                            {formatOrderDisplayId(order)}
-                          </p>
-                          <p className="text-xs text-slate-500 mt-0.5">
-                            {restaurant.name} · Table {order.tableNumber}
-                            {order.customerName ? ` · ${order.customerName}` : ''}
-                          </p>
-                          <p className="text-[11px] text-slate-500 mt-1">
-                            Payment: <strong>{order.orderPaymentMethod ?? 'Pay at Restaurant'}</strong>{' '}
-                            · <StatusLabel status={order.paymentStatus} />
-                          </p>
-                        </div>
-                        <div className="text-right">
-                          <StatusLabel status={order.status} />
-                          {order.status !== 'Cancelled' && order.status !== 'Awaiting Payment' && (
-                            <p className="text-xs text-slate-500 mt-1 flex items-center justify-end gap-1 font-mono">
-                              <Clock className="w-3 h-3" />
-                              Est. {order.estimatedPrepMinutes} min
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      {order.status === 'Awaiting Payment' ? (
-                        <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 space-y-2.5">
-                          <div>
-                            <p className="text-xs font-bold uppercase tracking-wide text-amber-800">
-                              Payment Pending Confirmation
-                            </p>
-                            <p className="text-xs text-amber-900 mt-1 leading-relaxed">
-                              Your order has not entered the kitchen yet. Complete your online payment
-                              to send it to the kitchen immediately.
-                            </p>
-                          </div>
-                          {retryPaymentError?.orderId === order.id && (
-                            <p className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
-                              {retryPaymentError.message}
-                            </p>
-                          )}
-                          {backendMode && (
-                            <button
-                              type="button"
-                              disabled={retryingOrderId === order.id}
-                              onClick={() => void handleRetryOnlinePayment(order)}
-                              className="inline-flex items-center justify-center px-3.5 py-2 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer disabled:opacity-50"
-                            >
-                              {retryingOrderId === order.id
-                                ? 'Opening Razorpay...'
-                                : `Complete Online Payment · ${formatCurrency(order.totalAmount, cur)}`}
-                            </button>
-                          )}
-                        </div>
-                      ) : order.status === 'Cancelled' ? (
-                        (() => {
-                          const notice = formatCustomerCancellationNotice(order);
-                          return (
-                            <div className="rounded-xl border border-red-200/80 bg-red-50/70 p-3.5 space-y-2">
-                              <div>
-                                <p className="text-xs font-bold uppercase tracking-wide text-red-700">
-                                  {notice.headline}
-                                </p>
-                                <p className="text-sm font-medium text-[#172B4D] mt-1">
-                                  {notice.reasonText}
-                                </p>
-                              </div>
-                              <p className="text-xs text-slate-600 leading-relaxed">
-                                {notice.reassuranceText}
-                              </p>
-                              <div className="pt-0.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setActiveTab('menu')}
-                                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#087F5B] hover:text-[#06674A] cursor-pointer"
-                                >
-                                  Browse Available Menu
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })()
-                      ) : (
-                        <ol
-                          className="space-y-2.5"
-                          aria-label={`Order ${formatOrderDisplayId(order)} progress`}
-                        >
-                          {TRACKING_STEPS.map((step, idx) => {
-                            const completed = idx <= activeIdx;
-                            const isCurrent = idx === activeIdx;
-                            return (
-                              <li key={step.label} className="flex items-start gap-3">
-                                <span
-                                  className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5 ${
-                                    completed
-                                      ? 'bg-[#087F5B] text-white'
-                                      : 'bg-slate-100 text-slate-400 border border-slate-200'
-                                  }`}
-                                >
-                                  {idx + 1}
-                                </span>
-                                <div>
-                                  <p
-                                    className={`text-sm font-semibold ${
-                                      isCurrent
-                                        ? 'text-[#087F5B]'
-                                        : completed
-                                        ? 'text-[#172B4D]'
-                                        : 'text-slate-400'
-                                    }`}
-                                  >
-                                    {step.label}
-                                  </p>
-                                  <p className="text-xs text-slate-500">{step.desc}</p>
-                                </div>
-                              </li>
-                            );
-                          })}
-                        </ol>
-                      )}
-
-                      <div className="pt-3.5 border-t border-slate-100 space-y-1.5 text-xs">
-                        {order.items.map((oi) => (
-                          <div key={oi.id} className="flex justify-between text-slate-700">
-                            <span>
-                              {oi.quantity}× {oi.name}
-                              {oi.selectedCustomizations.length > 0 && (
-                                <span className="text-slate-400">
-                                  {' '}
-                                  ({oi.selectedCustomizations.map((c) => c.choiceLabel).join(', ')})
-                                </span>
-                              )}
-                            </span>
-                            <span className="font-mono tabular-nums">
-                              {formatCurrency(oi.unitPrice * oi.quantity, cur)}
-                            </span>
-                          </div>
-                        ))}
-                        <div className="flex justify-between font-bold text-[#172B4D] pt-2 border-t border-slate-100 text-sm">
-                          <span>Total (incl. {restaurant.settings.taxLabel})</span>
-                          <span className="font-mono text-[#087F5B] tabular-nums">
-                            {formatCurrency(order.totalAmount, cur)}
-                          </span>
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-                </div>
-              </>
-            )}
-          </div>
+          <CustomerOrderTrackingView
+            restaurant={restaurant}
+            tableNumber={table.tableNumber}
+            currencySymbol={cur}
+            orders={mySessionOrders}
+            selectedOrderId={selectedOrderId}
+            onSelectOrder={setSelectedOrderId}
+            confirmedOrder={confirmedOrder}
+            ordersLoading={ordersLoading}
+            ordersError={ordersError}
+            onRetryLoadOrders={() => void handleRetryLoadOrders()}
+            socketConnected={socketConnected}
+            backendMode={backendMode}
+            soundMuted={soundMuted}
+            onToggleSoundMuted={handleToggleSoundMuted}
+            retryingOrderId={retryingOrderId}
+            retryPaymentError={retryPaymentError}
+            onRetryOnlinePayment={(order) => void handleRetryOnlinePayment(order)}
+            onBrowseMenu={() => setActiveTab('menu')}
+            pwa={pwa}
+          />
         )}
         </motion.div>
         </AnimatePresence>

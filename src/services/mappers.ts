@@ -233,10 +233,38 @@ export function mapBackendOrderToUi(dto: any): Order {
       ? Boolean(dto.hasReconciliationExcess)
       : excessAmount > 0;
 
+  const hasSucceededPayment = dtoPayments.some(
+    (p) => p?.status === 'SUCCEEDED' && !p?.isReconciliationExcess
+  );
+  const hasFailedPayment =
+    !hasSucceededPayment && dtoPayments.some((p) => p?.status === 'FAILED');
+
+  const statusHistory = Array.isArray(dto.statusHistory)
+    ? dto.statusHistory
+        .filter((entry: any) => entry && typeof entry.toStatus === 'string')
+        .map((entry: any) => ({
+          id: typeof entry.id === 'string' ? entry.id : undefined,
+          fromStatus: typeof entry.fromStatus === 'string' ? entry.fromStatus : null,
+          toStatus: String(entry.toStatus).toUpperCase(),
+          reason: typeof entry.reason === 'string' ? entry.reason : null,
+          createdAt:
+            typeof entry.createdAt === 'string' && entry.createdAt.trim()
+              ? entry.createdAt
+              : dto.createdAt ?? new Date().toISOString(),
+        }))
+    : undefined;
+
+  const hasExplicitPrepEstimate =
+    dto.estimatedPrepMinutes !== undefined &&
+    dto.estimatedPrepMinutes !== null &&
+    Number.isFinite(Number(dto.estimatedPrepMinutes));
+
   return {
     id: dto.id,
     orderNumber: dto.orderNumber ?? undefined,
     restaurantId: dto.restaurantId ?? dto.restaurant?.id ?? '',
+    restaurantName: typeof dto.restaurant?.name === 'string' ? dto.restaurant.name : undefined,
+    restaurantLogoUrl: dto.restaurant?.logoUrl ?? null,
     branchId: dto.branchId ?? dto.branch?.id ?? '',
     tableId: dto.diningTableId ?? dto.table?.id ?? '',
     tableNumber: dto.table?.tableCode ?? dto.diningTable?.tableCode ?? 'T01',
@@ -266,15 +294,21 @@ export function mapBackendOrderToUi(dto: any): Order {
     taxAmount: taxTotal,
     totalAmount: grandTotal,
     status: mapBackendOrderStatusToUi(dto.status),
+    backendStatus: typeof dto.status === 'string' ? dto.status.toUpperCase() : undefined,
     cancellationReason,
+    statusHistory,
     paymentStatus: mapBackendPaymentsToUiStatus(dto.payments, grandTotal, dto.paymentStatus),
+    hasFailedPayment,
     paidAmount,
     remainingBalance,
     refundedAmount,
     hasReconciliationExcess,
     excessAmount,
     orderPaymentMethod: mapBackendPaymentMethodToUi(dto.payments),
-    estimatedPrepMinutes: Number(dto.estimatedPrepMinutes ?? 15),
+    estimatedPrepMinutes: hasExplicitPrepEstimate ? Number(dto.estimatedPrepMinutes) : 15,
+    hasExplicitPrepEstimate,
+    estimateUpdatedAt: typeof dto.estimateUpdatedAt === 'string' ? dto.estimateUpdatedAt : null,
+    notes: typeof dto.notes === 'string' && dto.notes.trim() ? dto.notes.trim() : null,
     createdAt: dto.createdAt ?? new Date().toISOString(),
     updatedAt: dto.updatedAt ?? dto.createdAt ?? new Date().toISOString(),
   };
