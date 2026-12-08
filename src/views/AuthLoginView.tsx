@@ -1,14 +1,16 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, Lock, Mail } from 'lucide-react';
-import { ServeQRLogo } from '../components/ServeQRLogo';
+import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { validateLoginForm } from '../domain/serveqrLogic';
 import { useServeQR } from '../store/ServeQRStore';
 import { serveqrApi } from '../services/apiClient';
+import { AUTH_FEEDBACK_DURATION_MS } from './authFeedback';
 
 interface AuthLoginViewProps {
   role: 'super-admin' | 'restaurant-owner';
   onSuccess: () => void;
   onBack: () => void;
+  onLoginPendingChange?: (pending: boolean) => void;
 }
 
 export function getInitialLoginCredentials(
@@ -22,6 +24,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
   role,
   onSuccess,
   onBack,
+  onLoginPendingChange,
 }) => {
   const {
     state,
@@ -36,7 +39,9 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
   const hoverInkColorClass = isSuperAdmin
     ? 'hover:text-[#172B4D]'
     : 'hover:text-[#161412]';
-  const brandBackgroundClass = isSuperAdmin ? 'bg-[#172B4D]' : 'bg-[#161412]';
+  const brandBackgroundClass = isSuperAdmin
+    ? 'bg-[#172B4D] hover:bg-[#10203A]'
+    : 'bg-[#161412] hover:bg-[#0E0D0C]';
 
   const [inviteToken, setInviteToken] = useState<string>(() => {
     if (typeof window === 'undefined' || role === 'super-admin') return '';
@@ -109,6 +114,20 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [loginSuccess, setLoginSuccess] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mql = window.matchMedia('(min-width: 768px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    setIsDesktop(mql.matches);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, []);
+  const loginSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string }>({});
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
@@ -119,6 +138,27 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
   const [resetOtpRequested, setResetOtpRequested] = useState(false);
   const [resetSent, setResetSent] = useState(false);
 
+  useEffect(() => {
+    return () => {
+      if (loginSuccessTimerRef.current) clearTimeout(loginSuccessTimerRef.current);
+    };
+  }, []);
+
+  const finishSuccessfulLogin = () => {
+    setSubmitting(false);
+    setErrors({});
+    setLoginSuccess(true);
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const delayMs = prefersReducedMotion ? 300 : 2000;
+    loginSuccessTimerRef.current = setTimeout(() => {
+      onLoginPendingChange?.(false);
+      onSuccess();
+      loginSuccessTimerRef.current = null;
+    }, delayMs);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const validation = validateLoginForm(email, password);
@@ -127,33 +167,34 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
       return;
     }
 
+    onLoginPendingChange?.(true);
+
     if (backendMode) {
       setSubmitting(true);
       const res = await authenticateWithBackend(email, password, role);
       setSubmitting(false);
       if (!res.ok) {
+        onLoginPendingChange?.(false);
         setErrors({ form: res.error });
         return;
       }
-      setErrors({});
-      onSuccess();
+      finishSuccessfulLogin();
       return;
     }
 
     if (isSuperAdmin) {
       loginSuperAdmin(email);
-      setErrors({});
-      onSuccess();
+      finishSuccessfulLogin();
       return;
     }
 
     const res = loginRestaurantOwner(email);
     if (!res.ok) {
+      onLoginPendingChange?.(false);
       setErrors({ form: res.error });
       return;
     }
-    setErrors({});
-    onSuccess();
+    finishSuccessfulLogin();
   };
 
   const handleForgotSubmit = async (e: React.FormEvent) => {
@@ -208,273 +249,410 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F9FC] flex flex-col">
-      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between">
-        <button
-          type="button"
-          onClick={onBack}
-          className={`inline-flex items-center gap-2 text-sm font-medium text-slate-600 ${hoverInkColorClass} cursor-pointer min-h-[44px]`}
+    <div className="select-none-ui flex h-[100dvh] items-center justify-center overflow-hidden overscroll-none touch-none md:touch-auto bg-[#111216] p-0 font-sans antialiased md:p-6 lg:p-8">
+      <div className="relative mx-auto flex h-full max-h-[100dvh] w-full max-w-[800px] flex-col overflow-hidden bg-[#F5F6F9] md:h-auto md:min-h-[460px] md:max-h-[calc(100dvh-3rem)] md:grid md:grid-cols-2 md:rounded-[36px] md:border md:border-stone-800 md:shadow-2xl">
+        <aside
+          className={`relative z-10 flex min-h-[180px] w-full flex-1 flex-col justify-center bg-[#111216] px-5 py-4 text-center text-white sm:px-8 sm:py-5 md:z-10 md:h-auto md:max-h-none md:min-h-0 md:flex-auto md:overflow-visible md:rounded-b-none md:px-8 md:py-8 ${
+            loginSuccess && !isDesktop ? 'overflow-visible rounded-none' : 'overflow-hidden rounded-b-[28px]'
+          }`}
         >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to ServeQR</span>
-        </button>
-        <ServeQRLogo size="sm" darkColor={isSuperAdmin ? '#172B4D' : '#161412'} />
-      </header>
-
-      <main className="flex-1 flex items-center justify-center p-3 sm:p-6">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-5 sm:p-8 shadow-xs">
-          {!isSuperAdmin && backendMode && inviteToken ? (
-            <div className="space-y-5">
-              <div>
-                <p className="text-xs font-semibold text-[#087F5B]">Onboarding Activation</p>
-                <h1 className={`font-display text-xl sm:text-2xl font-bold ${inkColorClass} mt-1`}>
-                  Set Your Permanent Password
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
-                  {inviteLoading
-                    ? 'Verifying onboarding invitation...'
-                    : inviteInfo
-                    ? `Activate your owner workspace for ${inviteInfo.restaurantName} (${inviteInfo.ownerEmail}).`
-                    : 'Activate your newly provisioned restaurant owner workspace.'}
-                </p>
-              </div>
-
-              {inviteError && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-3.5 text-sm text-slate-800 shadow-2xs"
-                >
-                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
-                    !
-                  </span>
-                  <span className="min-w-0 flex-1 leading-snug">{inviteError}</span>
-                </div>
-              )}
-
-              {inviteInfo && (
-                <form onSubmit={handleAcceptInviteSubmit} className="space-y-4">
-                  <div>
-                    <label
-                      htmlFor="invite-pw"
-                      className="block text-sm font-medium text-[#202938] mb-1.5"
-                    >
-                      New Password
-                    </label>
-                    <input
-                      id="invite-pw"
-                      type="password"
-                      minLength={8}
-                      required
-                      value={invitePassword}
-                      onChange={(e) => setInvitePassword(e.target.value)}
-                      placeholder="Minimum 8 characters"
-                      className="w-full px-3.5 py-2.5 min-h-[42px] text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="invite-pw-confirm"
-                      className="block text-sm font-medium text-[#202938] mb-1.5"
-                    >
-                      Confirm Password
-                    </label>
-                    <input
-                      id="invite-pw-confirm"
-                      type="password"
-                      minLength={8}
-                      required
-                      value={inviteConfirmPassword}
-                      onChange={(e) => setInviteConfirmPassword(e.target.value)}
-                      placeholder="Re-enter password"
-                      className="w-full px-3.5 py-2.5 min-h-[42px] text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={inviteSubmitting}
-                    className="w-full py-2.5 px-4 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
-                  >
-                    {inviteSubmitting ? 'Activating Workspace...' : 'Set Password & Sign In'}
-                  </button>
-                </form>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setInviteToken('')}
-                className={`w-full py-2 text-xs font-medium text-slate-600 ${hoverInkColorClass} cursor-pointer`}
-              >
-                Use standard email &amp; password login instead
-              </button>
-            </div>
-          ) : (
-            <>
-              <div className="mb-6">
-                <p className="text-xs font-semibold text-[#087F5B]">
-                  {isSuperAdmin ? 'Platform Governance' : 'Restaurant Workspace'}
-                </p>
-                <h1 className={`font-display text-xl sm:text-2xl font-bold ${inkColorClass} mt-1`}>
-                  {isSuperAdmin ? 'Super Admin Login' : 'Restaurant Owner Login'}
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
-                  {isSuperAdmin
-                    ? 'Sign in to manage registered restaurants, subscriptions, and platform analytics.'
-                    : 'Sign in with your onboarding email to manage your menu, tables, QR codes, KDS, and billing.'}
-                </p>
-              </div>
-
-          {errors.form && (
-            <div
-              role="alert"
-              className="mb-5 flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-3.5 text-sm text-slate-800 shadow-2xs"
+          <motion.div
+            animate={
+              loginSuccess
+                ? isDesktop
+                  ? { width: '200%' }
+                  : {
+                      height: '100dvh',
+                      borderBottomLeftRadius: [28, 28, 0],
+                      borderBottomRightRadius: [28, 28, 0],
+                    }
+                : isDesktop
+                  ? { width: '100%' }
+                  : {
+                      height: '100%',
+                      borderBottomLeftRadius: 28,
+                      borderBottomRightRadius: 28,
+                    }
+            }
+            transition={{
+              duration: 1.6,
+              delay: isDesktop || !loginSuccess ? 0 : 0.1,
+              ease: [0.4, 0, 0.2, 1],
+              borderBottomLeftRadius: {
+                duration: 1.6,
+                delay: isDesktop || !loginSuccess ? 0 : 0.1,
+                times: loginSuccess && !isDesktop ? [0, 0.85, 1] : undefined,
+                ease: [0.4, 0, 0.2, 1],
+              },
+              borderBottomRightRadius: {
+                duration: 1.6,
+                delay: isDesktop || !loginSuccess ? 0 : 0.1,
+                times: loginSuccess && !isDesktop ? [0, 0.85, 1] : undefined,
+                ease: [0.4, 0, 0.2, 1],
+              },
+            }}
+            style={{ willChange: isDesktop ? 'width' : 'height' }}
+            className="absolute left-0 top-0 right-0 z-0 h-full w-full overflow-hidden md:overflow-visible md:bottom-0"
+          >
+            <img
+              src="https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1200&q=85"
+              srcSet="https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=800&q=85 800w, https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1200&q=85 1200w, https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1920&q=85 1920w"
+              sizes="(max-width: 767px) 100vw, 400px"
+              alt="A table filled with freshly prepared dishes"
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
+              className="h-[100dvh] w-full object-cover object-center brightness-[0.48] contrast-[1.08] md:h-full"
+              loading="eager"
+              decoding="async"
+              fetchPriority="high"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#111216] via-[#111216]/55 to-black/60" />
+            <div className="absolute inset-0 bg-black/10" />
+            <div className="absolute -bottom-28 -left-20 h-72 w-72 rounded-full bg-amber-500/10 blur-3xl" />
+          </motion.div>
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="absolute left-5 top-5 z-10 inline-flex min-h-[40px] cursor-pointer items-center gap-2 text-xs font-medium text-slate-300 transition-colors hover:text-white md:left-6 md:top-6"
             >
-              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-50 text-xs font-bold text-amber-600">
-                !
-              </span>
-              <span className="min-w-0 flex-1 leading-snug">{errors.form}</span>
-            </div>
+              <ArrowLeft className="h-4 w-4" />
+              <span>Back to ServeQR</span>
+            </button>
           )}
 
-          <form onSubmit={handleSubmit} noValidate className="space-y-4">
-            <div>
-              <label
-                htmlFor="login-email"
-                className="block text-sm font-medium text-[#202938] mb-1.5"
-              >
-                Email
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="login-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    if (errors.email || errors.form) setErrors({});
-                  }}
-                  placeholder={isSuperAdmin ? 'admin@serveqr.io' : 'owner@restaurant.in'}
-                  autoComplete="email"
-                  className={`w-full pl-10 pr-3.5 py-2.5 min-h-[42px] text-sm rounded-lg border bg-white focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B] ${
-                    errors.email ? 'border-red-400' : 'border-slate-300'
-                  }`}
-                />
-              </div>
-              {errors.email && <p className="mt-1 text-xs text-red-600">{errors.email}</p>}
-            </div>
+          <div
+            className={`relative z-10 mx-auto transition-all duration-300 ease-out ${
+              loginSuccess ? 'w-full max-w-none' : 'max-w-md'
+            }`}
+          >
+            <AnimatePresence mode="wait">
+              {!loginSuccess && (
+                <motion.div
+                  key="login-hero-copy"
+                  initial={{ opacity: 1 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.2 }}
+                >
+                  <h2 className="font-display text-xl font-extrabold leading-tight tracking-tight text-white sm:text-3xl md:text-4xl">
+                    {isSuperAdmin ? 'Your platform, in control.' : 'Everything your restaurant needs.'}
+                  </h2>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </aside>
 
-            <div>
-              <label
-                htmlFor="login-password"
-                className="block text-sm font-medium text-[#202938] mb-1.5"
-              >
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="login-password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (errors.password || errors.form) setErrors({});
-                  }}
-                  placeholder="Enter your password"
-                  autoComplete="current-password"
-                  className={`w-full pl-10 pr-10 py-2.5 min-h-[42px] text-sm rounded-lg border bg-white focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B] ${
-                    errors.password ? 'border-red-400' : 'border-slate-300'
-                  }`}
-                />
+        {loginSuccess && (
+          <motion.div
+            key="mobile-login-welcome"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35, delay: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            className="pointer-events-none fixed inset-0 z-40 flex flex-col items-center justify-center space-y-2 px-6 text-center md:hidden"
+          >
+            <CheckCircle2 className="mb-1 h-11 w-11 text-emerald-400" />
+            <h2 className="font-display text-3xl font-extrabold tracking-tight text-white">
+              Welcome Back!
+            </h2>
+            <p className="text-sm font-medium text-slate-200">
+              Your restaurant workspace is ready.
+            </p>
+          </motion.div>
+        )}
+
+        {loginSuccess && (
+          <motion.div
+            key="desktop-login-welcome"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.5, delay: 0.4, ease: 'easeOut' }}
+            className="pointer-events-none hidden md:absolute md:inset-0 md:z-30 md:flex md:flex-col md:items-center md:justify-center md:text-center md:space-y-2"
+          >
+            <CheckCircle2 className="h-11 w-11 text-emerald-400 mb-1" />
+            <h2 className="font-display text-3xl font-extrabold tracking-tight text-white">
+              Welcome Back!
+            </h2>
+            <p className="text-sm font-medium text-slate-200">
+              Your restaurant workspace is ready.
+            </p>
+          </motion.div>
+        )}
+
+        <main
+          className={`relative z-20 flex min-h-0 w-full flex-none flex-col items-center justify-center overflow-hidden rounded-t-[28px] px-5 pt-6 pb-24 transition-all duration-300 ease-out sm:px-8 md:min-h-0 md:flex-1 md:rounded-none md:rounded-r-[36px] md:p-6 ${
+            loginSuccess
+              ? 'pointer-events-none -translate-y-3 opacity-0 bg-[#F5F6F9] md:translate-y-0 md:opacity-100 md:bg-transparent'
+              : 'bg-[#F5F6F9] opacity-100'
+          }`}
+        >
+          <div
+            className={`mx-auto w-full max-w-md ${loginSuccess ? 'md:hidden' : ''}`}
+          >
+            {!isSuperAdmin && backendMode && inviteToken ? (
+              <div className="space-y-3">
+                <div>
+                  <p className="text-xs font-semibold text-[#087F5B]">Onboarding Activation</p>
+                  <h1 className={`mt-1 font-display text-xl font-bold ${inkColorClass} sm:text-2xl`}>
+                    Set Your Permanent Password
+                  </h1>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-600 sm:text-xs">
+                    {inviteLoading
+                      ? 'Verifying onboarding invitation...'
+                      : inviteInfo
+                        ? `Activate your owner workspace for ${inviteInfo.restaurantName} (${inviteInfo.ownerEmail}).`
+                        : 'Activate your newly provisioned restaurant owner workspace.'}
+                  </p>
+                </div>
+
+                {inviteError && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-800 shadow-sm"
+                  >
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                      !
+                    </span>
+                    <span className="min-w-0 flex-1 leading-snug">{inviteError}</span>
+                  </div>
+                )}
+
+                {inviteInfo && (
+                  <form onSubmit={handleAcceptInviteSubmit} className="space-y-3">
+                    <div>
+                      <label
+                        htmlFor="invite-pw"
+                        className="mb-1.5 block text-xs font-semibold text-slate-600"
+                      >
+                        New Password
+                      </label>
+                      <input
+                        id="invite-pw"
+                        type="password"
+                        minLength={8}
+                        required
+                        value={invitePassword}
+                        onChange={(e) => setInvitePassword(e.target.value)}
+                        placeholder="Minimum 8 characters"
+                        className="min-h-10 w-full rounded-xl border border-transparent bg-[#EEF2F6] px-3.5 py-2 text-sm focus:border-black/25 focus:bg-white focus:outline-none focus:ring-1 focus:ring-black/10"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="invite-pw-confirm"
+                        className="mb-1.5 block text-xs font-semibold text-slate-600"
+                      >
+                        Confirm Password
+                      </label>
+                      <input
+                        id="invite-pw-confirm"
+                        type="password"
+                        minLength={8}
+                        required
+                        value={inviteConfirmPassword}
+                        onChange={(e) => setInviteConfirmPassword(e.target.value)}
+                        placeholder="Re-enter password"
+                        className="min-h-10 w-full rounded-xl border border-transparent bg-[#EEF2F6] px-3.5 py-2 text-sm focus:border-black/25 focus:bg-white focus:outline-none focus:ring-1 focus:ring-black/10"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={inviteSubmitting}
+                      className={`min-h-10 w-full rounded-xl px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors disabled:opacity-60 ${brandBackgroundClass}`}
+                    >
+                      {inviteSubmitting ? 'Activating Workspace...' : 'Set Password & Sign In'}
+                    </button>
+                  </form>
+                )}
+
                 <button
                   type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-2 min-h-[38px] min-w-[38px] flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                  onClick={() => setInviteToken('')}
+                  className={`w-full py-2 text-xs font-medium text-slate-600 ${hoverInkColorClass} cursor-pointer`}
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  Use standard email &amp; password login instead
                 </button>
               </div>
-              {errors.password && <p className="mt-1 text-xs text-red-600">{errors.password}</p>}
-            </div>
+            ) : (
+              <>
+                <div className="mb-1 sm:mb-4">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#087F5B]">
+                    {isSuperAdmin ? 'Platform Governance' : 'Restaurant Workspace'}
+                  </p>
+                  <h1 className={`mt-0.5 font-display text-lg font-bold ${inkColorClass} sm:mt-1 sm:text-2xl`}>
+                    {isSuperAdmin ? 'Super Admin Login' : 'Restaurant Owner Login'}
+                  </h1>
+                  {isSuperAdmin && (
+                    <p className="mt-1 hidden text-[11px] leading-snug text-slate-600 sm:block sm:text-xs">
+                      Sign in to manage registered restaurants, subscriptions, and platform analytics.
+                    </p>
+                  )}
+                </div>
 
-            <div className="flex items-center justify-between pt-1">
-              <label className="inline-flex items-center gap-2 text-sm text-slate-600 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  className="w-4 h-4 rounded border-slate-300 text-[#087F5B] focus:ring-[#087F5B]"
-                />
-                Remember me
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  setResetEmail(email);
-                  setResetOtp('');
-                  setResetNewPassword('');
-                  setResetError('');
-                  setResetOtpRequested(false);
-                  setResetSent(false);
-                  setShowForgotModal(true);
-                }}
-                className="text-sm font-medium text-[#087F5B] hover:text-[#06674A] cursor-pointer"
-              >
-                Forgot password?
-              </button>
-            </div>
+                <form onSubmit={handleSubmit} noValidate className="space-y-1 sm:space-y-3">
+                  <div>
+                    <label
+                      htmlFor="login-email"
+                      className="mb-0.5 block text-[11px] font-semibold text-slate-600 sm:mb-1"
+                    >
+                      Email
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="login-email"
+                        type="email"
+                        value={email}
+                        onChange={(e) => {
+                          setEmail(e.target.value);
+                          if (errors.email || errors.form) setErrors({});
+                        }}
+                        placeholder={errors.email || 'Email address'}
+                        autoComplete="email"
+                        className={`min-h-[48px] w-full rounded-2xl border bg-[#EEF2F6] py-3 pl-10 pr-3.5 text-sm focus:border-black/25 focus:bg-white focus:outline-none focus:ring-1 focus:ring-black/10 sm:min-h-11 sm:py-2.5 ${errors.email ? 'border-amber-400 placeholder:text-amber-700' : 'border-transparent'
+                          }`}
+                      />
+                    </div>
+                  </div>
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full py-2.5 px-4 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B] focus-visible:ring-offset-2"
-            >
-              {submitting
-                ? 'Authenticating...'
-                : isSuperAdmin
-                ? 'Login to Super Admin'
-                : 'Login to Restaurant Dashboard'}
-            </button>
-          </form>
+                  <div>
+                    <label
+                      htmlFor="login-password"
+                      className="mb-0.5 block text-[11px] font-semibold text-slate-600 sm:mb-1"
+                    >
+                      Password
+                    </label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="login-password"
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => {
+                          setPassword(e.target.value);
+                          if (errors.password || errors.form) setErrors({});
+                        }}
+                        placeholder={errors.password || 'Password'}
+                        autoComplete="current-password"
+                        className={`min-h-[48px] w-full rounded-2xl border bg-[#EEF2F6] py-3 pl-10 pr-10 text-sm focus:border-black/25 focus:bg-white focus:outline-none focus:ring-1 focus:ring-black/10 sm:min-h-11 sm:py-2.5 ${errors.password ? 'border-amber-400 placeholder:text-amber-700' : 'border-transparent'
+                          }`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-2 min-h-[38px] min-w-[38px] flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
 
-          {!isSuperAdmin && !backendMode && (
-            <div className="mt-6 pt-5 border-t border-slate-100">
-              <p className="text-xs font-medium text-slate-500 mb-2.5">
-                Quick-fill demo restaurant owner workspace:
-              </p>
-              <div className="space-y-2">
-                {state.restaurants.slice(0, 5).map((r) => (
+                  <div className="flex items-center justify-between">
+                    <label className="inline-flex cursor-pointer select-none items-center gap-2 text-xs text-slate-600">
+                      <input
+                        type="checkbox"
+                        checked={rememberMe}
+                        onChange={(e) => setRememberMe(e.target.checked)}
+                        className="w-4 h-4 rounded border-slate-300 text-[#087F5B] focus:ring-[#087F5B]"
+                      />
+                      Remember me
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetEmail(email);
+                        setResetOtp('');
+                        setResetNewPassword('');
+                        setResetError('');
+                        setResetOtpRequested(false);
+                        setResetSent(false);
+                        setShowForgotModal(true);
+                      }}
+                      className="cursor-pointer text-xs font-medium text-[#087F5B] hover:text-[#06674A]"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+
                   <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => {
-                      setEmail(r.ownerEmail);
-                      setPassword(r.ownerEmail === 'testing@mydeen.com' ? 'test123' : 'serveqr2026');
-                      setErrors({});
-                    }}
-                    className="w-full text-left px-3 py-2 min-h-[44px] rounded-lg border border-slate-200 hover:border-[#087F5B]/50 hover:bg-slate-50 transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                    type="submit"
+                    disabled={submitting || loginSuccess}
+                    className={`inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 sm:min-h-11 ${brandBackgroundClass
+                      } ${submitting ? 'disabled:opacity-60' : ''} ${loginSuccess ? 'pointer-events-none' : ''
+                      } focus-visible:ring-[#161412]`}
                   >
-                    <span className={`text-xs font-semibold ${inkColorClass} truncate`}>
-                      {r.name} ({r.ownerName})
-                      {r.subscriptionStatus !== 'ACTIVE' && (
-                        <span className="ml-1.5 text-[10px] font-mono text-amber-700">
-                          [{r.subscriptionStatus}]
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-xs font-mono text-slate-500 truncate">
-                      {r.ownerEmail}
-                    </span>
+                    {submitting ? (
+                      'Authenticating...'
+                    ) : (
+                      <span className={loginSuccess ? 'button-success-enter' : undefined} aria-live="polite">
+                        {loginSuccess ? 'Success!' : 'Sign In'}
+                      </span>
+                    )}
+                    {!submitting &&
+                      (loginSuccess ? (
+                        <CheckCircle2 className="h-4 w-4 text-amber-400 button-success-enter" />
+                      ) : (
+                        <ArrowRight className="h-4 w-4 text-amber-400" />
+                      ))}
                   </button>
-                ))}
-              </div>
-            </div>
-          )}
-            </>
-          )}
+                </form>
+
+                {!isSuperAdmin && !backendMode && (
+                  <div className="mt-3 border-t border-slate-100 pt-2.5">
+                    <p className="mb-1.5 text-[10px] font-medium text-slate-500">
+                      Quick-fill demo restaurant owner workspace:
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {state.restaurants.slice(0, 5).map((r) => (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => {
+                            setEmail(r.ownerEmail);
+                            setPassword(r.ownerEmail === 'testing@mydeen.com' ? 'test123' : 'serveqr2026');
+                            setErrors({});
+                          }}
+                          className="flex min-h-9 w-full cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-left text-[10px] transition-colors hover:border-[#087F5B]/50 hover:bg-slate-50"
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className={`block truncate font-semibold ${inkColorClass}`}>
+                              {r.name} ({r.ownerName})
+                              {r.subscriptionStatus !== 'ACTIVE' && (
+                                <span className="ml-1 font-mono text-amber-700">
+                                  [{r.subscriptionStatus}]
+                                </span>
+                              )}
+                            </span>
+                            <span className="block truncate font-mono text-[9px] text-slate-500">
+                              {r.ownerEmail}
+                            </span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </main>
+      </div>
+
+      {errors.form && (
+        <div className="pointer-events-none fixed inset-x-4 top-4 z-40 flex justify-center">
+          <div
+            role="alert"
+            className="pointer-events-auto flex w-full max-w-sm items-start gap-2 rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-800 shadow-lg"
+          >
+            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-50 text-xs font-bold text-amber-600">
+              !
+            </span>
+            <span className="min-w-0 flex-1 leading-snug">{errors.form}</span>
+          </div>
         </div>
-      </main>
+      )}
 
       {showForgotModal && (
         <div
@@ -602,15 +780,15 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                   <button
                     type="submit"
                     disabled={resetLoading}
-                    className="px-4 py-2 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
+                    className={`min-h-[44px] cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-60 ${brandBackgroundClass}`}
                   >
                     {resetLoading
                       ? 'Please wait...'
                       : backendMode
-                      ? resetOtpRequested
-                        ? 'Verify & Reset Password'
-                        : 'Send Reset OTP'
-                      : 'Send Reset Link'}
+                        ? resetOtpRequested
+                          ? 'Verify & Reset Password'
+                          : 'Send Reset OTP'
+                        : 'Send Reset Link'}
                   </button>
                 </div>
               </form>

@@ -26,6 +26,7 @@ export interface PwaInstallGuide {
 }
 
 const ONE_TIME_HINT_DISMISSED_KEY = 'serveqr_pwa_hint_dismissed_v1';
+const INSTALLED_STORAGE_KEY = 'serveqr_pwa_installed_v1';
 
 export function detectIsIosSafari(userAgent: string, maxTouchPoints = 0): boolean {
   const ua = userAgent || '';
@@ -140,9 +141,20 @@ function checkIsStandalone(): boolean {
   }
 }
 
+function checkPersistedInstalled(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(INSTALLED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function usePwaInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState<boolean>(() => checkIsStandalone());
+  const [isInstalled, setIsInstalled] = useState<boolean>(
+    () => checkIsStandalone() || checkPersistedInstalled()
+  );
   const [isInstallPromptPending, setIsInstallPromptPending] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -175,15 +187,35 @@ export function usePwaInstall() {
     const standaloneQuery = window.matchMedia?.('(display-mode: standalone)');
     const updateStandaloneState = () => {
       const standalone = checkIsStandalone();
-      setIsInstalled(standalone);
-      if (standalone) setIsInstallPromptPending(false);
+      if (standalone) {
+        try {
+          window.localStorage.setItem(INSTALLED_STORAGE_KEY, '1');
+        } catch {
+          // Ignore storage failures
+        }
+        setIsInstalled(true);
+        setIsInstallPromptPending(false);
+      }
     };
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
+      if (!checkIsStandalone()) {
+        try {
+          window.localStorage.removeItem(INSTALLED_STORAGE_KEY);
+        } catch {
+          // Ignore storage failures
+        }
+        setIsInstalled(false);
+      }
       setDeferredPrompt(e as BeforeInstallPromptEvent);
     };
 
     const handleAppInstalled = () => {
+      try {
+        window.localStorage.setItem(INSTALLED_STORAGE_KEY, '1');
+      } catch {
+        // Ignore storage failures
+      }
       setIsInstalled(true);
       setIsInstallPromptPending(false);
       setDeferredPrompt(null);
@@ -191,6 +223,28 @@ export function usePwaInstall() {
       setShowUnsupportedInfo(false);
       setInstallError(null);
     };
+
+    const navWithRelatedApps = window.navigator as Navigator & {
+      getInstalledRelatedApps?: () => Promise<Array<{ id?: string; url?: string; platform?: string }>>;
+    };
+    if (typeof navWithRelatedApps.getInstalledRelatedApps === 'function') {
+      navWithRelatedApps
+        .getInstalledRelatedApps()
+        .then((apps) => {
+          if (Array.isArray(apps) && apps.length > 0) {
+            try {
+              window.localStorage.setItem(INSTALLED_STORAGE_KEY, '1');
+            } catch {
+              // Ignore storage failures
+            }
+            setIsInstalled(true);
+            setIsInstallPromptPending(false);
+          }
+        })
+        .catch(() => {
+          // Ignore unsupported environments
+        });
+    }
 
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);

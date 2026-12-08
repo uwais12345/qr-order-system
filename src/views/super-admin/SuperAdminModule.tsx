@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   getSuperAdminRestaurantPath,
@@ -6,7 +6,9 @@ import {
   getSuperAdminSectionPath,
 } from '../../domain/portalRoutes';
 import { useServeQR } from '../../store/ServeQRStore';
+import { LogoutSuccessView } from '../../components/common/LogoutSuccessView';
 import { AuthLoginView } from '../AuthLoginView';
+import { AUTH_FEEDBACK_DURATION_MS } from '../authFeedback';
 import { SuperAdminLayout } from './SuperAdminLayout';
 import { SuperAdminDashboard } from './SuperAdminDashboard';
 import { RestaurantsView } from './RestaurantsView';
@@ -36,7 +38,35 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({ pathname, on
     logoutSuperAdmin,
   } = useServeQR();
   const [showAddWizard, setShowAddWizard] = useState(false);
+  const [loginPending, setLoginPending] = useState(false);
+  const [logoutSuccess, setLogoutSuccess] = useState(false);
+  const logoutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { section, restaurantId: inspectingRestaurantId } = getSuperAdminRoute(pathname);
+
+  useEffect(() => {
+    return () => {
+      if (logoutTimerRef.current) clearTimeout(logoutTimerRef.current);
+    };
+  }, []);
+
+  const handleLogout = () => {
+    if (logoutSuccess) return;
+    setLogoutSuccess(true);
+    try {
+      window.sessionStorage.setItem('serveqr_sa_portal_access', '1');
+    } catch {
+      // ignore
+    }
+    logoutSuperAdmin();
+    logoutTimerRef.current = setTimeout(() => {
+      logoutTimerRef.current = null;
+      onNavigate('/');
+    }, AUTH_FEEDBACK_DURATION_MS);
+  };
+
+  if (logoutSuccess) {
+    return <LogoutSuccessView />;
+  }
 
   if (authChecking) {
     return (
@@ -49,12 +79,13 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({ pathname, on
     );
   }
 
-  if (!auth.superAdminLoggedIn) {
+  if (!auth.superAdminLoggedIn || loginPending) {
     return (
       <AuthLoginView
         role="super-admin"
         onSuccess={() => onNavigate('/super-admin/dashboard')}
         onBack={() => onNavigate('/')}
+        onLoginPendingChange={setLoginPending}
       />
     );
   }
@@ -83,15 +114,7 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({ pathname, on
         onDismissError={clearBackendError}
         onSelectSection={(next) => onNavigate(getSuperAdminSectionPath(next))}
         onOpenAddRestaurant={() => setShowAddWizard(true)}
-        onLogout={() => {
-          try {
-            window.sessionStorage.setItem('serveqr_sa_portal_access', '1');
-          } catch {
-            // ignore
-          }
-          logoutSuperAdmin();
-          onNavigate('/');
-        }}
+        onLogout={handleLogout}
         onGoHome={() => onNavigate('/')}
       >
         {inspectingRestaurantId ? (

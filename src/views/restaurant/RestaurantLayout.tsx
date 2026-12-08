@@ -229,6 +229,7 @@ export const RestaurantLayout: React.FC<RestaurantLayoutProps> = ({
       variant: 'destructive',
       colorScheme: 'restaurant',
       confirmLabel: 'Sign Out',
+      processingLabel: 'Signing out...',
       cancelLabel: 'Cancel',
       returnFocus: returnToMobileMenu ? () => mobileMenuButtonRef.current : undefined,
       onConfirm: handleConfirmSignOut,

@@ -31,6 +31,9 @@ export interface ConfirmOptions {
   colorScheme?: 'restaurant';
   confirmLabel?: string;
   cancelLabel?: string;
+  processingLabel?: string;
+  successLabel?: string;
+  successDelayMs?: number;
   confirmButtonClassName?: string;
   icon?: React.ReactNode;
   returnFocus?: () => HTMLElement | null;
@@ -59,6 +62,7 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
   } | null>(null);
 
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const dialogOpenRef = useRef(false);
 
@@ -67,6 +71,7 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
     dialogOpenRef.current = true;
     setErrorMessage(null);
     setIsProcessing(false);
+    setIsSuccess(false);
 
     return new Promise<boolean>((resolve) => {
       setDialogState({
@@ -78,18 +83,19 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, []);
 
   const handleClose = (result: boolean) => {
-    if (isProcessing) return; // Prevent closing while processing async action
+    if (isProcessing || isSuccess) return; // Prevent closing while processing or showing brief success state
     if (dialogState?.resolve) {
       dialogState.resolve(result);
     }
     dialogOpenRef.current = false;
     setDialogState(null);
     setIsProcessing(false);
+    setIsSuccess(false);
     setErrorMessage(null);
   };
 
   const handleConfirmAction = async () => {
-    if (isProcessing) return;
+    if (isProcessing || isSuccess) return;
     setErrorMessage(null);
 
     if (dialogState?.options.onConfirm) {
@@ -97,9 +103,21 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setIsProcessing(true);
         await Promise.resolve(dialogState.options.onConfirm());
         setIsProcessing(false);
-        handleClose(true);
+        if (dialogState.options.successLabel) {
+          setIsSuccess(true);
+          const delay = dialogState.options.successDelayMs ?? 450;
+          await new Promise((resolve) => window.setTimeout(resolve, delay));
+          setIsSuccess(false);
+        }
+        if (dialogState.resolve) {
+          dialogState.resolve(true);
+        }
+        dialogOpenRef.current = false;
+        setDialogState(null);
+        setErrorMessage(null);
       } catch (err: any) {
         setIsProcessing(false);
+        setIsSuccess(false);
         setErrorMessage(err?.message || 'Operation failed. Please try again.');
       }
     } else {
@@ -240,7 +258,7 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
                 <button
                   id="confirm-dialog-confirm"
                   type="button"
-                  disabled={isProcessing}
+                  disabled={isProcessing || isSuccess}
                   onClick={() => handleClose(false)}
                   className={`w-full min-h-[44px] py-2 px-3 text-[13px] font-semibold bg-slate-100 hover:bg-slate-200/80 active:scale-[0.98] rounded-xl transition-all cursor-pointer disabled:opacity-50 ${
                     dialogState.options.colorScheme === 'restaurant'
@@ -253,21 +271,28 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
                 <button
                   type="button"
-                  disabled={isProcessing}
+                  disabled={isProcessing || isSuccess}
                   onClick={handleConfirmAction}
-                  className={`w-full min-h-[44px] py-2 px-3 text-[13px] font-semibold rounded-xl transition-all active:scale-[0.98] cursor-pointer shadow-xs disabled:opacity-60 flex items-center justify-center gap-1.5 ${
-                    dialogState.options.confirmButtonClassName ||
-                    (variant === 'destructive'
-                      ? 'bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1'
-                      : variant === 'warning'
-                      ? 'bg-amber-600 hover:bg-amber-700 text-white'
-                      : 'bg-[#087F5B] hover:bg-[#06674A] text-white')
+                  className={`w-full min-h-[44px] py-2 px-3 text-[13px] font-semibold rounded-xl transition-all active:scale-[0.98] cursor-pointer shadow-xs disabled:opacity-80 flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                    isSuccess
+                      ? 'bg-[#087F5B] text-white'
+                      : dialogState.options.confirmButtonClassName ||
+                        (variant === 'destructive'
+                          ? 'bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1'
+                          : variant === 'warning'
+                          ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                          : 'bg-[#087F5B] hover:bg-[#06674A] text-white')
                   }`}
                 >
                   {isProcessing ? (
                     <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Processing...</span>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      <span>{dialogState.options.processingLabel || 'Processing...'}</span>
+                    </>
+                  ) : isSuccess ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>{dialogState.options.successLabel}</span>
                     </>
                   ) : (
                     <span>{dialogState.options.confirmLabel || 'Confirm'}</span>

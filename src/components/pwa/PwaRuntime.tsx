@@ -170,7 +170,6 @@ export const PwaRuntimeProvider: React.FC<PwaRuntimeProviderProps> = ({ children
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) {
-      setServiceWorkerMessage('This browser does not support offline app updates.');
       return;
     }
 
@@ -381,9 +380,15 @@ export const PwaInstallAction: React.FC<PwaInstallActionProps> = ({ mode = 'defa
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [closeGuide, dialogOpen]);
 
+  useEffect(() => {
+    if (pwa.installStatus === 'installed') {
+      setGuideOpen(false);
+    }
+  }, [pwa.installStatus]);
+
   const isSecure = typeof window !== 'undefined' && window.isSecureContext;
   if (isRestaurantPortal) {
-    if (pwa.installStatus === 'installed' && !guideOpen) return null;
+    if (pwa.installStatus === 'installed') return null;
 
     const hasNativeInstallPrompt = isSecure && pwa.installStatus === 'prompt-ready';
     const installSteps = getRestaurantInstallSteps(pwa.browser);
@@ -454,22 +459,7 @@ export const PwaInstallAction: React.FC<PwaInstallActionProps> = ({ mode = 'defa
                   </button>
                 </div>
 
-                {pwa.installStatus === 'installed' ? (
-                  <div className="mt-4 rounded-2xl bg-[#087F5B] p-4 text-white shadow-sm" role="status">
-                    <div className="flex items-start gap-3">
-                      <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/20 text-white">
-                        <Check className="h-3.5 w-3.5" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-white">ServeQR is installed</p>
-                        <p className="mt-1 text-xs leading-relaxed text-emerald-50">
-                          Launch ServeQR anytime from your desktop or Start menu.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <>
+                <>
                     {hasNativeInstallPrompt ? (
                       <button
                         type="button"
@@ -503,8 +493,7 @@ export const PwaInstallAction: React.FC<PwaInstallActionProps> = ({ mode = 'defa
                       </p>
                     )}
 
-                  </>
-                )}
+                </>
 
                 <button
                   type="button"

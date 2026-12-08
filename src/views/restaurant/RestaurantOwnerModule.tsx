@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Lock, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { scopeOrdersByRestaurant } from '../../domain/serveqrLogic';
@@ -21,6 +21,8 @@ import {
   RestaurantSettingsView,
 } from './ReportsAndSettingsViews';
 import { AdminWorkspaceSkeleton } from '../../components/common/PortalSkeletons';
+import { LogoutSuccessView } from '../../components/common/LogoutSuccessView';
+import { AUTH_FEEDBACK_DURATION_MS } from '../authFeedback';
 
 interface RestaurantOwnerModuleProps {
   pathname: string;
@@ -54,21 +56,42 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [pwError, setPwError] = useState('');
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+  const [loginPending, setLoginPending] = useState(false);
+  const [logoutSuccess, setLogoutSuccess] = useState(false);
+  const logoutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (logoutTimerRef.current) clearTimeout(logoutTimerRef.current);
+    };
+  }, []);
 
   const restaurant = auth.restaurantOwnerLoggedIn
     ? state.restaurants.find((r) => r.id === auth.restaurantId) ?? null
     : null;
 
-  if (authChecking || (auth.restaurantOwnerLoggedIn && !restaurant && backendSyncing)) {
+  const handleLogout = (destination: string) => {
+    if (logoutSuccess) return;
+    logoutRestaurantOwner();
+    onNavigate(destination);
+  };
+
+  const handleFirstLoginSignOut = () => handleLogout('/');
+
+  if (
+    authChecking ||
+    (auth.restaurantOwnerLoggedIn && !restaurant && backendSyncing && !loginPending)
+  ) {
     return <AdminWorkspaceSkeleton colorScheme="restaurant" />;
   }
 
-  if (!restaurant) {
+  if (!restaurant || loginPending) {
     return (
       <AuthLoginView
         role="restaurant-owner"
         onSuccess={() => onNavigate('/restaurant/dashboard')}
         onBack={() => onNavigate('/')}
+        onLoginPendingChange={setLoginPending}
       />
     );
   }
@@ -203,11 +226,8 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
 
           <button
             type="button"
-            onClick={() => {
-              logoutRestaurantOwner();
-              onNavigate('/');
-            }}
-            className="w-full text-center text-xs font-medium text-slate-500 hover:text-slate-700 cursor-pointer"
+            onClick={handleFirstLoginSignOut}
+            className="w-full min-h-10 cursor-pointer text-center text-xs font-medium text-slate-500 hover:text-slate-700"
           >
             Sign out and return to home
           </button>
@@ -247,8 +267,7 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
         } catch {
           // ignore
         }
-        logoutRestaurantOwner();
-        onNavigate('/restaurant/login');
+        handleLogout('/restaurant/login');
       }}
       onGoHome={() => navigateToSection('dashboard')}
     >

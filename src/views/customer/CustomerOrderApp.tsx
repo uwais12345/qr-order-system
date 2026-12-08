@@ -549,6 +549,28 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
   const [enteredMenu, setEnteredMenu] = useState<boolean>(() => {
     return autoStart || hasEnteredMenuInTab(restaurantSlug, tableNumber);
   });
+  const [menuEntering, setMenuEntering] = useState(false);
+  const menuEnterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (menuEnterTimerRef.current) clearTimeout(menuEnterTimerRef.current);
+    };
+  }, []);
+
+  const handleViewMenuClick = () => {
+    if (menuEntering || enteredMenu) return;
+    setMenuEntering(true);
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const delayMs = prefersReducedMotion ? 300 : 1300;
+    menuEnterTimerRef.current = setTimeout(() => {
+      menuEnterTimerRef.current = null;
+      setEnteredMenu(true);
+      setMenuEntering(false);
+    }, delayMs);
+  };
   const [activeTab, setActiveTab] = useState<CustomerTab>(() => {
     const stored = loadGuestSessionRecord(restaurantSlug, tableNumber);
     return stored?.activeTab ?? 'menu';
@@ -1405,83 +1427,112 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
       table.section.trim().toLowerCase() !== `table ${table.tableNumber}`.toLowerCase();
 
     return (
-      <div className="min-h-[100svh] w-full box-border bg-[#F2F2F7] flex flex-col items-center justify-center px-5 pt-[max(24px,env(safe-area-inset-top))] pb-[max(24px,env(safe-area-inset-bottom))]">
-        <motion.main
-          initial={{ opacity: 0, y: 16, scale: 0.97 }}
-          animate={{
-            opacity: 1,
-            y: 0,
-            scale: 1,
-            transition: { duration: 0.34, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] },
+      <div className="select-none-ui relative flex h-[100dvh] w-full items-center justify-center overflow-hidden overscroll-none touch-none bg-[#111216] px-5 py-6 font-sans antialiased">
+        <img
+          src="https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1200&q=85"
+          srcSet="https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=800&q=85 800w, https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1200&q=85 1200w, https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1920&q=85 1920w"
+          sizes="100vw"
+          alt=""
+          onError={(e) => {
+            e.currentTarget.style.display = 'none';
           }}
-          className="w-full max-w-[368px] bg-white/95 backdrop-blur-xl border border-black/[0.06] rounded-[28px] shadow-[0_20px_50px_-12px_rgba(15,23,42,0.12)] px-6 pt-8 pb-6 flex flex-col items-center text-center"
+          className="pointer-events-none absolute inset-0 h-full w-full scale-[1.03] object-cover object-center blur-[5px]"
+          loading="eager"
+          decoding="async"
+          fetchPriority="high"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/25 via-black/60 to-[#0F1012]"
+        />
+
+        <motion.main
+          initial={{ opacity: 0, y: 12, scale: 0.98 }}
+          animate={{
+            opacity: menuEntering ? 0 : 1,
+            y: menuEntering ? -12 : 0,
+            scale: menuEntering ? 0.98 : 1,
+            transition: { duration: 0.28, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] },
+          }}
+          className={`relative z-10 mx-auto w-full max-w-sm rounded-[28px] border border-black/[0.06] bg-white/95 p-6 text-center text-[#161412] shadow-[0_20px_50px_-12px_rgba(15,23,42,0.25)] backdrop-blur-xl ${
+            menuEntering ? 'pointer-events-none' : ''
+          }`}
         >
-          {/* Centered App-Clip Style Brand Avatar */}
-          <div className="relative mb-4">
+          <div className="mx-auto mb-3.5 w-fit">
             <RestaurantBrandAvatar
               restaurant={restaurant}
-              size="lg"
-              className="rounded-[20px] shadow-md ring-1 ring-black/5"
-            />
-            <span
-              aria-hidden="true"
-              className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#087F5B] ring-[3px] ring-white"
+              size="md"
+              className="rounded-2xl shadow-md ring-1 ring-black/10"
             />
           </div>
 
-          {/* Restaurant Identity */}
-          <h1 className="font-display text-[22px] font-bold text-[#172B4D] tracking-tight leading-snug max-w-full truncate">
+          <h1 className="break-words font-display text-2xl font-bold leading-tight tracking-tight text-[#161412]">
             {restaurant.name}
           </h1>
-          <p className="text-[13px] font-medium text-slate-500 mt-1 truncate max-w-full">
+          <p className="mt-1 text-sm font-medium text-slate-600">
             {branch?.name ?? restaurant.city}
           </p>
 
-          {/* iOS Grouped Table Info Row */}
-          <div className="w-full mt-6 bg-[#F2F2F7] rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3">
-            <div className="text-left min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <div className="mt-5 flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-100/85 px-4 py-3 text-left">
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
                 Dining Table
               </p>
-              <p className="text-[15px] font-bold text-[#172B4D] mt-0.5 truncate">
+              <p className="mt-0.5 break-words text-[15px] font-semibold text-[#161412]">
                 Table {table.tableNumber}
                 {showSection ? (
-                  <span className="font-medium text-slate-500"> · {table.section}</span>
+                  <span className="font-normal text-slate-500"> · {table.section}</span>
                 ) : null}
               </p>
             </div>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white text-[11px] font-semibold text-[#087F5B] shadow-2xs ring-1 ring-black/[0.04] shrink-0">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#087F5B]" />
-              Ready
+            <span
+              aria-label="Table ready"
+              className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-emerald-600"
+            >
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
             </span>
           </div>
 
-          <p className="mt-5 text-[13px] text-slate-500 leading-relaxed max-w-[260px]">
-            Browse the live menu and order directly from your table.
-          </p>
-
-          {/* Native iOS Pill CTA */}
           <motion.button
             type="button"
-            onClick={() => setEnteredMenu(true)}
+            disabled={menuEntering}
+            onClick={handleViewMenuClick}
             whileHover={{ scale: 1.015 }}
             whileTap={{ scale: 0.97 }}
             transition={{ duration: 0.14 }}
-            className="mt-5 w-full min-h-[50px] px-6 inline-flex items-center justify-center gap-2 text-[15px] font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B] focus-visible:ring-offset-2 rounded-full shadow-[0_8px_20px_-6px_rgba(8,127,91,0.5)] transition-colors cursor-pointer"
+            className="mt-4 inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#161412] px-5 py-3 text-[15px] font-semibold text-white shadow-sm transition-colors hover:bg-[#0E0D0C] disabled:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#161412] focus-visible:ring-offset-2 focus-visible:ring-offset-white"
           >
-            <UtensilsCrossed className="w-4 h-4" />
+            <UtensilsCrossed className="h-4 w-4" />
             View Menu
           </motion.button>
-
-          <p className="mt-3.5 text-[11px] font-medium text-slate-400">
-            No login required · Instant kitchen sync
-          </p>
         </motion.main>
 
-        {/* Subtle Brand Attribution Below Card */}
-        <div className="mt-5 opacity-75">
-          <ServeQRLogo size="sm" />
-        </div>
+        <AnimatePresence>
+          {menuEntering && (
+            <motion.div
+              key="customer-menu-welcome-overlay"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+              className="fixed inset-0 z-50 flex h-[100dvh] w-full items-center justify-center overflow-hidden bg-black/45 px-6 text-center text-white"
+            >
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.35, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+                className="max-w-md space-y-2"
+              >
+                <h2 className="font-display text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
+                  Welcome to {restaurant.name}
+                </h2>
+                <p className="text-sm font-medium text-slate-200 sm:text-base">
+                  Your menu is ready to explore.
+                </p>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     );
   }
