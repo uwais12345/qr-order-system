@@ -39,6 +39,14 @@ enum SubscriptionStatus {
   CANCELLED
 }
 
+enum SubscriptionChargeStatus {
+  INITIATED
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
 enum TableStatus {
   ACTIVE
   INACTIVE
@@ -158,6 +166,7 @@ model Tenant {
 
 model Restaurant {
   id                     String           @id @default(uuid())
+  publicId               String           @unique @default(dbgenerated("('SR'::text || lpad((nextval('restaurant_public_id_seq'::regclass))::text, 3, '0'))")) @map("public_id")
   tenantId               String           @map("tenant_id")
   name                   String
   slug                   String           @unique
@@ -180,9 +189,10 @@ model Restaurant {
 
   tenant         Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branches       Branch[]
-  memberships    RestaurantMembership[]
-  subscriptions  RestaurantSubscription[]
-  menuCategories MenuCategory[]
+  memberships          RestaurantMembership[]
+  subscriptions        RestaurantSubscription[]
+  subscriptionPayments SubscriptionPayment[]
+  menuCategories       MenuCategory[]
   modifierGroups ModifierGroup[]
   taxRules       TaxRule[]
   orders         CustomerOrder[]
@@ -293,7 +303,8 @@ model SubscriptionPlan {
   status        String   @default("ACTIVE")
   createdAt     DateTime @default(now()) @map("created_at")
 
-  subscriptions RestaurantSubscription[]
+  subscriptions        RestaurantSubscription[]
+  subscriptionPayments SubscriptionPayment[]
 
   @@map("subscription_plans")
 }
@@ -309,16 +320,76 @@ model RestaurantSubscription {
   paymentStatus      String             @default("PAID") @map("payment_status")
   startsAt           DateTime           @map("starts_at")
   endsAt             DateTime?          @map("ends_at")
+  nextBillingAt      DateTime?          @map("next_billing_at")
+  autoRenew          Boolean            @default(true) @map("auto_renew")
+  cancelAtPeriodEnd  Boolean            @default(false) @map("cancel_at_period_end")
+  cancelledAt        DateTime?          @map("cancelled_at")
+  cancellationReason String?            @map("cancellation_reason")
+  paymentMethodLabel String?            @map("payment_method_label")
   providerReference  String?            @map("provider_reference")
   createdAt          DateTime           @default(now()) @map("created_at")
   updatedAt          DateTime           @updatedAt @map("updated_at")
 
-  restaurant Restaurant       @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  plan       SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  restaurant Restaurant            @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  plan       SubscriptionPlan      @relation(fields: [planId], references: [id], onDelete: Restrict)
+  payments   SubscriptionPayment[]
 
   @@index([restaurantId])
   @@index([status])
   @@map("restaurant_subscriptions")
+}
+
+model SubscriptionPayment {
+  id                 String                   @id @default(uuid())
+  invoiceNumber      String                   @unique @map("invoice_number")
+  restaurantId       String                   @map("restaurant_id")
+  subscriptionId     String?                  @map("subscription_id")
+  planId             String                   @map("plan_id")
+  amount             Decimal                  @db.Decimal(10, 2)
+  currency           String                   @default("INR")
+  billingCycle       String                   @default("MONTHLY") @map("billing_cycle")
+  status             SubscriptionChargeStatus @default(INITIATED)
+  paymentMethod      String?                  @map("payment_method")
+  methodSummary      String?                  @map("method_summary")
+  provider           String                   @default("RAZORPAY")
+  providerOrderRef   String?                  @unique @map("provider_order_ref")
+  providerPaymentRef String?                  @unique @map("provider_payment_ref")
+  failureReason      String?                  @map("failure_reason")
+  failureCode        String?                  @map("failure_code")
+  periodStart        DateTime?                @map("period_start")
+  periodEnd          DateTime?                @map("period_end")
+  paidAt             DateTime?                @map("paid_at")
+  failedAt           DateTime?                @map("failed_at")
+  initiatedByUserId  String?                  @map("initiated_by_user_id")
+  idempotencyKey     String                   @unique @map("idempotency_key")
+  metadata           Json?
+  createdAt          DateTime                 @default(now()) @map("created_at")
+  updatedAt          DateTime                 @updatedAt @map("updated_at")
+
+  restaurant    Restaurant                 @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  subscription  RestaurantSubscription?    @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  plan          SubscriptionPlan           @relation(fields: [planId], references: [id], onDelete: Restrict)
+  webhookEvents SubscriptionWebhookEvent[]
+
+  @@index([restaurantId, createdAt])
+  @@index([status, createdAt])
+  @@index([subscriptionId])
+  @@map("subscription_payments")
+}
+
+model SubscriptionWebhookEvent {
+  id                    String    @id @default(uuid())
+  subscriptionPaymentId String?   @map("subscription_payment_id")
+  providerEventId       String    @unique @map("provider_event_id")
+  eventType             String    @map("event_type")
+  signatureVerified     Boolean   @default(false) @map("signature_verified")
+  payloadReference      Json?     @map("payload_reference")
+  receivedAt            DateTime  @default(now()) @map("received_at")
+  processedAt           DateTime? @map("processed_at")
+
+  subscriptionPayment SubscriptionPayment? @relation(fields: [subscriptionPaymentId], references: [id], onDelete: SetNull)
+
+  @@map("subscription_webhook_events")
 }
 
 // ----------------------------------------------------
@@ -870,13 +941,22 @@ model OtpChallenge {
 // ----------------------------------------------------
 
 model PlatformSettings {
-  id                    String   @id @default("default")
-  defaultCurrencyCode   String   @default("INR") @map("default_currency_code")
-  defaultCurrencySymbol String   @default("₹") @map("default_currency_symbol")
-  defaultTaxRate        Decimal  @default(5.00) @map("default_tax_rate") @db.Decimal(5, 2)
-  updatedByUserId       String?  @map("updated_by_user_id")
-  createdAt             DateTime @default(now()) @map("created_at")
-  updatedAt             DateTime @updatedAt @map("updated_at")
+  id                                String    @id @default("default")
+  defaultCurrencyCode               String    @default("INR") @map("default_currency_code")
+  defaultCurrencySymbol             String    @default("₹") @map("default_currency_symbol")
+  defaultTaxRate                    Decimal   @default(5.00) @map("default_tax_rate") @db.Decimal(5, 2)
+  billingReceiverName               String    @default("ServeQR Platform Billing") @map("billing_receiver_name")
+  billingSupportEmail               String    @default("billing@serveqr.io") @map("billing_support_email")
+  billingGstin                      String?   @map("billing_gstin")
+  billingRazorpayKeyId              String?   @map("billing_razorpay_key_id")
+  billingRazorpayKeySecretEnc       String?   @map("billing_razorpay_key_secret_enc")
+  billingRazorpayWebhookSecretEnc   String?   @map("billing_razorpay_webhook_secret_enc")
+  billingRazorpayVerifiedAt         DateTime? @map("billing_razorpay_verified_at")
+  allowRestaurantSelfCancel         Boolean   @default(true) @map("allow_restaurant_self_cancel")
+  allowRestaurantOnlinePay          Boolean   @default(true) @map("allow_restaurant_online_pay")
+  updatedByUserId                   String?   @map("updated_by_user_id")
+  createdAt                         DateTime  @default(now()) @map("created_at")
+  updatedAt                         DateTime  @updatedAt @map("updated_at")
 
   @@map("platform_settings")
 }

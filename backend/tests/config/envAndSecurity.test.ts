@@ -193,7 +193,7 @@ describe('Production Secret Readiness & Single-Node Guard (Tasks 2 & 3)', () => 
     expect(initJsonMock).toHaveBeenCalledWith({
       success: false,
       error: {
-        message: 'Database service is temporarily unavailable. Please ensure PostgreSQL is running.',
+        message: 'Database service is temporarily unavailable. Please try again shortly.',
         statusCode: 503,
       },
     });

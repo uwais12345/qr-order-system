@@ -5,6 +5,20 @@ import { AppError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 import { env } from '../config/env.js';
 
+function sanitizePrismaUniqueMessage(metaTarget: unknown): string {
+  const fields = Array.isArray(metaTarget) ? metaTarget.map((f) => String(f).toLowerCase()) : [];
+  if (fields.some((f) => f.includes('email'))) {
+    return 'An account with this email address already exists.';
+  }
+  if (fields.some((f) => f.includes('slug'))) {
+    return 'A restaurant with this URL identifier already exists.';
+  }
+  if (fields.some((f) => f.includes('public_id') || f.includes('publicid'))) {
+    return 'Restaurant identifier conflict occurred; please try again.';
+  }
+  return 'A record with these details already exists.';
+}
+
 export function errorHandler(
   err: Error,
   _req: Request,
@@ -67,11 +81,10 @@ export function errorHandler(
   // 3. Prisma Known Request Errors
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     if (err.code === 'P2002') {
-      const target = Array.isArray(err.meta?.target) ? err.meta.target.join(', ') : 'field';
       res.status(409).json({
         success: false,
         error: {
-          message: `Unique constraint violation: ${target} already exists`,
+          message: sanitizePrismaUniqueMessage(err.meta?.target),
           statusCode: 409,
         },
       });
@@ -82,7 +95,7 @@ export function errorHandler(
       res.status(409).json({
         success: false,
         error: {
-          message: 'Operation blocked because this record is referenced by active data',
+          message: 'Operation blocked because this record is referenced by active data.',
           statusCode: 409,
         },
       });
@@ -93,7 +106,7 @@ export function errorHandler(
       res.status(404).json({
         success: false,
         error: {
-          message: 'Record not found in database',
+          message: 'Requested record was not found.',
           statusCode: 404,
         },
       });
@@ -104,36 +117,57 @@ export function errorHandler(
       res.status(409).json({
         success: false,
         error: {
-          message: 'Transaction conflict occurred; please retry.',
+          message: 'Concurrent update conflict occurred; please retry.',
           statusCode: 409,
         },
       });
       return;
     }
+
+    logger.error({ err }, 'Unhandled Prisma request error');
+    res.status(500).json({
+      success: false,
+      error: {
+        message: 'A database processing error occurred. Please try again.',
+        statusCode: 500,
+      },
+    });
+    return;
   }
 
-  // 3b. Prisma Initialization / Database Connectivity Errors
+  // 3b. Prisma Initialization / Validation Errors
+  if (err instanceof Prisma.PrismaClientValidationError) {
+    logger.warn({ err }, 'Prisma validation error');
+    res.status(400).json({
+      success: false,
+      error: {
+        message: 'Invalid request parameters provided.',
+        statusCode: 400,
+      },
+    });
+    return;
+  }
+
   if (err instanceof Prisma.PrismaClientInitializationError) {
     logger.error({ err }, 'Database connection error');
     res.status(503).json({
       success: false,
       error: {
-        message: 'Database service is temporarily unavailable. Please ensure PostgreSQL is running.',
+        message: 'Database service is temporarily unavailable. Please try again shortly.',
         statusCode: 503,
       },
     });
     return;
   }
 
-  // 4. Unhandled / Unexpected Errors
+  // 4. Unhandled / Unexpected Errors (never expose raw internals or stack traces)
   logger.error({ err }, 'Unhandled application exception');
 
   res.status(500).json({
     success: false,
     error: {
-      message: env.NODE_ENV === 'production' ? 'Internal server error' : err.message,
+      message: env.NODE_ENV === 'production' ? 'Internal server error' : 'Internal server error',
       statusCode: 500,
-      ...(env.NODE_ENV !== 'production' ? { stack: err.stack } : {}),
     },
   });
 }

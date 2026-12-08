@@ -6,25 +6,36 @@ import {
   Prisma,
   RestaurantRole,
   RestaurantStatus,
+  SubscriptionChargeStatus,
   SubscriptionStatus,
   TaxCalculationType,
 } from '@prisma/client';
-import { env } from '../../config/env.js';
 import { prisma } from '../../config/prisma.js';
 import { hashPassword } from '../../utils/password.js';
-import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors.js';
+import { ConflictError, NotFoundError } from '../../utils/errors.js';
 import { recordAuditLog } from '../../utils/audit.js';
 import { invalidateGuestMenuCache } from '../guest/guestSession.service.js';
 import { otpService } from '../otp/otp.service.js';
 import { realtimeEmitter } from '../../realtime/realtimeEmitter.js';
 import {
+  computeAuthoritativePlanPriceInr,
+  recordSubscriptionLedgerTx,
+} from '../billing/billing.service.js';
+import {
   AssignSubscriptionInput,
   CreatePlanInput,
   CreateRestaurantInput,
+  PUBLIC_RESTAURANT_ID_REGEX,
   UpdatePlanInput,
   UpdatePlatformSettingsInput,
   UpdateRestaurantInput,
 } from './superAdmin.schema.js';
+import {
+  serializeSuperAdminAuditLog,
+  serializeSuperAdminPlan,
+  serializeSuperAdminRestaurant,
+  serializeSuperAdminSubscription,
+} from './superAdmin.serializer.js';
 
 const CURRENCY_SYMBOL_BY_CODE: Record<'INR' | 'USD' | 'EUR', string> = {
   INR: '₹',
@@ -51,6 +62,62 @@ function resolveEffectiveRestaurantStatus(
 }
 
 export class SuperAdminService {
+  async resolveRestaurantId(identifier: string): Promise<string> {
+    const trimmed = identifier.trim();
+    if (!PUBLIC_RESTAURANT_ID_REGEX.test(trimmed)) {
+      return trimmed;
+    }
+    const found = await prisma.restaurant.findUnique({
+      where: { publicId: trimmed.toUpperCase() },
+      select: { id: true },
+    });
+    if (!found) {
+      throw new NotFoundError('Restaurant not found');
+    }
+    return found.id;
+  }
+
+  async resolveRestaurantIdentity(
+    identifier: string
+  ): Promise<{ id: string; publicId: string }> {
+    const trimmed = identifier.trim();
+    const found = PUBLIC_RESTAURANT_ID_REGEX.test(trimmed)
+      ? await prisma.restaurant.findUnique({
+          where: { publicId: trimmed.toUpperCase() },
+          select: { id: true, publicId: true },
+        })
+      : await prisma.restaurant.findUnique({
+          where: { id: trimmed },
+          select: { id: true, publicId: true },
+        });
+    if (!found) {
+      throw new NotFoundError('Restaurant not found');
+    }
+    return {
+      id: found.id,
+      publicId: found.publicId ?? found.id,
+    };
+  }
+
+  async getPublicIdMapByInternalIds(): Promise<Map<string, string>> {
+    const map = new Map<string, string>();
+    if (typeof prisma.restaurant?.findMany !== 'function') {
+      return map;
+    }
+    const rows = await prisma.restaurant.findMany({
+      select: { id: true, publicId: true },
+    });
+    if (!Array.isArray(rows)) {
+      return map;
+    }
+    for (const r of rows) {
+      if (r?.id) {
+        map.set(r.id, r.publicId ?? r.id);
+      }
+    }
+    return map;
+  }
+
   async getPlatformSettings() {
     const model = (prisma as any).platformSettings;
     if (!model || typeof model.findUnique !== 'function') {
@@ -152,7 +219,7 @@ export class SuperAdminService {
         orderBy: { createdAt: 'desc' },
         include: {
           actorUser: { select: { id: true, email: true, displayName: true } },
-          restaurant: { select: { id: true, name: true, slug: true } },
+          restaurant: { select: { id: true, publicId: true, name: true, slug: true } },
         },
       }),
       hasTableModel ? (prisma as any).diningTable.count() : Promise.resolve(0),
@@ -166,8 +233,11 @@ export class SuperAdminService {
         : Promise.resolve([]),
     ]);
 
+    const publicIdMap =
+      orderGroups.length > 0 ? await this.getPublicIdMapByInternalIds() : new Map<string, string>();
+
     const ordersByRestaurant = (orderGroups as any[]).map((g) => ({
-      restaurantId: g.restaurantId as string,
+      restaurantId: publicIdMap.get(g.restaurantId) ?? (g.restaurantId as string),
       orderCount: Number(g._count?.id ?? 0),
       orderRevenue: Number(g._sum?.grandTotal ?? 0),
     }));
@@ -201,7 +271,9 @@ export class SuperAdminService {
         status: s.status,
         count: s._count.id,
       })),
-      recentAuditLogs,
+      recentAuditLogs: (recentAuditLogs ?? []).map((log: any) =>
+        serializeSuperAdminAuditLog(log, publicIdMap)
+      ),
     };
   }
 
@@ -214,6 +286,7 @@ export class SuperAdminService {
       where.OR = [
         { name: { contains: filters.search, mode: 'insensitive' } },
         { slug: { contains: filters.search, mode: 'insensitive' } },
+        { publicId: { contains: filters.search, mode: 'insensitive' } },
       ];
     }
 
@@ -224,7 +297,6 @@ export class SuperAdminService {
         where,
         orderBy: { createdAt: 'desc' },
         include: {
-          tenant: { select: { id: true, name: true, status: true } },
           branches: {
             select: {
               id: true,
@@ -301,18 +373,19 @@ export class SuperAdminService {
         0
       );
       const orderStats = orderStatsByRestId.get(r.id);
-      return {
+      return serializeSuperAdminRestaurant({
         ...r,
         analytics: {
           tableCount,
           orderCount: orderStats?.orderCount ?? 0,
           orderRevenue: orderStats?.orderRevenue ?? 0,
         },
-      };
+      });
     });
   }
 
-  async getRestaurantById(restaurantId: string) {
+  async getRestaurantById(restaurantIdentifier: string) {
+    const restaurantId = await this.resolveRestaurantId(restaurantIdentifier);
     const hasMenuItemCount = typeof (prisma as any).menuItem?.count === 'function';
     const hasOrderAgg = typeof (prisma.customerOrder as any)?.aggregate === 'function';
     const hasOrderFindMany = typeof (prisma.customerOrder as any)?.findMany === 'function';
@@ -320,7 +393,6 @@ export class SuperAdminService {
     const restaurant = await prisma.restaurant.findUnique({
       where: { id: restaurantId },
       include: {
-        tenant: true,
         branches: {
           include: {
             _count: { select: { tables: true } },
@@ -366,6 +438,9 @@ export class SuperAdminService {
         auditLogs: {
           take: 25,
           orderBy: { createdAt: 'desc' },
+          include: {
+            actorUser: { select: { email: true, displayName: true } },
+          },
         },
       },
     });
@@ -425,7 +500,7 @@ export class SuperAdminService {
       0
     );
 
-    return {
+    return serializeSuperAdminRestaurant({
       ...restaurant,
       inspectionStats: {
         tableCount,
@@ -436,7 +511,6 @@ export class SuperAdminService {
         settledBillsCount: Number((paymentAgg as any)?._count?.id ?? 0),
         settledAmount: Number((paymentAgg as any)?._sum?.amount ?? 0),
         recentOrders: (recentOrders as any[]).map((o) => ({
-          id: o.id,
           orderNumber: o.orderNumber,
           customerName: o.customerName,
           tableCode: o.diningTable?.tableCode ?? 'T01',
@@ -445,7 +519,7 @@ export class SuperAdminService {
           createdAt: o.createdAt,
         })),
       },
-    };
+    });
   }
 
   async createRestaurant(input: CreateRestaurantInput, actorUserId: string) {
@@ -467,10 +541,6 @@ export class SuperAdminService {
     }
     if (!plan) {
       throw new NotFoundError(`Subscription plan "${input.planCode}" not found`);
-    }
-
-    if (!input.emailVerificationId && env.REQUIRE_ONBOARDING_EMAIL_OTP === 'true') {
-      throw new BadRequestError('Owner email OTP verification is required before onboarding');
     }
 
     const usesInviteSetup = !input.ownerPassword;
@@ -596,7 +666,32 @@ export class SuperAdminService {
           providerReference: input.invoiceNote ?? null,
           startsAt,
           endsAt,
+          nextBillingAt: endsAt,
         },
+      });
+
+      const initialPricing = computeAuthoritativePlanPriceInr(plan, subscription, billingCycle);
+      const initialChargeStatus =
+        (input.subscriptionPaymentStatus ?? 'PAID').toUpperCase() === 'OVERDUE'
+          ? SubscriptionChargeStatus.FAILED
+          : (input.subscriptionPaymentStatus ?? 'PAID').toUpperCase() === 'PENDING'
+          ? SubscriptionChargeStatus.PENDING
+          : SubscriptionChargeStatus.SUCCEEDED;
+      await recordSubscriptionLedgerTx(tx, {
+        restaurantId: restaurant.id,
+        publicId: restaurant.publicId ?? restaurant.id,
+        subscriptionId: subscription.id,
+        planId: plan.id,
+        amountInr: initialPricing.amountInr,
+        billingCycle,
+        status: initialChargeStatus,
+        paymentMethod: 'MANUAL_SUPER_ADMIN',
+        methodSummary: input.invoiceNote?.trim() || `${plan.name} Plan (${billingCycle}) Initial Billing`,
+        periodStart: startsAt,
+        periodEnd: endsAt,
+        paidAt: initialChargeStatus === SubscriptionChargeStatus.SUCCEEDED ? startsAt : null,
+        failedAt: initialChargeStatus === SubscriptionChargeStatus.FAILED ? startsAt : null,
+        initiatedByUserId: actorUserId,
       });
 
       await tx.taxRule.createMany({
@@ -626,39 +721,47 @@ export class SuperAdminService {
         },
       });
 
-      return {
-        restaurant: {
-          ...restaurant,
-          branches: [branch],
-          subscriptions: [{ ...subscription, plan }],
-          memberships: [
-            {
-              role: RestaurantRole.OWNER,
-              user: {
-                id: ownerUser.id,
-                email: ownerUser.email,
-                displayName: ownerUser.displayName,
-              },
+      const serializedRestaurant = serializeSuperAdminRestaurant({
+        ...restaurant,
+        branches: [branch],
+        subscriptions: [{ ...subscription, plan }],
+        memberships: [
+          {
+            role: RestaurantRole.OWNER,
+            user: {
+              email: ownerUser.email,
+              displayName: ownerUser.displayName,
             },
-          ],
-          taxRules: taxRulesData,
+          },
+        ],
+        taxRules: taxRulesData,
+      });
+
+      return {
+        restaurant: serializedRestaurant,
+        branch: serializedRestaurant?.branches?.[0] ?? {
+          id: `${serializedRestaurant?.publicId ?? restaurant.id}-B1`,
+          name: branch.name,
         },
-        branch,
         owner: {
-          id: ownerUser.id,
           email: ownerUser.email,
           displayName: ownerUser.displayName,
         },
-        subscription,
+        subscription: serializeSuperAdminSubscription(
+          subscription,
+          serializedRestaurant?.publicId ?? restaurant.id,
+          0
+        ),
       };
     });
   }
 
   async updateRestaurant(
-    restaurantId: string,
+    restaurantIdentifier: string,
     input: UpdateRestaurantInput,
     actorUserId: string
   ) {
+    const restaurantId = await this.resolveRestaurantId(restaurantIdentifier);
     const existing = await prisma.restaurant.findUnique({
       where: { id: restaurantId },
       include: {
@@ -836,16 +939,17 @@ export class SuperAdminService {
     ) {
       await realtimeEmitter.evictRestaurantStaffSockets(restaurantId, 'RESTAURANT_SUSPENDED');
     }
-    return updated;
+    return serializeSuperAdminRestaurant(updated);
   }
 
   async listPlans() {
-    return prisma.subscriptionPlan.findMany({
+    const plans = await prisma.subscriptionPlan.findMany({
       orderBy: { price: 'asc' },
       include: {
         _count: { select: { subscriptions: true } },
       },
     });
+    return plans.map((plan) => serializeSuperAdminPlan(plan));
   }
 
   async createPlan(input: CreatePlanInput, actorUserId: string) {
@@ -854,8 +958,8 @@ export class SuperAdminService {
       throw new ConflictError(`Plan code "${input.code}" already exists`);
     }
 
-    return prisma.$transaction(async (tx) => {
-      const plan = await tx.subscriptionPlan.create({
+    const plan = await prisma.$transaction(async (tx) => {
+      const created = await tx.subscriptionPlan.create({
         data: {
           name: input.name,
           code: input.code,
@@ -870,23 +974,28 @@ export class SuperAdminService {
         actorUserId,
         action: 'SUBSCRIPTION_PLAN_CREATED',
         entityType: 'SubscriptionPlan',
-        entityId: plan.id,
-        metadata: { code: plan.code, price: plan.price.toString() },
+        entityId: created.id,
+        metadata: { code: created.code, price: created.price.toString() },
       });
 
-      return plan;
+      return created;
     });
+    return serializeSuperAdminPlan(plan);
   }
 
-  async updatePlan(planId: string, input: UpdatePlanInput, actorUserId: string) {
-    const existing = await prisma.subscriptionPlan.findUnique({ where: { id: planId } });
+  async updatePlan(planIdentifier: string, input: UpdatePlanInput, actorUserId: string) {
+    const trimmed = planIdentifier.trim();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
+    const existing = await prisma.subscriptionPlan.findUnique({
+      where: isUuid ? { id: trimmed } : { code: trimmed.toUpperCase() },
+    });
     if (!existing) {
       throw new NotFoundError('Subscription plan not found');
     }
 
-    return prisma.$transaction(async (tx) => {
-      const updated = await tx.subscriptionPlan.update({
-        where: { id: planId },
+    const updated = await prisma.$transaction(async (tx) => {
+      const nextPlan = await tx.subscriptionPlan.update({
+        where: { id: existing.id },
         data: {
           name: input.name,
           price: input.price,
@@ -901,26 +1010,35 @@ export class SuperAdminService {
         actorUserId,
         action: 'SUBSCRIPTION_PLAN_UPDATED',
         entityType: 'SubscriptionPlan',
-        entityId: planId,
+        entityId: existing.id,
         metadata: {
+          code: existing.code,
           previousPrice: existing.price.toString(),
-          newPrice: updated.price.toString(),
-          annualPrice: updated.annualPrice?.toString() ?? null,
+          newPrice: nextPlan.price.toString(),
+          annualPrice: nextPlan.annualPrice?.toString() ?? null,
         },
       });
 
-      return updated;
+      return nextPlan;
     });
+    return serializeSuperAdminPlan(updated);
   }
 
   async assignSubscription(
-    restaurantId: string,
+    restaurantIdentifier: string,
     input: AssignSubscriptionInput,
     actorUserId: string
   ) {
+    const restaurantId = await this.resolveRestaurantId(restaurantIdentifier);
+    const planKey = (input.planId ?? input.planCode ?? '').trim();
+    const isPlanUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(planKey);
+
     const [restaurant, plan] = await Promise.all([
       prisma.restaurant.findUnique({ where: { id: restaurantId } }),
-      prisma.subscriptionPlan.findUnique({ where: { id: input.planId } }),
+      prisma.subscriptionPlan.findUnique({
+        where: isPlanUuid ? { id: planKey } : { code: planKey.toUpperCase() },
+      }),
     ]);
 
     if (!restaurant) {
@@ -961,9 +1079,39 @@ export class SuperAdminService {
           paymentStatus: input.paymentStatus ?? 'PAID',
           startsAt,
           endsAt,
+          nextBillingAt: endsAt,
           providerReference: input.providerReference ?? null,
         },
         include: { plan: true },
+      });
+
+      const assignedPricing = computeAuthoritativePlanPriceInr(plan, subscription, billingCycle);
+      const assignedPaymentStatus = (input.paymentStatus ?? 'PAID').toUpperCase();
+      const chargeStatus =
+        assignedPaymentStatus === 'OVERDUE'
+          ? SubscriptionChargeStatus.FAILED
+          : assignedPaymentStatus === 'PENDING'
+          ? SubscriptionChargeStatus.PENDING
+          : SubscriptionChargeStatus.SUCCEEDED;
+
+      await recordSubscriptionLedgerTx(tx, {
+        restaurantId,
+        publicId: (restaurant as any).publicId ?? restaurant.id,
+        subscriptionId: subscription.id,
+        planId: plan.id,
+        amountInr: assignedPricing.amountInr,
+        billingCycle,
+        status: chargeStatus,
+        paymentMethod: 'MANUAL_SUPER_ADMIN',
+        methodSummary:
+          input.providerReference?.trim() ||
+          `${plan.name} Plan (${billingCycle}) Assigned by Super Admin`,
+        periodStart: startsAt,
+        periodEnd: endsAt,
+        paidAt: chargeStatus === SubscriptionChargeStatus.SUCCEEDED ? new Date() : null,
+        failedAt: chargeStatus === SubscriptionChargeStatus.FAILED ? new Date() : null,
+        failureReason: chargeStatus === SubscriptionChargeStatus.FAILED ? 'Marked overdue by Super Admin' : null,
+        initiatedByUserId: actorUserId,
       });
 
       await recordAuditLog(tx, {
@@ -988,15 +1136,22 @@ export class SuperAdminService {
       action: 'SUBSCRIPTION_ASSIGNED',
       status: subscription.status,
     });
-    return subscription;
+    return serializeSuperAdminSubscription(
+      subscription,
+      (restaurant as any).publicId ?? restaurant.id,
+      0
+    );
   }
 
   async listAuditLogs(query: { restaurantId?: string; limit: number; offset: number }) {
-    const where: Prisma.AuditLogWhereInput = query.restaurantId
-      ? { restaurantId: query.restaurantId }
+    const resolvedRestaurantId = query.restaurantId
+      ? await this.resolveRestaurantId(query.restaurantId)
+      : undefined;
+    const where: Prisma.AuditLogWhereInput = resolvedRestaurantId
+      ? { restaurantId: resolvedRestaurantId }
       : {};
 
-    const [items, total] = await Promise.all([
+    const [items, total, publicIdMap] = await Promise.all([
       prisma.auditLog.findMany({
         where,
         take: query.limit,
@@ -1004,13 +1159,19 @@ export class SuperAdminService {
         orderBy: { createdAt: 'desc' },
         include: {
           actorUser: { select: { id: true, email: true, displayName: true } },
-          restaurant: { select: { id: true, name: true, slug: true } },
+          restaurant: { select: { id: true, publicId: true, name: true, slug: true } },
         },
       }),
       prisma.auditLog.count({ where }),
+      this.getPublicIdMapByInternalIds(),
     ]);
 
-    return { items, total, limit: query.limit, offset: query.offset };
+    return {
+      items: items.map((log: any) => serializeSuperAdminAuditLog(log, publicIdMap)),
+      total,
+      limit: query.limit,
+      offset: query.offset,
+    };
   }
 }
 

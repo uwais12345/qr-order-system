@@ -36,10 +36,10 @@ export function requireTenant(options: RequireTenantOptions = {}) {
         throw new ForbiddenError('Restaurant scope parameter is required');
       }
 
-      // 2. Resolve restaurant record
+      // 2. Resolve restaurant record (accept UUID, publicId SR001, or slug)
       const restaurant = await prisma.restaurant.findFirst({
         where: {
-          OR: [{ id: restaurantParam }, { slug: restaurantParam }],
+          OR: [{ id: restaurantParam }, { publicId: restaurantParam }, { slug: restaurantParam }],
         },
         include: {
           subscriptions: {

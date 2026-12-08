@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Copy, MailCheck, ShieldCheck, X } from 'lucide-react';
+import { CheckCircle2, Copy, ShieldCheck, X } from 'lucide-react';
 import {
   computeDefaultExpiryDate,
   formatCurrency,
@@ -16,7 +16,8 @@ import type {
   SubscriptionStatus,
 } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
-import { serveqrApi } from '../../services/apiClient';
+import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
+import { SuperAdminLogoField } from './SuperAdminLogoField';
 
 interface AddRestaurantWizardProps {
   onClose: () => void;
@@ -24,25 +25,17 @@ interface AddRestaurantWizardProps {
 }
 
 const BRAND_SWATCHES = ['#087F5B', '#172B4D', '#0F766E', '#B45309', '#991B1B', '#334155'];
-const LOCAL_VERIFICATION_OTP = '482910';
 
 export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
   onClose,
   onCreated,
 }) => {
-  const { state, backendMode, createRestaurant } = useServeQR();
+  const { state, createRestaurant } = useServeQR();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [errors, setErrors] = useState<ValidationErrors>({});
   const [createdRestaurant, setCreatedRestaurant] = useState<Restaurant | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
 
-  // Email OTP verification state
-  const [emailOtpSent, setEmailOtpSent] = useState(false);
-  const [emailOtpInput, setEmailOtpInput] = useState('');
-  const [emailVerified, setEmailVerified] = useState(false);
-  const [emailVerificationId, setEmailVerificationId] = useState<string | null>(null);
-  const [emailOtpDevHint, setEmailOtpDevHint] = useState<string | null>(null);
-  const [emailOtpLoading, setEmailOtpLoading] = useState(false);
   const [creating, setCreating] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -53,6 +46,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
     name: '',
     logoText: '',
     logoColor: '#087F5B',
+    logoImageUrl: undefined as string | undefined,
     businessType: 'Fine Casual Dining',
     email: '',
     phone: '',
@@ -74,87 +68,6 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
     subscriptionStatus: 'ACTIVE' as SubscriptionStatus,
   });
 
-  const handleSendEmailOtp = async () => {
-    const emailToVerify = form.ownerEmail.trim() || form.email.trim();
-    if (!emailToVerify || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailToVerify)) {
-      setErrors({ ownerEmail: 'Enter a valid owner email address before sending OTP.' });
-      return;
-    }
-    setErrors({});
-
-    if (backendMode) {
-      setEmailOtpLoading(true);
-      try {
-        const res = await serveqrApi.superAdmin.sendOnboardingEmailOtp(emailToVerify);
-        setEmailOtpSent(true);
-        setEmailVerified(false);
-        setEmailVerificationId(null);
-        setEmailOtpInput('');
-        setEmailOtpDevHint(res.devOtp ?? null);
-      } catch (err) {
-        setErrors({
-          emailOtp: err instanceof Error ? err.message : 'Unable to send email verification OTP.',
-        });
-      } finally {
-        setEmailOtpLoading(false);
-      }
-      return;
-    }
-
-    setEmailOtpSent(true);
-    setEmailVerified(false);
-    setEmailVerificationId(null);
-    setEmailOtpDevHint(null);
-  };
-
-  const handleVerifyEmailOtp = async () => {
-    const emailToVerify = form.ownerEmail.trim() || form.email.trim();
-    if (backendMode) {
-      const trimmed = emailOtpInput.trim();
-      if (!/^\d{6}$/.test(trimmed)) {
-        setErrors((prev) => ({
-          ...prev,
-          emailOtp: 'Enter the 6-digit verification code sent to the owner email.',
-        }));
-        return;
-      }
-      setEmailOtpLoading(true);
-      try {
-        const res = await serveqrApi.superAdmin.verifyOnboardingEmailOtp(emailToVerify, trimmed);
-        setEmailVerified(true);
-        setEmailVerificationId(res.verificationId);
-        setEmailOtpDevHint(null);
-        setErrors((prev) => {
-          const next = { ...prev };
-          delete next.emailOtp;
-          return next;
-        });
-      } catch (err) {
-        setErrors((prev) => ({
-          ...prev,
-          emailOtp: err instanceof Error ? err.message : 'Invalid verification OTP.',
-        }));
-      } finally {
-        setEmailOtpLoading(false);
-      }
-      return;
-    }
-
-    if (emailOtpInput.trim() === LOCAL_VERIFICATION_OTP) {
-      setEmailVerified(true);
-      setErrors((prev) => {
-        const next = { ...prev };
-        delete next.emailOtp;
-        return next;
-      });
-    } else {
-      setErrors((prev) => ({
-        ...prev,
-        emailOtp: 'Invalid verification code. Please check the 6-digit OTP and try again.',
-      }));
-    }
-  };
-
   const handleNext = () => {
     if (step === 1) {
       const v = validateRestaurantStep1(form);
@@ -169,9 +82,6 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
       setStep(2);
     } else if (step === 2) {
       const v = validateRestaurantStep2(form);
-      if (!emailVerified) {
-        v.emailOtp = 'Verify the restaurant account email with OTP before continuing.';
-      }
       if (Object.keys(v).length > 0) {
         setErrors(v);
         return;
@@ -189,15 +99,13 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
     setCreating(true);
     setSubmitError(null);
     try {
-      const rest = await createRestaurant({
-        ...form,
-        emailVerified,
-        ...(emailVerificationId ? { emailVerificationId } : {}),
-      });
+      const rest = await createRestaurant(form);
       setCreatedRestaurant(rest);
     } catch (err) {
       setSubmitError(
-        err instanceof Error ? err.message : 'Unable to provision restaurant workspace.'
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'Unable to provision restaurant workspace. Please review the details and try again.'
       );
     } finally {
       setCreating(false);
@@ -240,7 +148,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                 {step === 1
                   ? 'Restaurant Information'
                   : step === 2
-                  ? 'Owner Account & Email OTP'
+                  ? 'Owner Account & Access'
                   : step === 3
                   ? 'Subscription & Pricing'
                   : 'Review & Provision'}
@@ -291,22 +199,25 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
           {createdRestaurant ? (
             <div className="space-y-5">
               <div className="flex items-start gap-3 p-4 rounded-xl bg-emerald-50/70 border border-emerald-200">
-                <CheckCircle2 className="w-6 h-6 text-[#087F5B] shrink-0 mt-0.5" />
-                <div>
-                  <h3 className="font-display text-base font-bold text-[#172B4D]">
-                    {createdRestaurant.name} provisioned &amp; email verified
-                  </h3>
+                <RestaurantBrandAvatar restaurant={createdRestaurant} size="lg" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#087F5B] shrink-0" />
+                    <h3 className="font-display text-base font-bold text-[#172B4D] truncate">
+                      {createdRestaurant.name} workspace provisioned
+                    </h3>
+                  </div>
                   <p className="text-sm text-slate-600 mt-1">
-                    Isolated tenant workspace created. No permanent passwords are exposed in the
-                    dashboard—the restaurant owner will be required to set a new permanent password
-                    on their first login.
+                    Isolated tenant workspace created ({createdRestaurant.id}). No permanent
+                    passwords are exposed in the dashboard—the restaurant owner will set a permanent
+                    password on first login.
                   </p>
                 </div>
               </div>
 
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm border-t border-b border-slate-100 py-4">
                 <div>
-                  <dt className="text-xs text-slate-500">Unique Restaurant ID</dt>
+                  <dt className="text-xs text-slate-500">Restaurant ID</dt>
                   <dd className="font-mono font-semibold text-[#172B4D] mt-0.5">
                     {createdRestaurant.id}
                   </dd>
@@ -318,8 +229,8 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-slate-500">Verified Account Email</dt>
-                  <dd className="font-mono text-slate-800 mt-0.5">
+                  <dt className="text-xs text-slate-500">Owner Login Email</dt>
+                  <dd className="font-mono text-slate-800 mt-0.5 break-all">
                     {createdRestaurant.ownerEmail}
                   </dd>
                 </div>
@@ -396,6 +307,16 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                   <option value="Coastal Dining">Coastal Dining</option>
                   <option value="Quick Service Dine-In">Quick Service Dine-In</option>
                 </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <SuperAdminLogoField
+                  restaurantName={form.name}
+                  logoText={form.logoText}
+                  logoColor={form.logoColor}
+                  logoImageUrl={form.logoImageUrl}
+                  onChange={(nextUrl) => setForm((prev) => ({ ...prev, logoImageUrl: nextUrl }))}
+                />
               </div>
 
               <div>
@@ -596,13 +517,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                     id="wiz-owner-email"
                     type="email"
                     value={form.ownerEmail}
-                    onChange={(e) => {
-                      setForm({ ...form, ownerEmail: e.target.value });
-                      setEmailVerified(false);
-                      setEmailOtpSent(false);
-                      setEmailVerificationId(null);
-                      setEmailOtpDevHint(null);
-                    }}
+                    onChange={(e) => setForm({ ...form, ownerEmail: e.target.value })}
                     placeholder="priya@greenleaf.in"
                     className={`w-full px-3 py-2 text-sm border rounded-lg ${
                       errors.ownerEmail ? 'border-red-400' : 'border-slate-300'
@@ -632,88 +547,13 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                 </div>
               </div>
 
-              {/* Email OTP Verification Step */}
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-bold text-[#172B4D] flex items-center gap-1.5">
-                      <MailCheck className="w-4 h-4 text-[#087F5B]" />
-                      Email OTP Verification
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      Verify the restaurant owner email before creating the account.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={emailOtpLoading}
-                    onClick={handleSendEmailOtp}
-                    className="px-3 py-1.5 text-xs font-semibold text-white bg-[#172B4D] hover:bg-[#10203A] disabled:opacity-60 rounded-lg cursor-pointer self-start sm:self-auto whitespace-nowrap"
-                  >
-                    {emailOtpLoading
-                      ? 'Sending...'
-                      : emailOtpSent
-                      ? 'Resend Verification OTP'
-                      : 'Send Verification OTP'}
-                  </button>
-                </div>
-
-                {emailOtpSent && !emailVerified && (
-                  <div className="space-y-2.5 pt-2 border-t border-slate-200">
-                    {backendMode ? (
-                      <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-[#172B4D]">
-                        Verification OTP sent to{' '}
-                        <span className="font-mono font-semibold">{form.ownerEmail || form.email}</span>
-                        {emailOtpDevHint ? (
-                          <>
-                            {' '}— Verification code: <strong className="font-mono">{emailOtpDevHint}</strong>
-                          </>
-                        ) : (
-                          '. Enter the 6-digit code from your email.'
-                        )}
-                      </div>
-                    ) : (
-                      <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                        Verification OTP dispatched to{' '}
-                        <span className="font-mono font-semibold">{form.ownerEmail || form.email}</span> — code:{' '}
-                        <strong className="font-mono">{LOCAL_VERIFICATION_OTP}</strong>
-                      </div>
-                    )}
-                    <div className="flex gap-2">
-                      <input
-                        id="wiz-email-otp"
-                        type="text"
-                        maxLength={6}
-                        value={emailOtpInput}
-                        onChange={(e) => setEmailOtpInput(e.target.value)}
-                        placeholder="Enter 6-digit OTP"
-                        aria-label="Email verification OTP"
-                        className="flex-1 px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
-                      />
-                      <button
-                        type="button"
-                        disabled={emailOtpLoading}
-                        onClick={handleVerifyEmailOtp}
-                        className="px-4 py-2 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
-                      >
-                        {emailOtpLoading ? 'Verifying...' : 'Verify Email'}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {emailVerified && (
-                  <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#087F5B] flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    Email verified ({form.ownerEmail}). Ready to configure subscription.
-                  </div>
-                )}
-
-                {errors.emailOtp && (
-                  <p role="alert" className="text-xs text-red-600">
-                    {errors.emailOtp}
-                  </p>
-                )}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-[#087F5B] shrink-0 mt-0.5" />
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  No email OTP is required. Once provisioned, a one-time onboarding invite link is
+                  generated for <span className="font-mono font-medium text-[#172B4D]">{form.ownerEmail || form.email || 'the owner'}</span>{' '}
+                  to activate access and set a permanent password.
+                </p>
               </div>
             </div>
           ) : step === 3 ? (
@@ -892,10 +732,21 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                   Edit
                 </button>
               </div>
-              <dl className="grid grid-cols-2 gap-3 text-xs">
-                <div>
-                  <dt className="text-slate-500">Name</dt>
-                  <dd className="font-semibold text-[#172B4D] mt-0.5">{form.name}</dd>
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="sm:col-span-2 flex items-center gap-3">
+                  <RestaurantBrandAvatar
+                    restaurant={{
+                      name: form.name,
+                      logoText: form.logoText || form.name.slice(0, 2).toUpperCase() || 'SR',
+                      logoColor: form.logoColor,
+                      logoImageUrl: form.logoImageUrl,
+                    }}
+                    size="md"
+                  />
+                  <div>
+                    <dt className="text-slate-500">Restaurant Name</dt>
+                    <dd className="font-semibold text-[#172B4D] mt-0.5">{form.name}</dd>
+                  </div>
                 </div>
                 <div>
                   <dt className="text-slate-500">Category</dt>
@@ -907,7 +758,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                     {form.email} · {form.phone}
                   </dd>
                 </div>
-                <div>
+                <div className="sm:col-span-2">
                   <dt className="text-slate-500">Location</dt>
                   <dd className="text-slate-700 mt-0.5">
                     {form.address}, {form.city}, {form.state} {form.postalCode}
@@ -916,7 +767,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
               </dl>
 
               <div className="flex items-center justify-between pb-2 pt-2 border-b border-slate-100">
-                <h3 className="font-display font-bold text-[#172B4D]">Account &amp; Verification</h3>
+                <h3 className="font-display font-bold text-[#172B4D]">Owner Account</h3>
                 <button
                   type="button"
                   onClick={() => setStep(2)}
@@ -935,8 +786,8 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                   <dd className="font-mono text-slate-700 mt-0.5 break-all">{form.ownerEmail}</dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Email Verification</dt>
-                  <dd className="font-semibold text-[#087F5B] mt-0.5">Verified via OTP</dd>
+                  <dt className="text-slate-500">Initial Status</dt>
+                  <dd className="font-semibold text-[#172B4D] mt-0.5">{form.accountStatus}</dd>
                 </div>
               </dl>
 

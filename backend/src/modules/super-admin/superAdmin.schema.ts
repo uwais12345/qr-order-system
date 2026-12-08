@@ -6,6 +6,26 @@ const accountStatusSchema = z.enum(['ACTIVE', 'INACTIVE', 'SETUP_PENDING', 'SUSP
 const billingCycleSchema = z.enum(['MONTHLY', 'ANNUAL']);
 const subPaymentStatusSchema = z.enum(['PAID', 'PENDING', 'OVERDUE']);
 
+export const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const PUBLIC_RESTAURANT_ID_REGEX = /^SR\d{3,}$/i;
+
+export const restaurantIdentifierSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) => UUID_REGEX.test(val) || PUBLIC_RESTAURANT_ID_REGEX.test(val),
+    'Invalid restaurant identifier'
+  );
+
+export const planIdentifierSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) => UUID_REGEX.test(val) || /^[A-Z0-9_]{2,40}$/i.test(val),
+    'Invalid plan identifier'
+  );
+
 export const createRestaurantSchema = z.object({
   name: z.string().min(2, 'Restaurant name must be at least 2 characters').max(120),
   slug: z
@@ -96,16 +116,26 @@ export const updatePlanSchema = z.object({
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
 });
 
-export const assignSubscriptionSchema = z.object({
-  planId: z.string().uuid('Valid planId is required'),
-  status: z.nativeEnum(SubscriptionStatus).default(SubscriptionStatus.ACTIVE),
-  billingCycle: billingCycleSchema.optional(),
-  customMonthlyPrice: z.number().nonnegative('Price cannot be negative').optional(),
-  customAnnualPrice: z.number().nonnegative('Price cannot be negative').optional(),
-  paymentStatus: subPaymentStatusSchema.optional(),
-  startsAt: z.string().datetime().optional(),
-  endsAt: z.string().datetime().optional().nullable(),
-  providerReference: z.string().max(160).optional().nullable(),
+export const assignSubscriptionSchema = z
+  .object({
+    planId: planIdentifierSchema.optional(),
+    planCode: z.string().trim().min(1).max(40).optional(),
+    status: z.nativeEnum(SubscriptionStatus).default(SubscriptionStatus.ACTIVE),
+    billingCycle: billingCycleSchema.optional(),
+    customMonthlyPrice: z.number().nonnegative('Price cannot be negative').optional(),
+    customAnnualPrice: z.number().nonnegative('Price cannot be negative').optional(),
+    paymentStatus: subPaymentStatusSchema.optional(),
+    startsAt: z.string().datetime().optional(),
+    endsAt: z.string().datetime().optional().nullable(),
+    providerReference: z.string().max(160).optional().nullable(),
+  })
+  .refine((data) => Boolean(data.planId || data.planCode), {
+    message: 'Plan identifier or plan code is required',
+  });
+
+export const signSuperAdminMediaUploadSchema = z.object({
+  purpose: z.enum(['restaurant-logo', 'menu-item']).default('restaurant-logo'),
+  restaurantId: restaurantIdentifierSchema.optional(),
 });
 
 export const updatePlatformSettingsSchema = z.object({
@@ -119,7 +149,7 @@ export const listRestaurantsQuerySchema = z.object({
 });
 
 export const auditLogsQuerySchema = z.object({
-  restaurantId: z.string().uuid().optional(),
+  restaurantId: restaurantIdentifierSchema.optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });

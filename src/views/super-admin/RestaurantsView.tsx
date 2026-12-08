@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CreditCard, Plus, Search } from 'lucide-react';
+import { AlertTriangle, CreditCard, Plus, Search, X } from 'lucide-react';
 import type {
   BillingCycle,
   Restaurant,
@@ -12,6 +12,7 @@ import { isBackendApiEnabled, serveqrApi } from '../../services/apiClient';
 import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
 import { StatusLabel } from '../../components/StatusText';
 import { useConfirm } from '../../components/common/ConfirmDialog';
+import { SuperAdminLogoField } from './SuperAdminLogoField';
 
 interface RestaurantsViewProps {
   onOpenAddRestaurant: () => void;
@@ -105,8 +106,13 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
   >({});
   const [query, setQuery] = useState('');
   const [editingRestaurant, setEditingRestaurant] = useState<Restaurant | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busyRestaurantId, setBusyRestaurantId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({
     name: '',
+    logoImageUrl: undefined as string | undefined,
     ownerName: '',
     ownerEmail: '',
     city: '',
@@ -157,9 +163,11 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
   }, [paymentConfigsById, paymentFilter, query, state.restaurants, statusFilter]);
 
   const startEdit = (rest: Restaurant) => {
+    setEditError(null);
     setEditingRestaurant(rest);
     setEditForm({
       name: rest.name,
+      logoImageUrl: rest.logoImageUrl,
       ownerName: rest.ownerName,
       ownerEmail: rest.ownerEmail,
       city: rest.city,
@@ -168,11 +176,37 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
     });
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleStatusAction = async (restaurantId: string, nextStatus: RestaurantStatus) => {
+    setActionError(null);
+    setBusyRestaurantId(restaurantId);
+    try {
+      const res = await updateRestaurantStatus(restaurantId, nextStatus);
+      if (!res.ok) {
+        setActionError(res.error || 'Unable to update restaurant workspace status.');
+      }
+    } finally {
+      setBusyRestaurantId(null);
+    }
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingRestaurant || !editForm.name.trim()) return;
-    updateRestaurantProfile(editingRestaurant.id, editForm);
-    setEditingRestaurant(null);
+    if (!editingRestaurant || !editForm.name.trim() || editSaving) return;
+    setEditSaving(true);
+    setEditError(null);
+    try {
+      const res = await updateRestaurantProfile(editingRestaurant.id, {
+        ...editForm,
+        logoImageUrl: editForm.logoImageUrl ?? '',
+      });
+      if (!res.ok) {
+        setEditError(res.error || 'Failed to save restaurant changes.');
+        return;
+      }
+      setEditingRestaurant(null);
+    } finally {
+      setEditSaving(false);
+    }
   };
 
   return (
@@ -183,6 +217,26 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
           Manage all onboarded restaurant workspaces, subscriptions, and access statuses.
         </p>
       </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-lg bg-red-50 border border-red-200 flex items-center justify-between gap-3 text-xs text-red-800"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+            <span className="font-medium">{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            aria-label="Dismiss error"
+            className="p-1 text-red-600 hover:text-red-900 cursor-pointer rounded shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Filter Tabs + Search */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -343,6 +397,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                         {rest.status !== 'Active' ? (
                           <button
                             type="button"
+                            disabled={busyRestaurantId === rest.id}
                             onClick={async () => {
                               const confirmed = await confirm({
                                 title: 'Activate Restaurant?',
@@ -352,16 +407,17 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                                 cancelLabel: 'Cancel',
                               });
                               if (confirmed) {
-                                updateRestaurantStatus(rest.id, 'Active');
+                                await handleStatusAction(rest.id, 'Active');
                               }
                             }}
-                            className="text-[#087F5B] hover:text-[#06674A] cursor-pointer"
+                            className="text-[#087F5B] hover:text-[#06674A] disabled:opacity-50 cursor-pointer"
                           >
                             Activate
                           </button>
                         ) : (
                           <button
                             type="button"
+                            disabled={busyRestaurantId === rest.id}
                             onClick={async () => {
                               const confirmed = await confirm({
                                 title: 'Deactivate Restaurant?',
@@ -371,10 +427,10 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                                 cancelLabel: 'Keep Active',
                               });
                               if (confirmed) {
-                                updateRestaurantStatus(rest.id, 'Inactive');
+                                await handleStatusAction(rest.id, 'Inactive');
                               }
                             }}
-                            className="text-amber-700 hover:text-amber-800 cursor-pointer"
+                            className="text-amber-700 hover:text-amber-800 disabled:opacity-50 cursor-pointer"
                           >
                             Deactivate
                           </button>
@@ -382,6 +438,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                         {rest.status !== 'Suspended' && (
                           <button
                             type="button"
+                            disabled={busyRestaurantId === rest.id}
                             onClick={async () => {
                               const confirmed = await confirm({
                                 title: 'Suspend Restaurant Workspace?',
@@ -392,10 +449,10 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                                 cancelLabel: 'Cancel',
                               });
                               if (confirmed) {
-                                updateRestaurantStatus(rest.id, 'Suspended');
+                                await handleStatusAction(rest.id, 'Suspended');
                               }
                             }}
-                            className="text-red-600 hover:text-red-700 cursor-pointer"
+                            className="text-red-600 hover:text-red-700 disabled:opacity-50 cursor-pointer"
                           >
                             Suspend
                           </button>
@@ -468,6 +525,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                     {rest.status !== 'Active' ? (
                       <button
                         type="button"
+                        disabled={busyRestaurantId === rest.id}
                         onClick={async () => {
                           const confirmed = await confirm({
                             title: 'Activate Restaurant?',
@@ -477,16 +535,17 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                             cancelLabel: 'Cancel',
                           });
                           if (confirmed) {
-                            updateRestaurantStatus(rest.id, 'Active');
+                            await handleStatusAction(rest.id, 'Active');
                           }
                         }}
-                        className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-[#087F5B] bg-white border border-[#087F5B]/30 hover:bg-[#087F5B] hover:text-white rounded-lg cursor-pointer transition-colors"
+                        className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-[#087F5B] bg-white border border-[#087F5B]/30 hover:bg-[#087F5B] hover:text-white disabled:opacity-50 rounded-lg cursor-pointer transition-colors"
                       >
                         Activate
                       </button>
                     ) : (
                       <button
                         type="button"
+                        disabled={busyRestaurantId === rest.id}
                         onClick={async () => {
                           const confirmed = await confirm({
                             title: 'Deactivate Restaurant?',
@@ -496,10 +555,10 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                             cancelLabel: 'Keep Active',
                           });
                           if (confirmed) {
-                            updateRestaurantStatus(rest.id, 'Inactive');
+                            await handleStatusAction(rest.id, 'Inactive');
                           }
                         }}
-                        className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-amber-700 bg-white border border-amber-300 hover:bg-amber-600 hover:text-white hover:border-amber-600 rounded-lg cursor-pointer transition-colors"
+                        className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-amber-700 bg-white border border-amber-300 hover:bg-amber-600 hover:text-white hover:border-amber-600 disabled:opacity-50 rounded-lg cursor-pointer transition-colors"
                       >
                         Deactivate
                       </button>
@@ -507,6 +566,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                     {rest.status !== 'Suspended' && (
                       <button
                         type="button"
+                        disabled={busyRestaurantId === rest.id}
                         onClick={async () => {
                           const confirmed = await confirm({
                             title: 'Suspend Restaurant Workspace?',
@@ -517,10 +577,10 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                             cancelLabel: 'Cancel',
                           });
                           if (confirmed) {
-                            updateRestaurantStatus(rest.id, 'Suspended');
+                            await handleStatusAction(rest.id, 'Suspended');
                           }
                         }}
-                        className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-red-600 bg-white border border-red-200 hover:bg-red-600 hover:text-white hover:border-red-600 rounded-lg cursor-pointer transition-colors"
+                        className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-red-600 bg-white border border-red-200 hover:bg-red-600 hover:text-white hover:border-red-600 disabled:opacity-50 rounded-lg cursor-pointer transition-colors"
                       >
                         Suspend
                       </button>
@@ -567,6 +627,18 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
               </p>
             </div>
             <form onSubmit={handleSaveEdit} className="mt-4 sm:mt-5 space-y-4 overflow-y-auto pr-1">
+              <SuperAdminLogoField
+                restaurantName={editForm.name || editingRestaurant.name}
+                logoText={editingRestaurant.logoText}
+                logoColor={editingRestaurant.logoColor}
+                logoImageUrl={editForm.logoImageUrl}
+                restaurantId={editingRestaurant.id}
+                disabled={editSaving}
+                onChange={(nextUrl) =>
+                  setEditForm((prev) => ({ ...prev, logoImageUrl: nextUrl }))
+                }
+              />
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                 <div>
                   <label htmlFor="edit-r-name" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -660,19 +732,30 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                   </select>
                 </div>
               </div>
+              {editError && (
+                <div
+                  role="alert"
+                  className="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700"
+                >
+                  {editError}
+                </div>
+              )}
+
               <div className="pt-3 flex items-center justify-end gap-2.5 border-t border-slate-100 shrink-0">
                 <button
                   type="button"
+                  disabled={editSaving}
                   onClick={() => setEditingRestaurant(null)}
-                  className="px-4 py-2 min-h-[44px] text-sm font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                  className="px-4 py-2 min-h-[44px] text-sm font-medium text-slate-600 hover:text-slate-900 disabled:opacity-50 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer"
+                  disabled={editSaving}
+                  className="px-4 py-2 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
                 >
-                  Save Changes
+                  {editSaving ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>

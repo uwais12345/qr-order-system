@@ -36,7 +36,7 @@ interface SuperAdminLayoutProps {
 const NAV_ITEMS: Array<{ id: SuperAdminSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'restaurants', label: 'Restaurants', icon: Building2 },
-  { id: 'subscriptions', label: 'Subscriptions', icon: CreditCard },
+  { id: 'subscriptions', label: 'Subscription Mgmt', icon: CreditCard },
   { id: 'reports', label: 'Platform Reports', icon: BarChart3 },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];

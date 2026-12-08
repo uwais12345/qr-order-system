@@ -508,3 +508,44 @@ test('mapBackendRestaurantToUi and mapBackendPlansToUi round-trip custom pricing
   assert.equal(rest.settings.currencyCode, 'USD');
   assert.equal(rest.settings.currencySymbol, '$');
 });
+
+test('mapBackendRestaurantToUi prefers publicId, clears removed logoUrl, and uses invoiceRef', () => {
+  const initial = mapBackendRestaurantToUi({
+    id: 'SR007',
+    publicId: 'SR007',
+    slug: 'lotus-kitchen',
+    name: 'Lotus Kitchen',
+    logoUrl: 'https://res.cloudinary.com/serveqr/image/upload/v1/lotus.png',
+    status: 'ACTIVE',
+    branches: [{ id: 'SR007-B1', name: 'Main Branch', city: 'Pune' }],
+    subscriptions: [
+      {
+        id: 'INV-SR007-1',
+        invoiceRef: 'INV-SR007-1',
+        status: 'ACTIVE',
+        billingCycle: 'MONTHLY',
+        paymentStatus: 'PAID',
+        plan: { id: 'PROFESSIONAL', code: 'PROFESSIONAL', name: 'Professional', price: '4499.00' },
+      },
+    ],
+  });
+
+  assert.equal(initial.id, 'SR007');
+  assert.equal(initial.branches[0].restaurantId, 'SR007');
+  assert.equal(initial.logoImageUrl, 'https://res.cloudinary.com/serveqr/image/upload/v1/lotus.png');
+  assert.equal(initial.subscriptionBillingHistory[0].id, 'INV-SR007-1');
+
+  const clearedLogo = mapBackendRestaurantToUi(
+    {
+      id: 'SR007',
+      publicId: 'SR007',
+      slug: 'lotus-kitchen',
+      name: 'Lotus Kitchen',
+      logoUrl: null,
+      status: 'ACTIVE',
+    },
+    initial
+  );
+
+  assert.equal(clearedLogo.logoImageUrl, undefined);
+});

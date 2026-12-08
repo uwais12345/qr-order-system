@@ -521,7 +521,9 @@ describe('OTP Verification End-to-End Scenarios', () => {
     expect(auditLogs.at(-1)?.metadata?.emailVerified).toBe(true);
 
     // Clear newly created user so duplicate-email 409 doesn't mask verificationId replay guard
-    users.delete(createdRes.body.data.owner.id);
+    for (const [uid, u] of users.entries()) {
+      if (u.email === 'priya@greenleaf.in') users.delete(uid);
+    }
 
     // Replaying the same verificationId is blocked with 400
     const replayRes = await request(app)

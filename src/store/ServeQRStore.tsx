@@ -89,6 +89,35 @@ export type { AuthSession };
 
 const DEFAULT_AUTH: AuthSession = DEFAULT_AUTH_SESSION;
 
+const INTERNAL_ERR_PATTERN =
+  /(prisma|postgres|sql|stack|econnrefused|syntax error|unexpected token|relation "|column ")/i;
+
+function getFriendlyStoreError(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message.trim()) {
+    const msg = err.message.trim();
+    return INTERNAL_ERR_PATTERN.test(msg) ? fallback : msg;
+  }
+  return fallback;
+}
+
+function generatePublicRestaurantId(
+  restaurants: { id: string }[],
+  fallbackSeq: number
+): string {
+  let maxNum = 0;
+  for (const r of restaurants) {
+    const match = /^SR(\d+)$/i.exec(r.id);
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxNum) {
+        maxNum = n;
+      }
+    }
+  }
+  const nextNum = Math.max(maxNum + 1, Math.max(1, fallbackSeq - 1000));
+  return `SR${String(nextNum).padStart(3, '0')}`;
+}
+
 export interface CreateRestaurantInput {
   name: string;
   logoText: string;
@@ -106,8 +135,6 @@ export interface CreateRestaurantInput {
   ownerEmail: string;
   ownerPhone: string;
   accountStatus?: RestaurantStatus;
-  emailVerified?: boolean;
-  emailVerificationId?: string;
   subscriptionPlan: SubscriptionPlan;
   billingCycle: BillingCycle;
   customMonthlyPriceInr?: number;
@@ -200,17 +227,23 @@ interface ServeQRContextValue {
     payload?: { currentPassword: string; newPassword: string }
   ) => Promise<{ ok: boolean; error?: string }>;
   createRestaurant: (input: CreateRestaurantInput) => Promise<Restaurant>;
-  updateRestaurantStatus: (restaurantId: string, status: RestaurantStatus) => void;
-  updateSubscriptionStatus: (restaurantId: string, status: SubscriptionStatus) => void;
+  updateRestaurantStatus: (
+    restaurantId: string,
+    status: RestaurantStatus
+  ) => Promise<{ ok: boolean; error?: string }>;
+  updateSubscriptionStatus: (
+    restaurantId: string,
+    status: SubscriptionStatus
+  ) => Promise<{ ok: boolean; error?: string }>;
   updateRestaurantBilling: (
     restaurantId: string,
     billing: UpdateRestaurantBillingInput
-  ) => void;
+  ) => Promise<{ ok: boolean; error?: string }>;
   updateStandardPlanPrices: (
     planName: SubscriptionPlan,
     monthlyPriceInr: number,
     annualPriceInr: number
-  ) => void;
+  ) => Promise<{ ok: boolean; error?: string }>;
   updateRestaurantBranding: (
     restaurantId: string,
     branding: { name?: string; logoImageUrl?: string | null }
@@ -221,6 +254,7 @@ interface ServeQRContextValue {
       Pick<
         Restaurant,
         | 'name'
+        | 'logoImageUrl'
         | 'businessType'
         | 'email'
         | 'phone'
@@ -237,7 +271,7 @@ interface ServeQRContextValue {
         | 'subscriptionStatus'
       >
     >
-  ) => void;
+  ) => Promise<{ ok: boolean; error?: string }>;
   updateBranchInfo: (
     restaurantId: string,
     branchId: string,
@@ -742,7 +776,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
           });
           return { ok: true };
         } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Failed to save platform settings';
+          const msg = getFriendlyStoreError(err, 'Failed to save platform settings.');
           setBackendError(msg);
           return { ok: false, error: msg };
         }
@@ -937,7 +971,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
       }
     } catch (err) {
-      setBackendError(err instanceof Error ? err.message : 'Failed to synchronize with server');
+      setBackendError(getFriendlyStoreError(err, 'Failed to synchronize with server. Please try again.'));
     } finally {
       setBackendSyncing(false);
     }
@@ -1207,7 +1241,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const createRestaurant = useCallback(
     async (input: CreateRestaurantInput): Promise<Restaurant> => {
       const seq = state.nextRestaurantSeq;
-      const restaurantId = generateRestaurantId(seq);
+      const restaurantId = generatePublicRestaurantId(state.restaurants, seq);
       const baseSlug = slugifyRestaurantName(input.name);
       const existingSlugs = new Set(state.restaurants.map((r) => r.slug));
       const slug = existingSlugs.has(baseSlug) ? `${baseSlug}-${seq}` : baseSlug;
@@ -1236,7 +1270,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
           const res = await serveqrApi.superAdmin.createRestaurant({
             name: input.name.trim(),
             slug,
-            logoUrl: input.logoImageUrl ?? null,
+            logoUrl: input.logoImageUrl?.trim() ? input.logoImageUrl.trim() : null,
             businessType: input.businessType.trim(),
             contactEmail: input.email.trim(),
             contactPhone: input.phone.trim(),
@@ -1257,7 +1291,6 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
             ...(range.startsAt ? { subscriptionStartsAt: range.startsAt } : {}),
             ...(range.endsAt ? { subscriptionEndsAt: range.endsAt } : {}),
             subscriptionPaymentStatus: 'PAID',
-            ...(input.emailVerificationId ? { emailVerificationId: input.emailVerificationId } : {}),
           });
 
           const createdMapped = mapBackendRestaurantToUi(res.restaurant);
@@ -1268,9 +1301,9 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
           void refreshFromBackend();
           return createdMapped;
         } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Failed to create restaurant';
+          const msg = getFriendlyStoreError(err, 'Unable to create restaurant workspace. Please try again.');
           setBackendError(msg);
-          throw err;
+          throw new Error(msg);
         }
       }
 
@@ -1329,7 +1362,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         inviteToken: generateInviteToken(restaurantId),
         inviteSetupCompleted: false,
         mustChangePassword: true,
-        emailVerified: input.emailVerified ?? true,
+        emailVerified: true,
         branches: [
           {
             id: branchId,
@@ -1374,7 +1407,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
             timestamp: new Date().toISOString(),
             restaurantName: newRestaurant.name,
             action: 'Restaurant Workspace Created',
-            detail: `${newRestaurant.id} provisioned on ${newRestaurant.subscriptionPlan} (${newRestaurant.billingCycle}) — Email verified`,
+            detail: `${newRestaurant.id} provisioned on ${newRestaurant.subscriptionPlan} (${newRestaurant.billingCycle})`,
           },
           ...prev.activities,
         ],
@@ -1398,7 +1431,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const updateRestaurantStatus = useCallback(
-    (restaurantId: string, status: RestaurantStatus) => {
+    async (restaurantId: string, status: RestaurantStatus): Promise<{ ok: boolean; error?: string }> => {
       commitState((prev) => {
         const target = prev.restaurants.find((r) => r.id === restaurantId);
         return {
@@ -1431,23 +1464,30 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       });
 
       if (backendMode && auth.superAdminLoggedIn) {
-        void serveqrApi.superAdmin
-          .updateRestaurant(restaurantId, {
+        try {
+          await serveqrApi.superAdmin.updateRestaurant(restaurantId, {
             status: status === 'Active' ? 'ACTIVE' : 'INACTIVE',
             accountStatus: mapUiAccountStatusToBackend(status),
-          })
-          .then(() => refreshFromBackend())
-          .catch((err) => {
-            setBackendError(err instanceof Error ? err.message : 'Failed to update restaurant status');
-            void refreshFromBackend();
           });
+          await refreshFromBackend();
+          return { ok: true };
+        } catch (err) {
+          const msg = getFriendlyStoreError(err, 'Failed to update restaurant status.');
+          setBackendError(msg);
+          void refreshFromBackend();
+          return { ok: false, error: msg };
+        }
       }
+      return { ok: true };
     },
     [auth.superAdminLoggedIn, backendMode, commitState, refreshFromBackend]
   );
 
   const updateSubscriptionStatus = useCallback(
-    (restaurantId: string, subscriptionStatus: SubscriptionStatus) => {
+    async (
+      restaurantId: string,
+      subscriptionStatus: SubscriptionStatus
+    ): Promise<{ ok: boolean; error?: string }> => {
       const target = state.restaurants.find((r) => r.id === restaurantId);
       commitState((prev) => {
         const matched = prev.restaurants.find((r) => r.id === restaurantId);
@@ -1482,31 +1522,41 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         };
       });
 
-      if (backendMode && auth.superAdminLoggedIn && target) {
-        const planId = planIdsByCodeRef.current[target.subscriptionPlan.toUpperCase()];
-        if (planId) {
-          void serveqrApi.superAdmin
-            .assignSubscription(restaurantId, {
-              planId,
-              status: mapUiSubscriptionStatusToBackend(subscriptionStatus),
-              billingCycle: target.billingCycle === 'Annual' ? 'ANNUAL' : 'MONTHLY',
-              customMonthlyPrice: target.customMonthlyPriceInr,
-              customAnnualPrice: target.customAnnualPriceInr,
-              paymentStatus: target.subscriptionPaymentStatus.toUpperCase(),
-            })
-            .then(() => refreshFromBackend())
-            .catch((err) => {
-              setBackendError(err instanceof Error ? err.message : 'Failed to update subscription status');
-              void refreshFromBackend();
-            });
+      if (backendMode && auth.superAdminLoggedIn) {
+        if (!target) {
+          return { ok: false, error: 'Restaurant record not found. Please sync and try again.' };
+        }
+        const planCode = target.subscriptionPlan.toUpperCase();
+        const planId = planIdsByCodeRef.current[planCode];
+        try {
+          await serveqrApi.superAdmin.assignSubscription(restaurantId, {
+            ...(planId ? { planId } : {}),
+            planCode,
+            status: mapUiSubscriptionStatusToBackend(subscriptionStatus),
+            billingCycle: target.billingCycle === 'Annual' ? 'ANNUAL' : 'MONTHLY',
+            customMonthlyPrice: target.customMonthlyPriceInr,
+            customAnnualPrice: target.customAnnualPriceInr,
+            paymentStatus: target.subscriptionPaymentStatus.toUpperCase(),
+          });
+          await refreshFromBackend();
+          return { ok: true };
+        } catch (err) {
+          const msg = getFriendlyStoreError(err, 'Failed to update subscription status.');
+          setBackendError(msg);
+          void refreshFromBackend();
+          return { ok: false, error: msg };
         }
       }
+      return { ok: true };
     },
     [auth.superAdminLoggedIn, backendMode, commitState, refreshFromBackend, state.restaurants]
   );
 
   const updateRestaurantBilling = useCallback(
-    (restaurantId: string, billing: UpdateRestaurantBillingInput) => {
+    async (
+      restaurantId: string,
+      billing: UpdateRestaurantBillingInput
+    ): Promise<{ ok: boolean; error?: string }> => {
       commitState((prev) => {
         const target = prev.restaurants.find((r) => r.id === restaurantId);
         const planCfg = getPlanConfig(billing.subscriptionPlan, prev.planCatalog);
@@ -1523,7 +1573,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
           restaurants: prev.restaurants.map((r) => {
             if (r.id !== restaurantId) return r;
             const nextInvoice = {
-              id: `INV-SUB-${r.id.replace('RST-', '')}-${r.subscriptionBillingHistory.length + 1}`,
+              id: `INV-SUB-${r.id.replace(/^(RST-|SR)/i, '')}-${r.subscriptionBillingHistory.length + 1}`,
               date: new Date().toISOString().slice(0, 10),
               description:
                 billing.invoiceNote?.trim() ||
@@ -1573,38 +1623,46 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       });
 
       if (backendMode && auth.superAdminLoggedIn) {
-        const planId = planIdsByCodeRef.current[billing.subscriptionPlan.toUpperCase()];
-        if (planId) {
-          const { startsAt, endsAt } = buildIsoRangeFromDates(
-            billing.subscriptionStartDate,
-            billing.subscriptionExpiryDate
-          );
-          void serveqrApi.superAdmin
-            .assignSubscription(restaurantId, {
-              planId,
-              status: mapUiSubscriptionStatusToBackend(billing.subscriptionStatus),
-              billingCycle: billing.billingCycle === 'Annual' ? 'ANNUAL' : 'MONTHLY',
-              customMonthlyPrice: billing.customMonthlyPriceInr,
-              customAnnualPrice: billing.customAnnualPriceInr,
-              paymentStatus: billing.subscriptionPaymentStatus.toUpperCase(),
-              ...(startsAt ? { startsAt } : {}),
-              ...(endsAt ? { endsAt } : {}),
-              providerReference: billing.invoiceNote?.trim() || null,
-            })
-            .then(() => refreshFromBackend())
-            .catch((err) => {
-              setBackendError(err instanceof Error ? err.message : 'Failed to assign subscription');
-              void refreshFromBackend();
-            });
+        const planCode = billing.subscriptionPlan.toUpperCase();
+        const planId = planIdsByCodeRef.current[planCode];
+        const { startsAt, endsAt } = buildIsoRangeFromDates(
+          billing.subscriptionStartDate,
+          billing.subscriptionExpiryDate
+        );
+        try {
+          await serveqrApi.superAdmin.assignSubscription(restaurantId, {
+            ...(planId ? { planId } : {}),
+            planCode,
+            status: mapUiSubscriptionStatusToBackend(billing.subscriptionStatus),
+            billingCycle: billing.billingCycle === 'Annual' ? 'ANNUAL' : 'MONTHLY',
+            customMonthlyPrice: billing.customMonthlyPriceInr,
+            customAnnualPrice: billing.customAnnualPriceInr,
+            paymentStatus: billing.subscriptionPaymentStatus.toUpperCase(),
+            ...(startsAt ? { startsAt } : {}),
+            ...(endsAt ? { endsAt } : {}),
+            providerReference: billing.invoiceNote?.trim() || null,
+          });
+          await refreshFromBackend();
+          return { ok: true };
+        } catch (err) {
+          const msg = getFriendlyStoreError(err, 'Failed to update restaurant subscription.');
+          setBackendError(msg);
+          void refreshFromBackend();
+          return { ok: false, error: msg };
         }
       }
+      return { ok: true };
     },
     [auth.superAdminLoggedIn, backendMode, commitState, refreshFromBackend]
   );
 
   // Business Rule: Editing standard plan prices NEVER overwrites existing restaurants' custom prices.
   const updateStandardPlanPrices = useCallback(
-    (planName: SubscriptionPlan, monthlyPriceInr: number, annualPriceInr: number) => {
+    async (
+      planName: SubscriptionPlan,
+      monthlyPriceInr: number,
+      annualPriceInr: number
+    ): Promise<{ ok: boolean; error?: string }> => {
       commitState((prev) => ({
         ...prev,
         planCatalog: updateCatalogPlanPriceWithoutMutatingTenants(
@@ -1626,20 +1684,23 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }));
 
       if (backendMode && auth.superAdminLoggedIn) {
-        const planId = planIdsByCodeRef.current[planName.toUpperCase()];
-        if (planId) {
-          void serveqrApi.superAdmin
-            .updatePlan(planId, {
-              price: monthlyPriceInr,
-              annualPrice: annualPriceInr,
-            })
-            .then(() => refreshFromBackend())
-            .catch((err) => {
-              setBackendError(err instanceof Error ? err.message : 'Failed to update plan pricing');
-              void refreshFromBackend();
-            });
+        const planCode = planName.toUpperCase();
+        const planIdentifier = planIdsByCodeRef.current[planCode] ?? planCode;
+        try {
+          await serveqrApi.superAdmin.updatePlan(planIdentifier, {
+            price: monthlyPriceInr,
+            annualPrice: annualPriceInr,
+          });
+          await refreshFromBackend();
+          return { ok: true };
+        } catch (err) {
+          const msg = getFriendlyStoreError(err, 'Failed to update plan pricing.');
+          setBackendError(msg);
+          void refreshFromBackend();
+          return { ok: false, error: msg };
         }
       }
+      return { ok: true };
     },
     [auth.superAdminLoggedIn, backendMode, commitState, refreshFromBackend]
   );
@@ -1681,12 +1742,13 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const updateRestaurantProfile = useCallback(
-    (
+    async (
       restaurantId: string,
       updates: Partial<
         Pick<
           Restaurant,
           | 'name'
+          | 'logoImageUrl'
           | 'businessType'
           | 'email'
           | 'phone'
@@ -1703,7 +1765,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
           | 'subscriptionStatus'
         >
       >
-    ) => {
+    ): Promise<{ ok: boolean; error?: string }> => {
       commitState((prev) => ({
         ...prev,
         restaurants: prev.restaurants.map((r) => {
@@ -1714,9 +1776,16 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
             updates.subscriptionPlan ?? r.subscriptionPlan,
             prev.planCatalog
           );
+          const nextLogoImageUrl =
+            updates.logoImageUrl === undefined
+              ? r.logoImageUrl
+              : updates.logoImageUrl?.trim()
+              ? updates.logoImageUrl.trim()
+              : undefined;
           return {
             ...r,
             ...updates,
+            logoImageUrl: nextLogoImageUrl,
             ...(planChanged && !r.hasCustomPricing
               ? {
                   monthlyPriceInr: planCfg.monthlyPriceInr,
@@ -1732,10 +1801,16 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (auth.superAdminLoggedIn) {
           const payload: Record<string, unknown> = {};
           if (updates.name?.trim()) payload.name = updates.name.trim();
+          if (updates.logoImageUrl !== undefined) {
+            payload.logoUrl = updates.logoImageUrl?.trim() ? updates.logoImageUrl.trim() : null;
+          }
           if (updates.businessType?.trim()) payload.businessType = updates.businessType.trim();
           if (updates.email?.trim()) payload.contactEmail = updates.email.trim();
           if (updates.phone?.trim()) payload.contactPhone = updates.phone.trim();
+          if (updates.address?.trim()) payload.addressLine1 = updates.address.trim();
           if (updates.city?.trim()) payload.city = updates.city.trim();
+          if (updates.state?.trim()) payload.state = updates.state.trim();
+          if (updates.postalCode?.trim()) payload.pincode = updates.postalCode.trim();
           if (updates.ownerName?.trim()) payload.ownerName = updates.ownerName.trim();
           if (updates.ownerEmail?.trim()) payload.ownerEmail = updates.ownerEmail.trim();
           if (updates.ownerPhone?.trim()) payload.ownerPhone = updates.ownerPhone.trim();
@@ -1746,25 +1821,30 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
             payload.billingCycle = updates.billingCycle === 'Annual' ? 'ANNUAL' : 'MONTHLY';
           }
           if (Object.keys(payload).length > 0) {
-            void serveqrApi.superAdmin
-              .updateRestaurant(restaurantId, payload)
-              .then(() => refreshFromBackend())
-              .catch((err) => {
-                setBackendError(
-                  err instanceof Error ? err.message : 'Failed to save restaurant profile'
-                );
-                void refreshFromBackend();
-              });
+            try {
+              await serveqrApi.superAdmin.updateRestaurant(restaurantId, payload);
+              await refreshFromBackend();
+              return { ok: true };
+            } catch (err) {
+              const msg = getFriendlyStoreError(err, 'Failed to save restaurant profile.');
+              setBackendError(msg);
+              void refreshFromBackend();
+              return { ok: false, error: msg };
+            }
           }
         } else if (updates.name?.trim()) {
-          void serveqrApi.restaurant
-            .updateProfile(restaurantId, { name: updates.name.trim() })
-            .catch((err) => {
-              setBackendError(err instanceof Error ? err.message : 'Failed to save restaurant profile');
-              void refreshFromBackend();
-            });
+          try {
+            await serveqrApi.restaurant.updateProfile(restaurantId, { name: updates.name.trim() });
+            return { ok: true };
+          } catch (err) {
+            const msg = getFriendlyStoreError(err, 'Failed to save restaurant profile.');
+            setBackendError(msg);
+            void refreshFromBackend();
+            return { ok: false, error: msg };
+          }
         }
       }
+      return { ok: true };
     },
     [auth.superAdminLoggedIn, backendMode, commitState, refreshFromBackend]
   );

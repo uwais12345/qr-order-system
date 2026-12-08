@@ -81,6 +81,9 @@ const envSchema = z
     RAZORPAY_KEY_ID: z.string().optional().default('rzp_test_placeholder'),
     RAZORPAY_KEY_SECRET: z.string().optional().default('placeholder_secret'),
     RAZORPAY_WEBHOOK_SECRET: z.string().optional().default('placeholder_webhook_secret'),
+    RAZORPAY_SUBSCRIPTION_KEY_ID: z.string().trim().optional().default(''),
+    RAZORPAY_SUBSCRIPTION_KEY_SECRET: z.string().trim().optional().default(''),
+    RAZORPAY_SUBSCRIPTION_WEBHOOK_SECRET: z.string().trim().optional().default(''),
 
     CLOUDINARY_CLOUD_NAME: z.string().trim().optional().default(''),
     CLOUDINARY_API_KEY: z.string().trim().optional().default(''),
@@ -200,7 +203,47 @@ const envSchema = z
       });
     }
 
+    const subRzpSetCount = [
+      data.RAZORPAY_SUBSCRIPTION_KEY_ID,
+      data.RAZORPAY_SUBSCRIPTION_KEY_SECRET,
+    ].filter(Boolean).length;
+    if (subRzpSetCount === 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['RAZORPAY_SUBSCRIPTION_KEY_ID'],
+        message:
+          'RAZORPAY_SUBSCRIPTION_KEY_ID and RAZORPAY_SUBSCRIPTION_KEY_SECRET must both be set together',
+      });
+    }
+
     if (data.NODE_ENV !== 'production') return;
+
+    if (data.RAZORPAY_SUBSCRIPTION_KEY_ID && data.RAZORPAY_SUBSCRIPTION_KEY_SECRET) {
+      if (
+        containsPlaceholderMarker(data.RAZORPAY_SUBSCRIPTION_KEY_ID) ||
+        (!data.RAZORPAY_SUBSCRIPTION_KEY_ID.startsWith('rzp_live_') &&
+          !data.RAZORPAY_SUBSCRIPTION_KEY_ID.startsWith('rzp_test_'))
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['RAZORPAY_SUBSCRIPTION_KEY_ID'],
+          message:
+            'RAZORPAY_SUBSCRIPTION_KEY_ID must be a valid non-placeholder Razorpay key in production',
+        });
+      }
+      if (
+        data.RAZORPAY_SUBSCRIPTION_KEY_SECRET.length < 16 ||
+        containsPlaceholderMarker(data.RAZORPAY_SUBSCRIPTION_KEY_SECRET) ||
+        !hasSufficientEntropy(data.RAZORPAY_SUBSCRIPTION_KEY_SECRET, 8)
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['RAZORPAY_SUBSCRIPTION_KEY_SECRET'],
+          message:
+            'RAZORPAY_SUBSCRIPTION_KEY_SECRET must be a valid non-placeholder secret in production',
+        });
+      }
+    }
 
     if (
       data.OTP_PEPPER &&

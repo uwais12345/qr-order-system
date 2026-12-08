@@ -19,6 +19,7 @@ import {
   SuperAdminSettingsView,
   SuperAdminSubscriptionsView,
 } from './SubscriptionsAndReports';
+import { SuperAdminErrorBoundary } from './SuperAdminErrorBoundary';
 import { adminPageTransitionVariants } from '../../components/common/motionTokens';
 
 interface SuperAdminModuleProps {
@@ -97,7 +98,7 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({ pathname, on
     : section === 'restaurants'
     ? 'Restaurants'
     : section === 'subscriptions'
-    ? 'Subscriptions'
+    ? 'Subscription Management'
     : section === 'reports'
     ? 'Platform Reports'
     : 'Settings';
@@ -117,65 +118,75 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({ pathname, on
         onLogout={handleLogout}
         onGoHome={() => onNavigate('/')}
       >
-        {inspectingRestaurantId ? (
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={`inspect-${inspectingRestaurantId}`}
-              variants={adminPageTransitionVariants}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="w-full"
-            >
-              <RestaurantInspectionView
-                restaurantId={inspectingRestaurantId}
-                onBack={() => onNavigate(getSuperAdminSectionPath('restaurants'))}
-              />
-            </motion.div>
-          </AnimatePresence>
-        ) : (
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={section}
-              variants={adminPageTransitionVariants}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="w-full"
-            >
-              {section === 'dashboard' ? (
-                <SuperAdminDashboard
-                  onOpenAddRestaurant={() => setShowAddWizard(true)}
-                  onInspectRestaurant={(r) => onNavigate(getSuperAdminRestaurantPath(r.id))}
-                  onViewAllRestaurants={() =>
-                    onNavigate(getSuperAdminSectionPath('restaurants'))
-                  }
+        <SuperAdminErrorBoundary
+          resetKey={inspectingRestaurantId ?? section}
+          onReset={() => {
+            onNavigate(getSuperAdminSectionPath('dashboard'));
+            clearBackendError();
+          }}
+        >
+          {inspectingRestaurantId ? (
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={`inspect-${inspectingRestaurantId}`}
+                variants={adminPageTransitionVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="w-full"
+              >
+                <RestaurantInspectionView
+                  restaurantId={inspectingRestaurantId}
+                  onBack={() => onNavigate(getSuperAdminSectionPath('restaurants'))}
                 />
-              ) : section === 'restaurants' ? (
-                <RestaurantsView
-                  onOpenAddRestaurant={() => setShowAddWizard(true)}
-                  onInspectRestaurant={(r) => onNavigate(getSuperAdminRestaurantPath(r.id))}
-                />
-              ) : section === 'subscriptions' ? (
-                <SuperAdminSubscriptionsView />
-              ) : section === 'reports' ? (
-                <SuperAdminReportsView />
-              ) : (
-                <SuperAdminSettingsView />
-              )}
-            </motion.div>
-          </AnimatePresence>
-        )}
+              </motion.div>
+            </AnimatePresence>
+          ) : (
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={section}
+                variants={adminPageTransitionVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="w-full"
+              >
+                {section === 'dashboard' ? (
+                  <SuperAdminDashboard
+                    onOpenAddRestaurant={() => setShowAddWizard(true)}
+                    onInspectRestaurant={(r) => onNavigate(getSuperAdminRestaurantPath(r.id))}
+                    onViewAllRestaurants={() =>
+                      onNavigate(getSuperAdminSectionPath('restaurants'))
+                    }
+                  />
+                ) : section === 'restaurants' ? (
+                  <RestaurantsView
+                    onOpenAddRestaurant={() => setShowAddWizard(true)}
+                    onInspectRestaurant={(r) => onNavigate(getSuperAdminRestaurantPath(r.id))}
+                  />
+                ) : section === 'subscriptions' ? (
+                  <SuperAdminSubscriptionsView />
+                ) : section === 'reports' ? (
+                  <SuperAdminReportsView />
+                ) : (
+                  <SuperAdminSettingsView />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          )}
+        </SuperAdminErrorBoundary>
       </SuperAdminLayout>
 
       {showAddWizard && (
-        <AddRestaurantWizard
-          onClose={() => setShowAddWizard(false)}
-          onCreated={(rest) => {
-            setShowAddWizard(false);
-            onNavigate(getSuperAdminRestaurantPath(rest.id));
-          }}
-        />
+        <SuperAdminErrorBoundary resetKey="wizard" onReset={() => setShowAddWizard(false)}>
+          <AddRestaurantWizard
+            onClose={() => setShowAddWizard(false)}
+            onCreated={(rest) => {
+              setShowAddWizard(false);
+              onNavigate(getSuperAdminRestaurantPath(rest.id));
+            }}
+          />
+        </SuperAdminErrorBoundary>
       )}
     </>
   );

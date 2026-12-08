@@ -1,5 +1,16 @@
-import React from 'react';
-import { AlertTriangle, CalendarDays, Check, CreditCard, LockKeyhole, ReceiptText } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  Calendar,
+  CheckCircle2,
+  CreditCard,
+  Loader2,
+  ReceiptText,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+  XCircle,
+} from 'lucide-react';
 import {
   computeSubscriptionValidity,
   formatCurrency,
@@ -8,7 +19,15 @@ import {
 } from '../../domain/serveqrLogic';
 import type { Restaurant, SubscriptionPaymentStatus } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
+import { isBackendApiEnabled, serveqrApi } from '../../services/apiClient';
+import { openRazorpayCheckout } from '../../services/razorpayCheckout';
+import type {
+  BillingInvoiceDto,
+  TenantBillingSummaryDto,
+} from '../../services/subscriptionInvoice';
 import { StatusLabel } from '../../components/StatusText';
+import { SubscriptionInvoiceModal } from '../../components/SubscriptionInvoiceModal';
+import { useConfirm } from '../../components/common/ConfirmDialog';
 
 interface RestaurantSubscriptionViewProps {
   restaurant: Restaurant;
@@ -54,7 +73,48 @@ const PaymentStatus: React.FC<{ status: SubscriptionPaymentStatus; dark?: boolea
 export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProps> = ({
   restaurant,
 }) => {
-  const { state } = useServeQR();
+  const { state, refreshFromBackend } = useServeQR();
+  const { confirm } = useConfirm();
+  const backendMode = isBackendApiEnabled();
+
+  const [billingSummary, setBillingSummary] = useState<TenantBillingSummaryDto | null>(null);
+  const [loadingBilling, setLoadingBilling] = useState(false);
+  const [selectedCycle, setSelectedCycle] = useState<'MONTHLY' | 'ANNUAL'>(
+    restaurant.billingCycle === 'Annual' ? 'ANNUAL' : 'MONTHLY'
+  );
+  const [paying, setPaying] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+
+  const [activeInvoice, setActiveInvoice] = useState<BillingInvoiceDto | null>(null);
+  const [invoiceLoading, setInvoiceLoading] = useState(false);
+  const [invoiceError, setInvoiceError] = useState<string | null>(null);
+
+  const loadBillingSummary = useCallback(async () => {
+    if (!backendMode || !restaurant.id) return;
+    setLoadingBilling(true);
+    try {
+      const data = await serveqrApi.billing.getTenantBilling(restaurant.id);
+      setBillingSummary(data);
+      if (data.currentSubscription?.billingCycle === 'ANNUAL') {
+        setSelectedCycle('ANNUAL');
+      } else if (data.currentSubscription?.billingCycle === 'MONTHLY') {
+        setSelectedCycle('MONTHLY');
+      }
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to load subscription billing summary.'
+      );
+    } finally {
+      setLoadingBilling(false);
+    }
+  }, [backendMode, restaurant.id]);
+
+  useEffect(() => {
+    void loadBillingSummary();
+  }, [loadBillingSummary]);
+
   const planConfig = getPlanConfig(restaurant.subscriptionPlan, state.planCatalog);
   const now = new Date();
   const validity = computeSubscriptionValidity(
@@ -62,365 +122,656 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
     restaurant.subscriptionExpiryDate,
     now
   );
-  const pricing = getEffectiveSubscriptionAmount(restaurant);
+  const fallbackPricing = getEffectiveSubscriptionAmount(restaurant);
+
+  const subInfo = billingSummary?.currentSubscription;
+  const gatewayInfo = billingSummary?.gateway;
+  const nextPayInfo = billingSummary?.nextPayment;
+
+  const monthlyRate = subInfo?.monthlyRateInr ?? restaurant.customMonthlyPriceInr ?? fallbackPricing.amountInr;
+  const annualRate = subInfo?.annualRateInr ?? restaurant.customAnnualPriceInr ?? monthlyRate * 10;
+  const payableAmountInr = selectedCycle === 'ANNUAL' ? annualRate : monthlyRate;
+  const nextBillingDateStr =
+    subInfo?.nextBillingAt?.slice(0, 10) ||
+    nextPayInfo?.dueDate?.slice(0, 10) ||
+    restaurant.subscriptionExpiryDate;
+  const paymentMethodOnFile =
+    subInfo?.paymentMethodLabel ||
+    (gatewayInfo?.onlinePaymentAvailable ? 'Razorpay (UPI / Card / NetBanking)' : 'Managed Billing');
+  const cancelAtPeriodEnd = Boolean(subInfo?.cancelAtPeriodEnd);
+
   const startMs = parseDateValue(restaurant.subscriptionStartDate);
   const expiryMs = parseDateValue(restaurant.subscriptionExpiryDate);
-  const hasValidTimeline = startMs !== null && expiryMs !== null && expiryMs > startMs;
-  const elapsedPct = hasValidTimeline
-    ? Math.max(0, Math.min(100, Math.round(((now.getTime() - startMs) / (expiryMs - startMs)) * 100)))
-    : null;
-  const remainingPct = elapsedPct === null ? null : 100 - elapsedPct;
-  const invoices = restaurant.subscriptionBillingHistory;
+  const totalDays =
+    startMs !== null && expiryMs !== null && expiryMs > startMs
+      ? Math.max(1, Math.round((expiryMs - startMs) / (24 * 60 * 60 * 1000)))
+      : 1;
+  const remainingPct = validity.isExpired
+    ? 0
+    : Math.max(0, Math.min(100, Math.round((validity.daysRemaining / totalDays) * 100)));
+
+  const handleOpenInvoice = async (invoiceNumber: string) => {
+    setActiveInvoice(null);
+    setInvoiceError(null);
+    if (!backendMode) {
+      setInvoiceError('Downloadable tax invoices require live backend mode.');
+      return;
+    }
+    setInvoiceLoading(true);
+    try {
+      const inv = await serveqrApi.billing.getTenantInvoice(restaurant.id, invoiceNumber);
+      setActiveInvoice(inv);
+    } catch (err) {
+      setInvoiceError(err instanceof Error ? err.message : 'Unable to load invoice details.');
+    } finally {
+      setInvoiceLoading(false);
+    }
+  };
+
+  const handlePaySubscription = async () => {
+    if (paying || !backendMode) return;
+    setActionError(null);
+    setActionNotice(null);
+    setPaying(true);
+
+    let createdOrderId: string | undefined;
+    try {
+      const orderSession = await serveqrApi.billing.createCheckoutOrder(restaurant.id, {
+        billingCycle: selectedCycle,
+      });
+      createdOrderId = orderSession.providerOrderId;
+
+      const checkoutResult = await openRazorpayCheckout({
+        keyId: orderSession.keyId,
+        amountPaise: orderSession.amountPaise,
+        currency: orderSession.currency,
+        restaurantName: orderSession.receiverName || 'ServeQR Platform Billing',
+        orderNumber: orderSession.invoiceNumber,
+        providerOrderId: orderSession.providerOrderId,
+        customerName: orderSession.prefill.name || restaurant.ownerName,
+        customerPhone: orderSession.prefill.contact || restaurant.ownerPhone,
+        customerEmail: orderSession.prefill.email || restaurant.ownerEmail,
+        description: `ServeQR ${orderSession.planName} (${
+          selectedCycle === 'ANNUAL' ? 'Annual' : 'Monthly'
+        }) Subscription`,
+      });
+
+      const verified = await serveqrApi.billing.verifyCheckoutPayment(restaurant.id, {
+        razorpayOrderId: checkoutResult.razorpayOrderId,
+        razorpayPaymentId: checkoutResult.razorpayPaymentId,
+        razorpaySignature: checkoutResult.razorpaySignature,
+      });
+
+      setActionNotice(
+        `Payment verified (${verified.payment.invoiceNumber}). Your subscription is active through ${
+          verified.subscription?.endsAt?.slice(0, 10) || 'the new billing cycle'
+        }.`
+      );
+      await Promise.all([loadBillingSummary(), refreshFromBackend()]);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Subscription payment was not completed.';
+      if (createdOrderId) {
+        void serveqrApi.billing
+          .recordPaymentFailure(restaurant.id, {
+            razorpayOrderId: createdOrderId,
+            failureReason: message,
+          })
+          .then(() => loadBillingSummary())
+          .catch(() => {});
+      }
+      setActionError(message);
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  const handleCancelOrResume = async (action: 'CANCEL_AT_PERIOD_END' | 'RESUME') => {
+    if (cancelling || !backendMode) return;
+    if (action === 'CANCEL_AT_PERIOD_END') {
+      const confirmed = await confirm({
+        title: 'Cancel Auto-Renewal?',
+        description: `Your ${restaurant.subscriptionPlan} plan will remain active until ${nextBillingDateStr} and will not auto-renew afterward.`,
+        variant: 'warning',
+        confirmLabel: 'Schedule Cancellation',
+        cancelLabel: 'Keep Subscription',
+      });
+      if (!confirmed) return;
+    }
+
+    setCancelling(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      await serveqrApi.billing.cancelOrResumeSubscription(restaurant.id, {
+        action,
+        reason:
+          action === 'CANCEL_AT_PERIOD_END'
+            ? 'Requested by Restaurant Owner via My Subscription'
+            : undefined,
+      });
+      setActionNotice(
+        action === 'CANCEL_AT_PERIOD_END'
+          ? `Subscription cancellation scheduled for ${nextBillingDateStr}.`
+          : 'Auto-renewal has been resumed for your workspace.'
+      );
+      await loadBillingSummary();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to update subscription renewal setting.'
+      );
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const paymentRows =
+    billingSummary?.paymentHistory && billingSummary.paymentHistory.length > 0
+      ? billingSummary.paymentHistory
+      : restaurant.subscriptionBillingHistory.map((inv) => ({
+          invoiceNumber: inv.id,
+          planCode: restaurant.subscriptionPlan.toUpperCase(),
+          planName: restaurant.subscriptionPlan,
+          billingCycle: inv.billingCycle.toUpperCase(),
+          amountInr: inv.amountInr,
+          currency: 'INR',
+          status: (inv.status === 'Paid' ? 'SUCCEEDED' : inv.status === 'Overdue' ? 'FAILED' : 'PENDING') as
+            | 'SUCCEEDED'
+            | 'FAILED'
+            | 'PENDING',
+          paymentMethod: 'PLATFORM_BILLED',
+          methodSummary: inv.description,
+          providerOrderRef: null,
+          providerPaymentRef: null,
+          failureReason: inv.status === 'Overdue' ? 'Payment overdue' : null,
+          periodStart: null,
+          periodEnd: null,
+          paidAt: inv.date,
+          failedAt: null,
+          createdAt: inv.date,
+        }));
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-7 rounded-2xl border border-stone-200 p-4 text-[#202938] sm:p-6">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0">
-          <nav aria-label="Breadcrumb" className="mb-2">
+    <div className="mx-auto w-full max-w-6xl space-y-6">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <nav aria-label="Breadcrumb" className="mb-1.5">
             <ol className="flex min-w-0 items-center gap-2 text-xs text-slate-500">
               <li className="max-w-[200px] truncate">{restaurant.name}</li>
               <li aria-hidden="true" className="text-slate-300">/</li>
-              <li aria-current="page" className="font-medium text-slate-700">My Plan</li>
+              <li aria-current="page" className="font-medium text-slate-700">My Subscription</li>
             </ol>
           </nav>
-          <h1 className="font-display text-2xl font-semibold tracking-tight text-[#161412] sm:text-[30px]">
-            My Plan
-          </h1>
-          <p className="mt-1 text-sm leading-6 text-slate-600">
-            Manage your restaurant subscription and billing information.
+          <h2 className="font-display text-2xl font-bold text-[#172B4D]">
+            My Subscription &amp; Billing
+          </h2>
+          <p className="text-sm text-slate-600 mt-0.5">
+            View your active ServeQR plan, next billing date, payment history, downloadable invoices,
+            and make instant Razorpay subscription payments for {restaurant.name}.
           </p>
         </div>
-        <span
-          aria-label="Subscription is read-only and managed by Super Admin"
-          className="inline-flex w-fit shrink-0 items-center gap-2 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600"
-        >
-          <LockKeyhole className="h-3.5 w-3.5 text-slate-500" />
-          Managed by Super Admin
-        </span>
-      </header>
+        {gatewayInfo?.receiverName && (
+          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#087F5B] self-start sm:self-auto whitespace-nowrap shrink-0">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            Billed by {gatewayInfo.receiverName}
+          </div>
+        )}
+      </div>
 
+      {/* Feedback Alerts */}
+      {actionError && (
+        <div
+          role="alert"
+          className="p-4 rounded-xl bg-red-50 border border-red-200 flex items-start gap-3 text-xs sm:text-sm text-red-900"
+        >
+          <XCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+          <div className="flex-1">
+            <p className="font-bold">Billing Action Attention Needed</p>
+            <p className="text-xs text-red-800 mt-0.5">{actionError}</p>
+          </div>
+        </div>
+      )}
+
+      {actionNotice && (
+        <div
+          role="status"
+          className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-3 text-xs sm:text-sm text-emerald-950"
+        >
+          <CheckCircle2 className="w-5 h-5 text-[#087F5B] shrink-0 mt-0.5" />
+          <p className="font-medium">{actionNotice}</p>
+        </div>
+      )}
+
+      {/* Inactive / Failed Payment / Cancel Scheduled Alert */}
       {!validity.isOrderAcceptanceAllowed ? (
         <div
           role="alert"
-          className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-3.5 text-sm"
+          className="p-4 rounded-xl bg-red-50 border border-red-200 flex items-start justify-between gap-3 flex-wrap"
         >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" />
-          <div>
-            <p className="font-semibold text-rose-950">
-              Subscription is {validity.effectiveStatus} — new QR ordering is paused
-            </p>
-            <p className="mt-1 text-xs leading-5 text-rose-900">
-              Your dashboard, historical orders, and reports remain accessible. Customer QR ordering
-              resumes when ServeQR Super Admin reactivates your subscription.
-            </p>
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+            <div className="text-sm">
+              <p className="font-bold text-red-900">
+                Subscription is {validity.effectiveStatus} — New QR Ordering Paused
+              </p>
+              <p className="text-xs text-red-800 mt-1 leading-relaxed">
+                Complete your subscription payment below to reactivate live QR ordering immediately
+                across all tables.
+              </p>
+            </div>
           </div>
+          {backendMode && gatewayInfo?.onlinePaymentAvailable && (
+            <button
+              type="button"
+              disabled={paying}
+              onClick={() => void handlePaySubscription()}
+              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-red-700 hover:bg-red-800 disabled:opacity-60 rounded-lg cursor-pointer shrink-0"
+            >
+              {paying ? 'Opening Checkout...' : `Pay ${formatCurrency(payableAmountInr)} Now`}
+            </button>
+          )}
         </div>
-      ) : validity.effectiveStatus === 'EXPIRING SOON' ? (
+      ) : nextPayInfo?.latestFailedInvoice && (
         <div
           role="status"
-          className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3.5 text-sm"
+          className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-start justify-between gap-3 flex-wrap"
         >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-          <div>
-            <p className="font-semibold text-amber-950">
-              Subscription expiring soon · {validity.validitySummary}
-            </p>
-            <p className="mt-1 text-xs leading-5 text-amber-900">
-              Contact your account administrator before{' '}
-              <span className="font-medium">{formatSubscriptionDate(restaurant.subscriptionExpiryDate)}</span>{' '}
-              to avoid an interruption to customer ordering.
-            </p>
-          </div>
-        </div>
-      ) : null}
-
-      <section
-        aria-labelledby="subscription-overview-title"
-        className="overflow-hidden rounded-2xl border border-[#383531] bg-[#161412] shadow-sm shadow-stone-900/[0.12]"
-      >
-        <div className="grid gap-7 px-5 py-6 sm:px-7 sm:py-7 md:grid-cols-[minmax(0,1fr)_minmax(250px,0.65fr)] md:gap-10">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-stone-400">
-                Current subscription
+          <div className="flex items-start gap-3">
+            <ShieldAlert className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div className="text-sm">
+              <p className="font-bold text-amber-950">
+                Last Payment Attempt Failed ({nextPayInfo.latestFailedInvoice.invoiceNumber})
               </p>
-              <StatusLabel colorScheme="restaurant" status={validity.effectiveStatus} badge className="rounded-full" />
-              {restaurant.hasCustomPricing && (
-                <span className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-stone-300">
-                  Custom rate
+              <p className="text-xs text-amber-900 mt-1">
+                {nextPayInfo.latestFailedInvoice.failureReason ||
+                  'Your most recent renewal charge failed. Retry payment with Razorpay to avoid service interruption.'}
+              </p>
+            </div>
+          </div>
+          {backendMode && gatewayInfo?.onlinePaymentAvailable && (
+            <button
+              type="button"
+              disabled={paying}
+              onClick={() => void handlePaySubscription()}
+              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 disabled:opacity-60 rounded-lg cursor-pointer shrink-0"
+            >
+              {paying ? 'Retrying...' : 'Retry Payment'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Membership & Payment Action Card */}
+      <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+        <div className="bg-[#172B4D] text-white px-6 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
+                My Plan
+              </span>
+              <StatusLabel status={validity.effectiveStatus} badge />
+              {(subInfo?.hasCustomPricing ?? restaurant.hasCustomPricing) && (
+                <span className="px-2 py-0.5 text-[11px] font-semibold rounded bg-white/15 text-white">
+                  Custom Rate
+                </span>
+              )}
+              {cancelAtPeriodEnd && (
+                <span className="px-2 py-0.5 text-[11px] font-semibold rounded bg-amber-400/20 text-amber-200 border border-amber-300/30">
+                  Cancels on {formatSubscriptionDate(nextBillingDateStr)}
                 </span>
               )}
             </div>
-            <h2
-              id="subscription-overview-title"
-              className="mt-3 font-display text-3xl font-semibold tracking-tight text-stone-50 sm:text-4xl"
-            >
-              {restaurant.subscriptionPlan}
-            </h2>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-stone-300">{planConfig.audience}</p>
+            <h3 className="font-display text-2xl font-bold mt-1.5">
+              ServeQR {subInfo?.planName ?? restaurant.subscriptionPlan}
+            </h3>
+            <p className="text-xs text-slate-300 mt-0.5">{planConfig.audience}</p>
           </div>
 
-          <div className="border-t border-white/10 pt-5 md:border-l md:border-t-0 md:pl-8 md:pt-0 md:text-right">
-            <p className="text-xs font-medium text-stone-400">Assigned subscription price</p>
-            <p className="mt-1 font-display text-3xl font-semibold tracking-tight text-stone-50 tabular-nums">
-              {formatCurrency(pricing.amountInr)}
-              <span className="ml-1 text-sm font-medium text-stone-400">{pricing.periodLabel}</span>
+          <div className="sm:text-right">
+            <p className="text-xs text-slate-300">
+              {selectedCycle === 'ANNUAL' ? 'Annual' : 'Monthly'} Subscription Rate
             </p>
-            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs md:justify-end">
-              <span className="inline-flex items-center gap-1.5 text-stone-300">
-                <CreditCard className="h-3.5 w-3.5 text-stone-500" />
-                {restaurant.billingCycle} billing
+            <p className="font-mono text-3xl font-bold text-white tabular-nums mt-0.5">
+              {formatCurrency(payableAmountInr)}
+              <span className="text-xs font-sans font-normal text-emerald-300">
+                {selectedCycle === 'ANNUAL' ? '/year' : '/month'}
               </span>
-              <PaymentStatus status={restaurant.subscriptionPaymentStatus} dark />
-            </div>
+            </p>
+            <p className="text-[11px] text-slate-300 mt-0.5">
+              Current Status: <span className="font-semibold text-white">{restaurant.subscriptionPaymentStatus}</span>
+            </p>
           </div>
         </div>
 
-        <dl className="grid grid-cols-1 border-t border-white/10 sm:grid-cols-3">
-          <div className="border-b border-white/10 px-5 py-4 sm:border-b-0 sm:px-7">
-            <dt className="text-xs text-stone-400">Subscription start</dt>
-            <dd className="mt-1.5 inline-flex items-center gap-2 text-sm font-medium text-stone-100">
-              <CalendarDays className="h-4 w-4 shrink-0 text-stone-500" />
-              {formatSubscriptionDate(restaurant.subscriptionStartDate)}
-            </dd>
-          </div>
-          <div className="border-b border-white/10 px-5 py-4 sm:border-b-0 sm:border-l sm:border-white/10 sm:px-7">
-            <dt className="text-xs text-stone-400">Renewal / expiry</dt>
-            <dd className="mt-1.5 inline-flex items-center gap-2 text-sm font-medium text-stone-100">
-              <CalendarDays className="h-4 w-4 shrink-0 text-stone-500" />
-              {formatSubscriptionDate(restaurant.subscriptionExpiryDate)}
-            </dd>
-          </div>
-          <div className="px-5 py-4 sm:border-l sm:border-white/10 sm:px-7">
-            <dt className="text-xs text-stone-400">Validity remaining</dt>
-            <dd
-              className={`mt-1.5 text-sm font-semibold ${
-                validity.isOrderAcceptanceAllowed ? 'text-emerald-400' : 'text-rose-300'
-              }`}
-            >
-              {validity.validitySummary}
-            </dd>
-          </div>
-        </dl>
-
-        <div className="border-t border-white/10 px-5 py-5 sm:px-7 sm:py-6">
-          <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-semibold text-stone-100">Subscription timeline</h3>
-              <p className="mt-1 text-xs text-stone-400">Current billing term</p>
+        <div className="p-4 sm:p-6 space-y-5">
+          {/* KPI Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <p className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                Next Billing Date
+              </p>
+              <p className="font-mono font-bold text-sm text-[#172B4D] mt-1 tabular-nums">
+                {nextBillingDateStr}
+              </p>
             </div>
-            <p className="text-xs font-semibold text-emerald-400">
-              {remainingPct === null ? 'Timeline unavailable' : `${remainingPct}% remaining`}
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <p className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                <CreditCard className="w-3.5 h-3.5 text-slate-400" />
+                Payment Method
+              </p>
+              <p className="font-semibold text-xs sm:text-sm text-[#172B4D] mt-1 truncate">
+                {paymentMethodOnFile}
+              </p>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <p className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                Current Term Start
+              </p>
+              <p className="font-mono font-bold text-sm text-[#172B4D] mt-1 tabular-nums">
+                {subInfo?.startsAt?.slice(0, 10) || restaurant.subscriptionStartDate}
+              </p>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <p className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
+                Remaining
+              </p>
+              <p
+                className={`font-mono font-bold text-sm mt-1 tabular-nums ${
+                  validity.isOrderAcceptanceAllowed ? 'text-[#087F5B]' : 'text-red-700'
+                }`}
+              >
+                {validity.validitySummary}
+              </p>
+            </div>
+          </div>
+
+          {/* Validity Progress Bar */}
+          <div>
+            <div className="flex items-center justify-between text-xs mb-1.5">
+              <span className="font-medium text-slate-600">Current Billing Term Validity</span>
+              <span className="font-mono font-semibold text-[#172B4D] tabular-nums">
+                {remainingPct}% remaining
+              </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  !validity.isOrderAcceptanceAllowed
+                    ? 'bg-red-500'
+                    : validity.effectiveStatus === 'EXPIRING SOON'
+                    ? 'bg-amber-500'
+                    : 'bg-[#087F5B]'
+                }`}
+                style={{ width: `${remainingPct}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Payment Sender Actions (Pay via Razorpay & Cancel/Resume) */}
+          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-xs font-bold text-[#172B4D]">
+                Pay or Renew Subscription via Razorpay
+              </p>
+              <p className="text-[11px] text-slate-600">
+                Choose billing frequency to pay with UPI, Card, or NetBanking directly to{' '}
+                <strong>{gatewayInfo?.receiverName || 'ServeQR Platform Billing'}</strong>.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <div className="inline-flex p-1 bg-white border border-slate-200 rounded-lg">
+                {(['MONTHLY', 'ANNUAL'] as const).map((cycle) => (
+                  <button
+                    key={cycle}
+                    type="button"
+                    onClick={() => setSelectedCycle(cycle)}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
+                      selectedCycle === cycle
+                        ? 'bg-[#172B4D] text-white'
+                        : 'text-slate-600 hover:text-[#172B4D]'
+                    }`}
+                  >
+                    {cycle === 'MONTHLY'
+                      ? `Monthly (${formatCurrency(monthlyRate)})`
+                      : `Annual (${formatCurrency(annualRate)})`}
+                  </button>
+                ))}
+              </div>
+
+              {backendMode ? (
+                <button
+                  type="button"
+                  disabled={paying || loadingBilling || !gatewayInfo?.onlinePaymentAvailable}
+                  onClick={() => void handlePaySubscription()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-50 rounded-lg cursor-pointer"
+                >
+                  {paying ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Opening Razorpay...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CreditCard className="w-4 h-4" />
+                      <span>Pay {formatCurrency(payableAmountInr)} Now</span>
+                    </>
+                  )}
+                </button>
+              ) : (
+                <span className="text-xs text-slate-500 font-medium">
+                  Connect live backend for Razorpay Checkout
+                </span>
+              )}
+
+              {backendMode && gatewayInfo?.allowSelfCancel && subInfo && (
+                cancelAtPeriodEnd ? (
+                  <button
+                    type="button"
+                    disabled={cancelling}
+                    onClick={() => void handleCancelOrResume('RESUME')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[42px] text-xs font-semibold text-[#087F5B] bg-white border border-emerald-300 hover:bg-emerald-50 rounded-lg cursor-pointer disabled:opacity-50"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Resume Auto-Renew
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={cancelling}
+                    onClick={() => void handleCancelOrResume('CANCEL_AT_PERIOD_END')}
+                    className="px-3.5 py-2.5 min-h-[42px] text-xs font-semibold text-red-700 bg-white border border-red-200 hover:bg-red-50 rounded-lg cursor-pointer disabled:opacity-50"
+                  >
+                    Cancel Subscription
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+
+          {/* Included Plan Features */}
+          <div className="pt-4 border-t border-slate-100">
+            <h4 className="font-display text-sm font-bold text-[#172B4D] mb-3">
+              Included in {subInfo?.planName ?? restaurant.subscriptionPlan} Plan
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {planConfig.features.map((feature) => (
+                <div
+                  key={feature}
+                  className="flex items-start gap-2 text-xs sm:text-sm text-slate-700"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-[#087F5B] shrink-0 mt-0.5" />
+                  <span>{feature}</span>
+                </div>
+              ))}
+            </div>
+            <p className="mt-4 text-xs text-slate-500 font-mono">
+              Plan Limits: Up to {planConfig.maxBranches} branch
+              {planConfig.maxBranches > 1 ? 'es' : ''} · {planConfig.maxTables} QR dining tables
             </p>
           </div>
-          {remainingPct === null ? (
-            <p className="text-xs text-stone-400">
-              Valid start and expiry dates are needed to display the billing timeline.
-            </p>
+        </div>
+      </section>
+
+      {/* Payment History & Invoices */}
+      <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <ReceiptText className="w-4 h-4 text-[#087F5B]" />
+            <h3 className="font-display text-base font-bold text-[#172B4D]">
+              Payment History &amp; Invoices
+            </h3>
+          </div>
+          <span className="text-xs text-slate-500">
+            {paymentRows.length} record{paymentRows.length === 1 ? '' : 's'}
+          </span>
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-100 text-xs font-semibold text-slate-500">
+                <th className="py-3 px-6">Invoice ID</th>
+                <th className="py-3 px-4">Date</th>
+                <th className="py-3 px-4">Plan &amp; Method</th>
+                <th className="py-3 px-4 text-right">Amount</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-6 text-right">Invoice</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {paymentRows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-xs text-slate-500">
+                    No subscription invoices recorded yet.
+                  </td>
+                </tr>
+              ) : (
+                paymentRows.map((inv) => (
+                  <tr key={inv.invoiceNumber}>
+                    <td className="py-3 px-6 font-mono text-xs font-semibold text-[#172B4D] whitespace-nowrap">
+                      {inv.invoiceNumber}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-xs text-slate-600 whitespace-nowrap tabular-nums">
+                      {(inv.paidAt || inv.failedAt || inv.createdAt).slice(0, 10)}
+                    </td>
+                    <td className="py-3 px-4 text-xs text-slate-700">
+                      <p className="font-semibold text-[#172B4D]">
+                        {inv.planName} ({inv.billingCycle === 'ANNUAL' ? 'Annual' : 'Monthly'})
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {inv.methodSummary || inv.paymentMethod}
+                        {inv.providerPaymentRef ? ` · ${inv.providerPaymentRef}` : ''}
+                      </p>
+                      {inv.failureReason && (
+                        <p className="text-[11px] text-red-600 mt-0.5">{inv.failureReason}</p>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono text-xs font-bold text-[#172B4D] whitespace-nowrap tabular-nums">
+                      {formatCurrency(inv.amountInr)}
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                          inv.status === 'SUCCEEDED'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : inv.status === 'FAILED'
+                            ? 'bg-red-50 text-red-700 border-red-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        {inv.status === 'SUCCEEDED' ? 'Paid' : inv.status}
+                      </span>
+                    </td>
+                    <td className="py-3 px-6 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => void handleOpenInvoice(inv.invoiceNumber)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#087F5B] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg cursor-pointer"
+                      >
+                        <ReceiptText className="w-3.5 h-3.5" />
+                        Download
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="block md:hidden divide-y divide-slate-100">
+          {paymentRows.length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-500">
+              No subscription invoices recorded yet.
+            </div>
           ) : (
-            <>
-              <div
-                role="img"
-                aria-label={`Subscription term: ${remainingPct}% remaining. Today is ${formatSubscriptionDate(
-                  now.toISOString().slice(0, 10)
-                )}.`}
-                className="relative h-2 rounded-full bg-white/10"
-              >
-                <div
-                  className="absolute inset-y-0 left-0 rounded-full bg-[#087F5B] transition-[width] duration-700 ease-out"
-                  style={{ width: `${elapsedPct}%` }}
-                />
-                <span
-                  aria-hidden="true"
-                  className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-white bg-[#087F5B] shadow-sm"
-                  style={{ left: `${elapsedPct}%` }}
-                />
+            paymentRows.map((inv) => (
+              <div key={inv.invoiceNumber} className="p-4 space-y-2 bg-white">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-semibold text-[#172B4D]">
+                    {inv.invoiceNumber}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                      inv.status === 'SUCCEEDED'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : inv.status === 'FAILED'
+                        ? 'bg-red-50 text-red-700 border-red-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                    }`}
+                  >
+                    {inv.status === 'SUCCEEDED' ? 'Paid' : inv.status}
+                  </span>
+                </div>
+                <div className="text-xs font-medium text-slate-800">
+                  {inv.planName} ({inv.billingCycle}) · {inv.methodSummary || inv.paymentMethod}
+                </div>
+                {inv.failureReason && <p className="text-xs text-red-600">{inv.failureReason}</p>}
+                <div className="flex items-center justify-between text-xs pt-1">
+                  <span className="font-mono text-sm font-bold text-[#172B4D]">
+                    {formatCurrency(inv.amountInr)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenInvoice(inv.invoiceNumber)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#087F5B] bg-emerald-50 border border-emerald-200 rounded-lg cursor-pointer"
+                  >
+                    <ReceiptText className="w-3.5 h-3.5" />
+                    Invoice
+                  </button>
+                </div>
               </div>
-              <div className="mt-3 grid grid-cols-3 text-xs">
-                <div>
-                  <p className="font-medium text-stone-300">Start</p>
-                  <p className="mt-1 text-stone-400">{formatSubscriptionDate(restaurant.subscriptionStartDate)}</p>
-                </div>
-                <div className="text-center">
-                  <p className="font-medium text-emerald-400">Today</p>
-                  <p className="mt-1 text-stone-400">
-                    {formatSubscriptionDate(now.toISOString().slice(0, 10))}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="font-medium text-stone-300">Expiry</p>
-                  <p className="mt-1 text-stone-400">{formatSubscriptionDate(restaurant.subscriptionExpiryDate)}</p>
-                </div>
-              </div>
-            </>
+            ))
           )}
         </div>
       </section>
 
-      <section
-        aria-labelledby="plan-features-title"
-        className="rounded-xl border border-stone-200 bg-white px-5 py-5 sm:px-7 sm:py-6"
-      >
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-              Plan details
-            </p>
-            <h2 id="plan-features-title" className="mt-1 font-display text-lg font-semibold text-[#161412]">
-              Included with {restaurant.subscriptionPlan}
-            </h2>
-          </div>
-          <p className="text-xs text-slate-500">Capabilities from your assigned plan</p>
-        </div>
+      <div className="px-4 py-3.5 rounded-xl bg-slate-100 border border-slate-200 text-xs text-slate-600 leading-relaxed">
+        <strong>Questions about custom enterprise rates or invoices?</strong> Contact{' '}
+        <span className="font-mono text-[#172B4D]">
+          {gatewayInfo?.supportEmail || 'billing@serveqr.io'}
+        </span>{' '}
+        with your Restaurant ID{' '}
+        <span className="font-mono font-semibold text-[#172B4D]">
+          {billingSummary?.restaurantId || restaurant.id}
+        </span>
+        .
+      </div>
 
-        <div className="mt-5 grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
-          {planConfig.features.map((feature) => (
-            <div key={feature} className="flex min-w-0 items-start gap-2.5 text-sm leading-5 text-slate-700">
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#087F5B]" />
-              <span>{feature}</span>
-            </div>
-          ))}
-        </div>
-
-        <dl className="mt-6 grid grid-cols-2 border-t border-stone-200 pt-4 sm:max-w-lg sm:grid-cols-2 sm:gap-8">
-          <div>
-            <dt className="text-xs text-slate-500">Branch limit</dt>
-            <dd className="mt-1 text-sm font-semibold text-[#161412]">
-              {planConfig.maxBranches.toLocaleString('en-IN')}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-slate-500">QR table limit</dt>
-            <dd className="mt-1 text-sm font-semibold text-[#161412]">
-              {planConfig.maxTables.toLocaleString('en-IN')}
-            </dd>
-          </div>
-        </dl>
-      </section>
-
-      <section
-        aria-labelledby="billing-history-title"
-        className="overflow-hidden rounded-xl border border-stone-200 bg-white"
-      >
-        <header className="flex flex-wrap items-end justify-between gap-3 border-b border-stone-200 px-5 py-4 sm:px-7">
-          <div className="flex items-start gap-3">
-            <ReceiptText className="mt-0.5 h-4 w-4 shrink-0 text-[#087F5B]" />
-            <div>
-              <h2 id="billing-history-title" className="font-display text-base font-semibold text-[#161412]">
-                Billing history
-              </h2>
-              <p className="mt-1 text-xs text-slate-500">Invoices associated with this subscription</p>
-            </div>
-          </div>
-          <span className="text-xs text-slate-500">
-            {invoices.length} record{invoices.length === 1 ? '' : 's'}
-          </span>
-        </header>
-
-        {invoices.length === 0 ? (
-          <div role="status" className="px-5 py-12 text-center sm:px-7">
-            <p className="text-sm font-medium text-slate-700">No billing records yet</p>
-            <p className="mt-1 text-xs text-slate-500">Subscription invoices will appear here when available.</p>
-          </div>
-        ) : (
-          <>
-            <div className="hidden overflow-x-auto lg:block">
-              <table className="w-full table-fixed text-left">
-                <thead className="bg-stone-50 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">
-                  <tr>
-                    <th scope="col" className="w-[18%] px-5 py-3 font-semibold sm:px-7">Invoice ID</th>
-                    <th scope="col" className="w-[14%] px-4 py-3 font-semibold">Billing date</th>
-                    <th scope="col" className="w-[30%] px-4 py-3 font-semibold">Description</th>
-                    <th scope="col" className="w-[13%] px-4 py-3 font-semibold">Cycle</th>
-                    <th scope="col" className="w-[13%] px-4 py-3 text-right font-semibold">Amount</th>
-                    <th scope="col" className="w-[12%] px-5 py-3 text-right font-semibold sm:px-7">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100">
-                  {invoices.map((invoice) => (
-                    <tr key={invoice.id} className="transition-colors hover:bg-stone-50/70">
-                      <td className="px-5 py-4 sm:px-7">
-                        <span
-                          title={invoice.id}
-                          className="block max-w-[190px] truncate font-mono text-xs font-medium text-[#161412]"
-                        >
-                          {invoice.id}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-4 text-xs tabular-nums text-slate-600">
-                        {formatSubscriptionDate(invoice.date)}
-                      </td>
-                      <td className="px-4 py-4 text-xs leading-5 text-slate-700">
-                        <span title={invoice.description} className="line-clamp-2">
-                          {invoice.description}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-4 text-xs text-slate-600">
-                        {invoice.billingCycle}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-4 text-right text-xs font-semibold tabular-nums text-[#161412]">
-                        {formatCurrency(invoice.amountInr)}
-                      </td>
-                      <td className="px-5 py-4 text-right sm:px-7">
-                        <PaymentStatus status={invoice.status} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="divide-y divide-stone-100 lg:hidden">
-              {invoices.map((invoice) => (
-                <article key={invoice.id} className="space-y-3 px-5 py-4 transition-colors hover:bg-stone-50/70 sm:px-7">
-                  <div className="flex min-w-0 items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                        Invoice
-                      </p>
-                      <p
-                        title={invoice.id}
-                        className="mt-1 break-all font-mono text-xs font-medium text-[#161412]"
-                      >
-                        {invoice.id}
-                      </p>
-                    </div>
-                    <PaymentStatus status={invoice.status} />
-                  </div>
-                  <p className="text-sm leading-5 text-slate-700">{invoice.description}</p>
-                  <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-stone-100 pt-3">
-                    <div>
-                      <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-500">Billing date</dt>
-                      <dd className="mt-1 text-xs tabular-nums text-slate-700">
-                        {formatSubscriptionDate(invoice.date)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-500">Billing cycle</dt>
-                      <dd className="mt-1 text-xs text-slate-700">{invoice.billingCycle}</dd>
-                    </div>
-                    <div className="col-span-2">
-                      <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-500">Amount</dt>
-                      <dd className="mt-1 text-sm font-semibold tabular-nums text-[#161412]">
-                        {formatCurrency(invoice.amountInr)}
-                      </dd>
-                    </div>
-                  </dl>
-                </article>
-              ))}
-            </div>
-          </>
-        )}
-      </section>
-
-      <footer className="flex items-start gap-2.5 border-t border-stone-200 pt-4 text-xs leading-5 text-slate-600">
-        <LockKeyhole className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
-        <p>
-          Plan, billing cycle, and custom pricing are managed by ServeQR Super Admin. For assistance,
-          contact <a className="font-medium text-[#161412] underline decoration-stone-300 underline-offset-2" href="mailto:billing@serveqr.io">billing@serveqr.io</a>{' '}
-          with Restaurant ID <span className="font-mono font-medium text-[#161412]">{restaurant.id}</span>.
-        </p>
-      </footer>
+      <SubscriptionInvoiceModal
+        invoice={activeInvoice}
+        loading={invoiceLoading}
+        error={invoiceError}
+        onClose={() => {
+          setActiveInvoice(null);
+          setInvoiceError(null);
+        }}
+      />
     </div>
   );
 };

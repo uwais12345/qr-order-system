@@ -12,6 +12,7 @@ import { ArrowRight, Plus } from 'lucide-react';
 import { computeSuperAdminMetrics, formatCurrency } from '../../domain/serveqrLogic';
 import type { Restaurant } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
+import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
 import { StatusLabel } from '../../components/StatusText';
 
 interface SuperAdminDashboardProps {
@@ -237,10 +238,15 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                   state.restaurants.slice(0, 5).map((rest) => (
                     <tr key={rest.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-6">
-                        <p className="font-semibold text-[#172B4D]">{rest.name}</p>
-                        <p className="text-xs font-mono text-slate-500">
-                          {rest.id} · {rest.city}
-                        </p>
+                        <div className="flex items-center gap-3">
+                          <RestaurantBrandAvatar restaurant={rest} size="md" />
+                          <div className="min-w-0">
+                            <p className="font-semibold text-[#172B4D] truncate">{rest.name}</p>
+                            <p className="text-xs font-mono text-slate-500">
+                              {rest.id} · {rest.city}
+                            </p>
+                          </div>
+                        </div>
                       </td>
                       <td className="py-3 px-4 text-slate-700">{rest.ownerName}</td>
                       <td className="py-3 px-4 text-xs text-slate-600">
@@ -275,9 +281,12 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
               state.restaurants.slice(0, 5).map((rest) => (
                 <div key={rest.id} className="p-4 space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-sm text-[#172B4D]">{rest.name}</p>
-                      <p className="text-xs font-mono text-slate-500">{rest.id} · {rest.city}</p>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <RestaurantBrandAvatar restaurant={rest} size="sm" />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm text-[#172B4D] truncate">{rest.name}</p>
+                        <p className="text-xs font-mono text-slate-500">{rest.id} · {rest.city}</p>
+                      </div>
                     </div>
                     <StatusLabel status={rest.status} badge />
                   </div>
