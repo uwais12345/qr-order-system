@@ -470,20 +470,19 @@ export const PwaInstallAction: React.FC<PwaInstallActionProps> = ({ mode = 'defa
                   </div>
                 ) : (
                   <>
-                    {hasNativeInstallPrompt && (
-                      <div className="mt-5 rounded-2xl bg-[#F2F7F5] p-4">
-                        <p className="text-sm leading-relaxed text-slate-700">
-                          Your browser supports direct installation. Continue below and confirm in the browser prompt.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => void pwa.triggerInstall()}
-                          className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#087F5B] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#06674A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B] focus-visible:ring-offset-2"
-                        >
-                          <Download className="h-4 w-4" />
-                          Install app
-                        </button>
-                      </div>
+                    {hasNativeInstallPrompt ? (
+                      <button
+                        type="button"
+                        onClick={() => void pwa.triggerInstall()}
+                        className="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#087F5B] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#06674A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B] focus-visible:ring-offset-2"
+                      >
+                        <Download className="h-4 w-4" />
+                        Install app
+                      </button>
+                    ) : (
+                      <p className="mt-4 rounded-xl bg-slate-50 px-4 py-3 text-sm leading-relaxed text-slate-600">
+                        Open your {browserName} menu and choose <span className="font-medium text-slate-900">Install app</span> to add ServeQR to your desktop.
+                      </p>
                     )}
 
                     {pwa.installStatus === 'install-pending' && (
@@ -504,28 +503,13 @@ export const PwaInstallAction: React.FC<PwaInstallActionProps> = ({ mode = 'defa
                       </p>
                     )}
 
-                    <div className="mt-4 rounded-2xl border border-slate-200 p-3.5">
-                      <h3 className="text-sm font-semibold text-slate-900">
-                        {hasNativeInstallPrompt ? `Manual steps in ${browserName}` : `Install using ${browserName}`}
-                      </h3>
-                      <ol className="mt-2.5 space-y-2">
-                        {installSteps.map((step, index) => (
-                          <li key={step} className="flex gap-3 text-sm leading-relaxed text-slate-600">
-                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-700">
-                              {index + 1}
-                            </span>
-                            <span>{step}</span>
-                          </li>
-                        ))}
-                      </ol>
-                    </div>
                   </>
                 )}
 
                 <button
                   type="button"
                   onClick={closeGuide}
-                  className="mt-5 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B]"
+                  className="mt-3 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B]"
                 >
                   Close
                 </button>
