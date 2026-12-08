@@ -242,9 +242,12 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
               {inviteError && (
                 <div
                   role="alert"
-                  className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700"
+                  className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-3.5 text-sm text-slate-800 shadow-2xs"
                 >
-                  {inviteError}
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                    !
+                  </span>
+                  <span className="min-w-0 flex-1 leading-snug">{inviteError}</span>
                 </div>
               )}
 
@@ -323,9 +326,12 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
           {errors.form && (
             <div
               role="alert"
-              className="mb-5 p-3.5 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700"
+              className="mb-5 flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-3.5 text-sm text-slate-800 shadow-2xs"
             >
-              {errors.form}
+              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-50 text-xs font-bold text-amber-600">
+                !
+              </span>
+              <span className="min-w-0 flex-1 leading-snug">{errors.form}</span>
             </div>
           )}
 
