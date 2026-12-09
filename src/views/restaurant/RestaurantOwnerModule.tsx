@@ -61,13 +61,22 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
   const logoutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    if (!loginPending || !auth.restaurantOwnerLoggedIn) return;
+    const safetyTimer = window.setTimeout(() => {
+      setLoginPending(false);
+    }, 3000);
+    return () => window.clearTimeout(safetyTimer);
+  }, [loginPending, auth.restaurantOwnerLoggedIn]);
+
+  useEffect(() => {
     return () => {
       if (logoutTimerRef.current) clearTimeout(logoutTimerRef.current);
     };
   }, []);
 
   const restaurant = auth.restaurantOwnerLoggedIn
-    ? state.restaurants.find((r) => r.id === auth.restaurantId) ?? null
+    ? state.restaurants.find((r) => r.id === auth.restaurantId) ??
+      (backendMode ? state.restaurants[0] ?? null : null)
     : null;
 
   const handleLogout = (destination: string) => {
@@ -80,12 +89,44 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
 
   if (
     authChecking ||
-    (auth.restaurantOwnerLoggedIn && !restaurant && backendSyncing && !loginPending)
+    (auth.restaurantOwnerLoggedIn && !restaurant && !loginPending && backendSyncing)
   ) {
     return <AdminWorkspaceSkeleton colorScheme="restaurant" />;
   }
 
-  if (!restaurant || loginPending) {
+  if (auth.restaurantOwnerLoggedIn && !restaurant && !loginPending) {
+    return (
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[#F5F6F9] p-6">
+        <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm space-y-4">
+          <h2 className="font-display text-lg font-bold text-[#161412]">Unable to load workspace</h2>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            {backendError || 'Could not find your restaurant workspace. Please retry or sign in again.'}
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                clearBackendError();
+                void refreshFromBackend();
+              }}
+              className="flex-1 min-h-[40px] rounded-xl bg-[#161412] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0E0D0C] cursor-pointer"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => handleLogout('/restaurant/login')}
+              className="min-h-[40px] rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!auth.restaurantOwnerLoggedIn || !restaurant || loginPending) {
     return (
       <AuthLoginView
         role="restaurant-owner"

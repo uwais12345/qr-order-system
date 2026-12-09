@@ -127,7 +127,6 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
     mql.addEventListener('change', onChange);
     return () => mql.removeEventListener('change', onChange);
   }, []);
-  const loginSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string }>({});
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
@@ -138,25 +137,30 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
   const [resetOtpRequested, setResetOtpRequested] = useState(false);
   const [resetSent, setResetSent] = useState(false);
 
+  const onSuccessRef = useRef(onSuccess);
+  const onLoginPendingChangeRef = useRef(onLoginPendingChange);
+  onSuccessRef.current = onSuccess;
+  onLoginPendingChangeRef.current = onLoginPendingChange;
+
   useEffect(() => {
+    if (!loginSuccess) return;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const delayMs = prefersReducedMotion ? 300 : 2000;
+    const timer = window.setTimeout(() => {
+      onLoginPendingChangeRef.current?.(false);
+      onSuccessRef.current();
+    }, delayMs);
     return () => {
-      if (loginSuccessTimerRef.current) clearTimeout(loginSuccessTimerRef.current);
+      window.clearTimeout(timer);
     };
-  }, []);
+  }, [loginSuccess]);
 
   const finishSuccessfulLogin = () => {
     setSubmitting(false);
     setErrors({});
     setLoginSuccess(true);
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const delayMs = prefersReducedMotion ? 300 : 2000;
-    loginSuccessTimerRef.current = setTimeout(() => {
-      onLoginPendingChange?.(false);
-      onSuccess();
-      loginSuccessTimerRef.current = null;
-    }, delayMs);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -164,6 +168,13 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
     const validation = validateLoginForm(email, password);
     if (Object.keys(validation).length > 0) {
       setErrors(validation);
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setErrors({
+        form: 'No internet connection. Please check your Wi-Fi or mobile data and try again.',
+      });
       return;
     }
 
@@ -175,7 +186,16 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
       setSubmitting(false);
       if (!res.ok) {
         onLoginPendingChange?.(false);
-        setErrors({ form: res.error });
+        const isOfflineError =
+          (typeof navigator !== 'undefined' && !navigator.onLine) ||
+          /failed to fetch|networkerror|load failed|network request failed|err_internet_disconnected|econnrefused|timeout|unable to reach/i.test(
+            res.error || ''
+          );
+        setErrors({
+          form: isOfflineError
+            ? 'No internet connection. Please check your Wi-Fi or mobile data and try again.'
+            : res.error,
+        });
         return;
       }
       finishSuccessfulLogin();
@@ -250,18 +270,25 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
 
   return (
     <div className="select-none-ui flex h-[100dvh] items-center justify-center overflow-hidden overscroll-none touch-none md:touch-auto bg-[#111216] p-0 font-sans antialiased md:p-6 lg:p-8">
-      <div className="relative mx-auto flex h-full max-h-[100dvh] w-full max-w-[800px] flex-col overflow-hidden bg-[#F5F6F9] md:h-auto md:min-h-[460px] md:max-h-[calc(100dvh-3rem)] md:grid md:grid-cols-2 md:rounded-[36px] md:border md:border-stone-800 md:shadow-2xl">
+      <motion.div
+        initial={{ opacity: 0, y: 14, scale: 0.985 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+        className="relative mx-auto flex h-full max-h-[100dvh] w-full max-w-[800px] flex-col overflow-hidden bg-[#F5F6F9] md:h-auto md:min-h-[460px] md:max-h-[calc(100dvh-3rem)] md:grid md:grid-cols-2 md:rounded-[36px] md:border md:border-stone-800 md:shadow-2xl"
+      >
         <aside
           className={`relative z-10 flex min-h-[180px] w-full flex-1 flex-col justify-center bg-[#111216] px-5 py-4 text-center text-white sm:px-8 sm:py-5 md:z-10 md:h-auto md:max-h-none md:min-h-0 md:flex-auto md:overflow-visible md:rounded-b-none md:px-8 md:py-8 ${
             loginSuccess && !isDesktop ? 'overflow-visible rounded-none' : 'overflow-hidden rounded-b-[28px]'
           }`}
         >
           <motion.div
+            key={isDesktop ? 'desktop-hero' : 'mobile-hero'}
             animate={
               loginSuccess
                 ? isDesktop
                   ? { width: '200%' }
                   : {
+                      width: '100%',
                       height: '100dvh',
                       borderBottomLeftRadius: [28, 28, 0],
                       borderBottomRightRadius: [28, 28, 0],
@@ -269,6 +296,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                 : isDesktop
                   ? { width: '100%' }
                   : {
+                      width: '100%',
                       height: '100%',
                       borderBottomLeftRadius: 28,
                       borderBottomRightRadius: 28,
@@ -292,7 +320,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
               },
             }}
             style={{ willChange: isDesktop ? 'width' : 'height' }}
-            className="absolute left-0 top-0 right-0 z-0 h-full w-full overflow-hidden md:overflow-visible md:bottom-0"
+            className="absolute inset-x-0 top-0 z-0 h-full w-full overflow-hidden md:overflow-visible md:bottom-0"
           >
             <img
               src="https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1200&q=85"
@@ -302,7 +330,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
               onError={(e) => {
                 e.currentTarget.style.display = 'none';
               }}
-              className="h-[100dvh] w-full object-cover object-center brightness-[0.48] contrast-[1.08] md:h-full"
+              className="h-[100dvh] w-full min-w-full object-cover object-center brightness-[0.48] contrast-[1.08] md:h-full"
               loading="eager"
               decoding="async"
               fetchPriority="high"
@@ -638,7 +666,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
             )}
           </div>
         </main>
-      </div>
+      </motion.div>
 
       {errors.form && (
         <div className="pointer-events-none fixed inset-x-4 top-4 z-40 flex justify-center">

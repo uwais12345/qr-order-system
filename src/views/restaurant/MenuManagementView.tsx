@@ -1190,14 +1190,19 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
       )}
 
       {/* CATEGORY MANAGEMENT MODAL */}
-      {showCategoryManager && !deletingCategory && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="cat-manager-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-xs"
-        >
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden">
+      <DialogShell
+        open={showCategoryManager && !deletingCategory}
+        onClose={() => {
+          setShowCategoryManager(false);
+          setEditingCategory(null);
+          setRenameError('');
+          setCatManagerNewError('');
+        }}
+        labelledBy="cat-manager-title"
+        closeOnBackdrop
+        panelClassName="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden"
+        backdropClassName="bg-black/50 backdrop-blur-xs"
+      >
             {/* Modal Header */}
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
               <div className="flex items-center gap-2.5">
@@ -1391,9 +1396,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                 Close
               </button>
             </div>
-          </div>
-        </div>
-      )}
+      </DialogShell>
 
       {/* DELETE CATEGORY CONFIRMATION & REASSIGNMENT MODAL */}
       <DialogShell

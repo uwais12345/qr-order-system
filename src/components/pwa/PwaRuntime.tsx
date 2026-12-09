@@ -217,9 +217,6 @@ export const PwaRuntimeProvider: React.FC<PwaRuntimeProviderProps> = ({ children
           await nextRegistration.update();
         } catch (error) {
           console.warn('ServeQR could not check for a service worker update.', error);
-          if (!disposed) {
-            setServiceWorkerMessage('Could not check for a ServeQR update. Offline support remains available.');
-          }
         }
       } catch (error) {
         console.warn('ServeQR service worker registration failed.', error);
@@ -275,33 +272,31 @@ const PwaRuntimeNotice: React.FC = () => {
   } = usePwaRuntime();
 
   return (
-    <div className="relative z-[80]">
+    <div className="pointer-events-none fixed inset-x-4 top-4 z-[80] flex flex-col items-center gap-2">
       {connectionStatus !== 'online' && (
         <div
           role="status"
           aria-live="polite"
-          className={`flex items-center justify-between gap-3 border-b px-4 py-2 text-xs sm:px-6 ${
-            connectionStatus === 'offline'
-              ? 'border-amber-200 bg-amber-50 text-amber-950'
-              : 'border-sky-200 bg-sky-50 text-sky-950'
-          }`}
+          className="pointer-events-auto flex w-full max-w-md items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-[#EAECEF] px-4 py-3 text-xs text-slate-800 shadow-lg"
         >
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
             {connectionStatus === 'offline' ? (
-              <WifiOff className="h-4 w-4 shrink-0 text-amber-700" />
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-600">
+                <WifiOff className="h-3.5 w-3.5" />
+              </span>
             ) : (
-              <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-700 motion-reduce:animate-none" />
+              <RefreshCw className="h-4 w-4 shrink-0 animate-spin text-sky-700 motion-reduce:animate-none" />
             )}
-            <span className="font-medium">
+            <span className="font-medium leading-snug">
               {connectionStatus === 'offline'
-                ? 'You are offline. Server-backed changes are not saved or queued.'
-                : 'Reconnecting to ServeQR services…'}
+                ? 'No internet connection. Please check your Wi-Fi or mobile data.'
+                : 'Reconnecting… Please wait.'}
             </span>
           </div>
           <button
             type="button"
             onClick={retryConnection}
-            className="shrink-0 rounded-md px-2 py-1 font-semibold hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
+            className="shrink-0 rounded-lg px-2.5 py-1 font-semibold text-slate-700 hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
           >
             Retry
           </button>
@@ -309,8 +304,12 @@ const PwaRuntimeNotice: React.FC = () => {
       )}
 
       {connectionRestored && connectionStatus === 'online' && (
-        <div role="status" aria-live="polite" className="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-900 sm:px-6">
-          Connection restored. Live data is syncing.
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-auto rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900 shadow-md"
+        >
+          Back online! Live data is syncing.
         </div>
       )}
 

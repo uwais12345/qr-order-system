@@ -6,75 +6,169 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#087F5B" />
-    <title>ServeQR — Offline</title>
+    <meta name="theme-color" content="#111216" />
+    <title>ServeQR — No Internet Connection</title>
     <style>
+      * {
+        box-sizing: border-box;
+      }
       body {
         margin: 0;
-        min-height: 100svh;
+        min-height: 100dvh;
         display: flex;
         align-items: center;
         justify-content: center;
         padding: 20px;
-        background: #f2f2f7;
-        color: #172b4d;
-        font-family: -apple-system, BlinkMacSystemFont, "DM Sans", sans-serif;
+        background: #111216;
+        color: #161412;
+        font-family: -apple-system, BlinkMacSystemFont, "DM Sans", "Segoe UI", sans-serif;
+        -webkit-font-smoothing: antialiased;
       }
       .card {
         width: 100%;
-        max-width: 360px;
+        max-width: 380px;
         background: #ffffff;
         border: 1px solid rgba(0, 0, 0, 0.06);
         border-radius: 28px;
         padding: 32px 24px;
         text-align: center;
-        box-shadow: 0 20px 50px -12px rgba(15, 23, 42, 0.12);
+        box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.45);
       }
-      .badge {
+      .icon-wrap {
         width: 56px;
         height: 56px;
-        margin: 0 auto 16px;
-        border-radius: 16px;
-        background: #172b4d;
-        color: #ffffff;
+        margin: 0 auto 18px;
+        border-radius: 18px;
+        background: #f1f5f9;
+        color: #161412;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-weight: 700;
-        font-size: 18px;
       }
       h1 {
         margin: 0 0 8px;
-        font-size: 20px;
+        font-size: 21px;
         font-weight: 700;
+        letter-spacing: -0.02em;
+        color: #161412;
       }
       p {
-        margin: 0 0 22px;
+        margin: 0 0 20px;
         font-size: 14px;
-        line-height: 1.5;
+        line-height: 1.55;
         color: #64748b;
+      }
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        margin-bottom: 20px;
+        padding: 7px 14px;
+        border-radius: 9999px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        font-size: 12px;
+        font-weight: 600;
+        color: #475569;
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 9999px;
+        background: #f59e0b;
+        animation: pulse 1.5s infinite ease-in-out;
+      }
+      .dot.online {
+        background: #10b981;
+        animation: none;
+      }
+      @keyframes pulse {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.45; transform: scale(0.85); }
       }
       button {
         width: 100%;
         min-height: 48px;
         border: 0;
-        border-radius: 9999px;
-        background: #087f5b;
+        border-radius: 16px;
+        background: #161412;
         color: #ffffff;
         font-size: 15px;
         font-weight: 600;
         cursor: pointer;
+        transition: background-color 0.15s ease;
+      }
+      button:hover {
+        background: #0e0d0c;
       }
     </style>
   </head>
   <body>
     <main class="card">
-      <div class="badge">QR</div>
-      <h1>You're Offline</h1>
+      <div class="icon-wrap" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="2" x2="22" y1="2" y2="22"></line>
+          <path d="M8.5 16.5a5 5 0 0 1 7 0"></path>
+          <path d="M2 8.82a15 15 0 0 1 4.17-2.65"></path>
+          <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"></path>
+          <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"></path>
+          <path d="M5 13a10 10 0 0 1 5.24-2.76"></path>
+          <line x1="12" x2="12.01" y1="20" y2="20"></line>
+        </svg>
+      </div>
+      <h1>Internet Connection Off</h1>
       <p>
-        Please check your internet connection to load live menu prices and place your order.
+        Please turn on your internet connection to continue to the ServeQR login page.
       </p>
-      <button type="button" onclick="window.location.reload()">Try Again</button>
+      <div class="status-pill" role="status" aria-live="polite">
+        <span id="status-dot" class="dot"></span>
+        <span id="status-text">Waiting for internet connection…</span>
+      </div>
+      <button type="button" onclick="checkAndRedirect()">Retry Connection</button>
     </main>
+
+    <script>
+      (function () {
+        var redirecting = false;
+        var dot = document.getElementById('status-dot');
+        var text = document.getElementById('status-text');
+
+        function redirectToLogin() {
+          if (redirecting) return;
+          redirecting = true;
+          if (dot) dot.classList.add('online');
+          if (text) text.textContent = 'Connected! Redirecting to login…';
+          setTimeout(function () {
+            if (window.location.pathname === '/offline.html') {
+              window.location.replace('/restaurant/login');
+            } else {
+              window.location.reload();
+            }
+          }, 400);
+        }
+
+        window.checkAndRedirect = function () {
+          if (redirecting) return;
+          fetch('/health', { cache: 'no-store' })
+            .then(function (res) {
+              if (res.ok || res.status < 500) redirectToLogin();
+            })
+            .catch(function () {
+              // Still offline
+            });
+        };
+
+        window.addEventListener('online', function () {
+          window.checkAndRedirect();
+        });
+
+        setInterval(function () {
+          if (navigator.onLine) {
+            window.checkAndRedirect();
+          }
+        }, 2500);
+      })();
+    </script>
   </body>
 </html>

@@ -308,8 +308,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                         )}
                       </td>
 
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-2">
+                      <td className="py-3.5 px-3 text-right">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
                           {canCancelOrReject && (
                             <button
                               type="button"
@@ -319,7 +319,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                                   actionType: order.status === 'Pending' ? 'reject' : 'cancel',
                                 })
                               }
-                              className="h-8 min-w-[74px] px-3 text-xs font-semibold text-red-700 bg-white border border-red-200 hover:bg-red-50 rounded-lg cursor-pointer transition-colors"
+                              className="h-8 whitespace-nowrap px-2.5 text-xs font-semibold text-red-700 bg-white border border-red-200 hover:bg-red-50 rounded-lg cursor-pointer transition-colors"
                             >
                               {order.status === 'Pending' ? 'Reject' : 'Cancel'}
                             </button>
@@ -328,7 +328,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                             <button
                               type="button"
                               onClick={() => updateOrderStatus(order.id, nextStatus)}
-                              className="h-8 min-w-[96px] px-3 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer transition-colors"
+                              className="h-8 whitespace-nowrap px-3 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer transition-colors"
                             >
                               {getPrimaryActionLabel(order.status, nextStatus)}
                             </button>
