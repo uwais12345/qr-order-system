@@ -885,6 +885,48 @@ export const serveqrApi = {
         authMode: 'guest',
         body: JSON.stringify(payload),
       }),
+    getPaymentStatus: (paymentId: string) =>
+      requestJson<{
+        paymentId: string;
+        orderId: string;
+        orderNumber: string;
+        orderStatus: string;
+        method: string;
+        status: string;
+        amount: string;
+        currency: string;
+        providerOrderRef: string | null;
+        providerPaymentRef: string | null;
+        failureReason: string | null;
+        verifiedAt: string | null;
+        paymentSummary: {
+          paidAmount: string;
+          remainingBalance: string;
+          paymentStatus: string;
+        };
+      }>(`/guest/payments/${encodeURIComponent(paymentId)}/status`, {
+        authMode: 'guest',
+      }),
+    recordPaymentFailure: (
+      paymentId: string,
+      payload: { code?: string; reason?: string; cancelled?: boolean }
+    ) =>
+      requestJson<{
+        recorded: boolean;
+        paymentId: string;
+        orderId: string;
+        status: string;
+        failureReason: string | null;
+        paymentSummary: {
+          paidAmount: string;
+          remainingBalance: string;
+          paymentStatus: string;
+        };
+      }>(`/guest/payments/${encodeURIComponent(paymentId)}/failure`, {
+        method: 'POST',
+        authMode: 'guest',
+        body: JSON.stringify(payload),
+      }),
   },
 
   billing: {
@@ -1008,7 +1050,12 @@ export const serveqrApi = {
       }),
     recordPaymentFailure: (
       restaurantId: string,
-      payload: { razorpayOrderId?: string; failureCode?: string; failureReason?: string }
+      payload: {
+        razorpayOrderId?: string;
+        razorpaySubscriptionId?: string;
+        failureCode?: string;
+        failureReason?: string;
+      }
     ) =>
       requestJson<SubscriptionPaymentRecordDto>(
         `/restaurants/${encodeURIComponent(restaurantId)}/billing/payment-failed`,
@@ -1016,6 +1063,74 @@ export const serveqrApi = {
           method: 'POST',
           body: JSON.stringify(payload),
         }
+      ),
+    createRecurringSubscription: (
+      restaurantId: string,
+      payload: { billingCycle?: 'MONTHLY' | 'ANNUAL'; planCode?: string; idempotencyKey?: string } = {}
+    ) =>
+      requestJson<{
+        invoiceNumber: string;
+        subscriptionRecordId: string | null;
+        providerSubscriptionId: string;
+        providerPlanId: string;
+        shortUrl: string | null;
+        status: string;
+        keyId: string;
+        amountInr: number;
+        amountPaise: number;
+        currency: string;
+        receiverName: string;
+        planName: string;
+        planCode: string;
+        billingCycle: string;
+        prefill: { name: string; email: string; contact: string };
+      }>(`/restaurants/${encodeURIComponent(restaurantId)}/billing/subscriptions/create`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    verifySubscriptionMandate: (
+      restaurantId: string,
+      payload: {
+        razorpaySubscriptionId: string;
+        razorpayPaymentId: string;
+        razorpaySignature: string;
+      }
+    ) =>
+      requestJson<{
+        verified: boolean;
+        idempotentReplay: boolean;
+        payment: SubscriptionPaymentRecordDto;
+        subscription: {
+          id: string;
+          providerSubscriptionId: string | null;
+          status: string;
+          mandateStatus: string;
+          endsAt: string | null;
+          nextBillingAt: string | null;
+          paymentMethodLabel: string | null;
+        } | null;
+      }>(`/restaurants/${encodeURIComponent(restaurantId)}/billing/subscriptions/verify`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    getSubscriptionStatus: (restaurantId: string, subscriptionId: string) =>
+      requestJson<{
+        id: string;
+        providerSubscriptionId: string | null;
+        planCode: string;
+        planName: string;
+        billingCycle: string;
+        status: string;
+        mandateStatus: string | null;
+        paymentStatus: string;
+        autoRenew: boolean;
+        cancelAtPeriodEnd: boolean;
+        startsAt: string;
+        endsAt: string | null;
+        nextBillingAt: string | null;
+        shortUrl: string | null;
+      }>(
+        `/restaurants/${encodeURIComponent(restaurantId)}/billing/subscriptions/${encodeURIComponent(subscriptionId)}/status`
       ),
     cancelOrResumeSubscription: (
       restaurantId: string,

@@ -85,6 +85,18 @@ describe('Production Secret Readiness & Single-Node Guard (Tasks 2 & 3)', () => 
     }
   });
 
+  it('rejects masked asterisk placeholder secrets', () => {
+    const parsed = parseAndValidateEnv({
+      ...VALID_PROD_ENV,
+      RAZORPAY_KEY_SECRET: '***********************',
+    });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      const paths = new Set(parsed.error.issues.map((i) => i.path.join('.')));
+      expect(paths.has('RAZORPAY_KEY_SECRET')).toBe(true);
+    }
+  });
+
   it('rejects non-HTTPS production CORS origins while parsing explicit origins cleanly', () => {
     expect(parseAllowedOrigins(' https://a.com , https://b.com ')).toEqual([
       'https://a.com',

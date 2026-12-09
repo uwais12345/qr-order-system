@@ -48,11 +48,56 @@ export interface PaymentMethodSummaryResult {
   methodSummary: string;
 }
 
+export interface CreatePlanInput {
+  name: string;
+  description?: string;
+  amountPaise: number;
+  currency?: string;
+  period: 'monthly' | 'yearly';
+  interval?: number;
+  notes?: Record<string, string>;
+}
+
+export interface CreateBillingSubscriptionInput {
+  providerPlanId: string;
+  totalCount: number;
+  customerNotify?: 0 | 1;
+  notes?: Record<string, string>;
+}
+
+export interface CreateBillingSubscriptionResult {
+  providerSubscriptionId: string;
+  providerPlanId: string;
+  status: string;
+  shortUrl: string | null;
+  currentStart: number | null;
+  currentEnd: number | null;
+  chargeAt: number | null;
+}
+
+export interface VerifyBillingSubscriptionSignatureInput {
+  providerSubscriptionId: string;
+  providerPaymentId: string;
+  signature: string;
+}
+
 export interface SubscriptionBillingGatewayAdapter {
   getPublicStatus(): Promise<PublicBillingGatewayStatus>;
   getPublicKeyId(): Promise<string>;
   createOrder(input: CreateBillingOrderInput): Promise<CreateBillingOrderResult>;
   verifyCheckoutSignature(input: VerifyBillingSignatureInput): Promise<boolean>;
+  createPlan?(input: CreatePlanInput): Promise<{ providerPlanId: string }>;
+  createSubscription?(
+    input: CreateBillingSubscriptionInput
+  ): Promise<CreateBillingSubscriptionResult>;
+  fetchSubscription?(providerSubscriptionId: string): Promise<CreateBillingSubscriptionResult>;
+  cancelSubscription?(
+    providerSubscriptionId: string,
+    cancelAtCycleEnd?: boolean
+  ): Promise<CreateBillingSubscriptionResult>;
+  verifySubscriptionSignature?(
+    input: VerifyBillingSubscriptionSignatureInput
+  ): Promise<boolean>;
   verifyWebhookSignature(rawBody: Buffer, signatureHeader: string): Promise<boolean>;
   fetchPaymentMethodDetails(providerPaymentId: string): Promise<PaymentMethodSummaryResult | null>;
   verifyGatewayCredentials(): Promise<PublicBillingGatewayStatus>;
@@ -333,6 +378,124 @@ export class RazorpayBillingGatewayAdapter implements SubscriptionBillingGateway
       return false;
     }
     const payload = `${input.providerOrderId}|${input.providerPaymentId}`;
+    const expected = crypto
+      .createHmac('sha256', creds.keySecret)
+      .update(payload)
+      .digest('hex');
+    return timingSafeHexCompare(expected, input.signature.trim().toLowerCase());
+  }
+
+  async createPlan(input: CreatePlanInput): Promise<{ providerPlanId: string }> {
+    const creds = await this.resolveCredentials();
+    const client = this.getClient(creds);
+    try {
+      const plan: any = await client.plans.create({
+        period: input.period,
+        interval: input.interval ?? 1,
+        item: {
+          name: input.name,
+          amount: input.amountPaise,
+          currency: input.currency ?? 'INR',
+          description: input.description ?? `${input.name} Subscription`,
+        },
+        notes: input.notes,
+      });
+      return { providerPlanId: String(plan.id) };
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError(
+        'Razorpay rejected or failed to create recurring subscription plan.',
+        502
+      );
+    }
+  }
+
+  async createSubscription(
+    input: CreateBillingSubscriptionInput
+  ): Promise<CreateBillingSubscriptionResult> {
+    const creds = await this.resolveCredentials();
+    const client = this.getClient(creds);
+    try {
+      const sub: any = await client.subscriptions.create({
+        plan_id: input.providerPlanId,
+        total_count: input.totalCount,
+        customer_notify: input.customerNotify ?? 1,
+        notes: input.notes,
+      });
+      return {
+        providerSubscriptionId: String(sub.id),
+        providerPlanId: String(sub.plan_id ?? input.providerPlanId),
+        status: String(sub.status ?? 'created'),
+        shortUrl: typeof sub.short_url === 'string' ? sub.short_url : null,
+        currentStart: typeof sub.current_start === 'number' ? sub.current_start : null,
+        currentEnd: typeof sub.current_end === 'number' ? sub.current_end : null,
+        chargeAt: typeof sub.charge_at === 'number' ? sub.charge_at : null,
+      };
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError(
+        'Razorpay rejected or failed to initialize recurring subscription mandate.',
+        502
+      );
+    }
+  }
+
+  async fetchSubscription(
+    providerSubscriptionId: string
+  ): Promise<CreateBillingSubscriptionResult> {
+    const creds = await this.resolveCredentials();
+    const client = this.getClient(creds);
+    try {
+      const sub: any = await client.subscriptions.fetch(providerSubscriptionId);
+      return {
+        providerSubscriptionId: String(sub.id),
+        providerPlanId: String(sub.plan_id ?? ''),
+        status: String(sub.status ?? 'created'),
+        shortUrl: typeof sub.short_url === 'string' ? sub.short_url : null,
+        currentStart: typeof sub.current_start === 'number' ? sub.current_start : null,
+        currentEnd: typeof sub.current_end === 'number' ? sub.current_end : null,
+        chargeAt: typeof sub.charge_at === 'number' ? sub.charge_at : null,
+      };
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError('Unable to fetch Razorpay subscription status.', 502);
+    }
+  }
+
+  async cancelSubscription(
+    providerSubscriptionId: string,
+    cancelAtCycleEnd = true
+  ): Promise<CreateBillingSubscriptionResult> {
+    const creds = await this.resolveCredentials();
+    const client = this.getClient(creds);
+    try {
+      const sub: any = await client.subscriptions.cancel(
+        providerSubscriptionId,
+        Boolean(cancelAtCycleEnd)
+      );
+      return {
+        providerSubscriptionId: String(sub.id ?? providerSubscriptionId),
+        providerPlanId: String(sub.plan_id ?? ''),
+        status: String(sub.status ?? 'cancelled'),
+        shortUrl: typeof sub.short_url === 'string' ? sub.short_url : null,
+        currentStart: typeof sub.current_start === 'number' ? sub.current_start : null,
+        currentEnd: typeof sub.current_end === 'number' ? sub.current_end : null,
+        chargeAt: typeof sub.charge_at === 'number' ? sub.charge_at : null,
+      };
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError('Unable to cancel Razorpay subscription on gateway.', 502);
+    }
+  }
+
+  async verifySubscriptionSignature(
+    input: VerifyBillingSubscriptionSignatureInput
+  ): Promise<boolean> {
+    const creds = await this.resolveCredentials();
+    if (!creds.configured || !creds.keySecret) {
+      return false;
+    }
+    const payload = `${input.providerPaymentId}|${input.providerSubscriptionId}`;
     const expected = crypto
       .createHmac('sha256', creds.keySecret)
       .update(payload)

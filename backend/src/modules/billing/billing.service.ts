@@ -35,6 +35,7 @@ import type {
   SuspendReactivateSubscriptionInput,
   UpdateGatewayConfigInput,
   VerifySubscriptionCheckoutInput,
+  VerifySubscriptionMandateInput,
 } from './billing.schema.js';
 
 function addCycleMonths(baseDate: Date, billingCycle: string): Date {
@@ -112,6 +113,7 @@ export async function recordSubscriptionLedgerTx(
     methodSummary?: string | null;
     providerOrderRef?: string | null;
     providerPaymentRef?: string | null;
+    providerInvoiceRef?: string | null;
     failureReason?: string | null;
     failureCode?: string | null;
     periodStart?: Date | null;
@@ -146,6 +148,7 @@ export async function recordSubscriptionLedgerTx(
       provider: 'RAZORPAY',
       providerOrderRef: input.providerOrderRef ?? null,
       providerPaymentRef: input.providerPaymentRef ?? null,
+      providerInvoiceRef: input.providerInvoiceRef ?? null,
       failureReason: input.failureReason ?? null,
       failureCode: input.failureCode ?? null,
       periodStart: input.periodStart ?? null,
@@ -282,6 +285,12 @@ export class BillingService {
       methodSummary?: { paymentMethod: string; methodSummary: string } | null;
       actorUserId?: string | null;
       source: 'CHECKOUT_VERIFY' | 'WEBHOOK';
+      recurringMeta?: {
+        providerSubscriptionId?: string | null;
+        mandateStatus?: string | null;
+        shortUrl?: string | null;
+        endsAtOverride?: Date | null;
+      };
     }
   ) {
     const now = new Date();
@@ -352,7 +361,9 @@ export class BillingService {
     }
 
     const periodStart = payment.periodStart ? new Date(payment.periodStart) : now;
-    const periodEnd = payment.periodEnd
+    const periodEnd = options.recurringMeta?.endsAtOverride
+      ? options.recurringMeta.endsAtOverride
+      : payment.periodEnd
       ? new Date(payment.periodEnd)
       : addCycleMonths(startBase, cycle);
 
@@ -376,6 +387,15 @@ export class BillingService {
           cancellationReason: null,
           paymentMethodLabel: methodLabel,
           providerReference: `Paid via Razorpay (${options.providerPaymentId})`,
+          ...(options.recurringMeta?.providerSubscriptionId
+            ? { providerSubscriptionId: options.recurringMeta.providerSubscriptionId }
+            : {}),
+          ...(options.recurringMeta?.mandateStatus
+            ? { mandateStatus: options.recurringMeta.mandateStatus }
+            : {}),
+          ...(options.recurringMeta?.shortUrl !== undefined
+            ? { shortUrl: options.recurringMeta.shortUrl }
+            : {}),
         },
         include: { plan: true },
       });
@@ -386,7 +406,12 @@ export class BillingService {
             restaurantId: payment.restaurantId,
             status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL, SubscriptionStatus.PAST_DUE] },
           },
-          data: { status: SubscriptionStatus.CANCELLED },
+          data: {
+            status: SubscriptionStatus.CANCELLED,
+            ...(options.recurringMeta?.providerSubscriptionId
+              ? { providerSubscriptionId: null }
+              : {}),
+          },
         });
       }
       updatedSub = await tx.restaurantSubscription.create({
@@ -405,6 +430,9 @@ export class BillingService {
           cancelAtPeriodEnd: false,
           paymentMethodLabel: methodLabel,
           providerReference: `Paid via Razorpay (${options.providerPaymentId})`,
+          providerSubscriptionId: options.recurringMeta?.providerSubscriptionId ?? null,
+          mandateStatus: options.recurringMeta?.mandateStatus ?? null,
+          shortUrl: options.recurringMeta?.shortUrl ?? null,
         },
         include: { plan: true },
       });
@@ -639,6 +667,9 @@ export class BillingService {
         autoRenew: sub?.autoRenew ?? true,
         cancelAtPeriodEnd: Boolean(sub?.cancelAtPeriodEnd),
         cancelledAt: sub?.cancelledAt ? sub.cancelledAt.toISOString() : null,
+        providerSubscriptionId: sub?.providerSubscriptionId ?? null,
+        mandateStatus: sub?.mandateStatus ?? null,
+        shortUrl: sub?.shortUrl ?? null,
         paymentMethodLabel: sub?.paymentMethodLabel ?? latestCharge?.methodSummary ?? null,
         latestPayment: latestCharge
           ? serializeAdminSubscriptionPayment({
@@ -1005,11 +1036,15 @@ export class BillingService {
       restaurantName: restaurant.name,
       currentSubscription: currentSub
         ? {
+            id: currentSub.id,
             planCode: plan?.code ?? 'PROFESSIONAL',
             planName: plan?.name ?? 'Professional',
             status: currentSub.status,
             billingCycle: cycle,
             paymentStatus: currentSub.paymentStatus,
+            providerSubscriptionId: currentSub.providerSubscriptionId ?? null,
+            mandateStatus: currentSub.mandateStatus ?? null,
+            shortUrl: currentSub.shortUrl ?? null,
             monthlyRateInr: pricing.monthlyRateInr,
             annualRateInr: pricing.annualRateInr,
             effectiveAmountInr: pricing.amountInr,
@@ -1357,6 +1392,553 @@ export class BillingService {
     };
   }
 
+  async createRecurringSubscription(
+    restaurantId: string,
+    input: CreateSubscriptionCheckoutInput,
+    actorUserId: string
+  ) {
+    const gateway = getBillingGatewayAdapter();
+    const gatewayStatus = await gateway.getPublicStatus();
+
+    if (!gatewayStatus.allowRestaurantOnlinePay) {
+      throw new ForbiddenError(
+        'Self-service online subscription payments are disabled by platform policy. Please contact ServeQR billing support.'
+      );
+    }
+    if (!gatewayStatus.configured) {
+      throw new BadRequestError(
+        'Platform billing receiver is not yet configured. Please contact ServeQR Super Admin.'
+      );
+    }
+    if (!gateway.createPlan || !gateway.createSubscription) {
+      throw new BadRequestError('Recurring Razorpay subscriptions are not supported by the active billing gateway.');
+    }
+
+    const restaurant = await prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      include: {
+        subscriptions: {
+          take: 1,
+          orderBy: { createdAt: 'desc' },
+          include: { plan: true },
+        },
+        memberships: {
+          where: { role: RestaurantRole.OWNER, status: 'ACTIVE' },
+          take: 1,
+          include: { user: { select: { email: true, displayName: true } } },
+        },
+      },
+    });
+    if (!restaurant) {
+      throw new NotFoundError('Restaurant not found');
+    }
+    if (restaurant.accountStatus === 'SUSPENDED') {
+      throw new ForbiddenError(
+        'This restaurant workspace is suspended by Super Admin. Please contact support to restore access.'
+      );
+    }
+
+    const currentSub = restaurant.subscriptions[0] ?? null;
+    const requestedPlanCode = input.planCode?.trim().toUpperCase();
+    const plan = requestedPlanCode
+      ? await prisma.subscriptionPlan.findUnique({ where: { code: requestedPlanCode } })
+      : currentSub?.plan ??
+        (await prisma.subscriptionPlan.findFirst({
+          where: { status: 'ACTIVE' },
+          orderBy: { price: 'asc' },
+        }));
+
+    if (!plan) {
+      throw new NotFoundError('Subscription plan not found');
+    }
+
+    const billingCycle = (
+      input.billingCycle ??
+      currentSub?.billingCycle ??
+      'MONTHLY'
+    ).toUpperCase();
+
+    const pricing = computeAuthoritativePlanPriceInr(
+      plan,
+      currentSub && currentSub.planId === plan.id ? currentSub : null,
+      billingCycle
+    );
+    const amountPaise = new Decimal(pricing.amountInr)
+      .times(100)
+      .toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+      .toNumber();
+
+    if (amountPaise < 100) {
+      throw new BadRequestError('Subscription payment amount must be at least ₹1.00');
+    }
+
+    if (
+      currentSub &&
+      currentSub.providerSubscriptionId &&
+      currentSub.mandateStatus === 'ACTIVE' &&
+      currentSub.status === SubscriptionStatus.ACTIVE &&
+      currentSub.planId === plan.id &&
+      currentSub.billingCycle.toUpperCase() === billingCycle &&
+      !currentSub.cancelAtPeriodEnd
+    ) {
+      throw new ConflictError(
+        'Auto-pay recurring subscription is already active for this plan and billing cycle.'
+      );
+    }
+
+    const idempotencyKey =
+      input.idempotencyKey?.trim() || `sub_rec_${crypto.randomUUID()}`;
+
+    if (input.idempotencyKey) {
+      const existingByKey = await prisma.subscriptionPayment.findFirst({
+        where: {
+          restaurantId: restaurant.id,
+          idempotencyKey,
+        },
+      });
+      const existingMeta = existingByKey?.metadata as Record<string, any> | null;
+      const existingSubId =
+        typeof existingMeta?.providerSubscriptionId === 'string'
+          ? existingMeta.providerSubscriptionId
+          : currentSub?.providerSubscriptionId;
+      if (
+        existingByKey &&
+        existingSubId &&
+        (existingByKey.status === SubscriptionChargeStatus.PENDING ||
+          existingByKey.status === SubscriptionChargeStatus.INITIATED)
+      ) {
+        const ownerUser = restaurant.memberships[0]?.user;
+        return {
+          invoiceNumber: existingByKey.invoiceNumber,
+          subscriptionRecordId: existingByKey.subscriptionId ?? currentSub?.id ?? null,
+          providerSubscriptionId: existingSubId,
+          providerPlanId:
+            typeof existingMeta?.providerPlanId === 'string'
+              ? existingMeta.providerPlanId
+              : null,
+          shortUrl:
+            typeof existingMeta?.shortUrl === 'string'
+              ? existingMeta.shortUrl
+              : currentSub?.shortUrl ?? null,
+          status: 'created',
+          keyId: await gateway.getPublicKeyId(),
+          amountInr: Number(existingByKey.amount),
+          amountPaise,
+          currency: existingByKey.currency,
+          receiverName: gatewayStatus.receiverName,
+          planName: plan.name,
+          planCode: plan.code,
+          billingCycle,
+          prefill: {
+            name: ownerUser?.displayName || restaurant.name,
+            email: ownerUser?.email || restaurant.contactEmail || '',
+            contact: restaurant.ownerPhone || restaurant.contactPhone || '',
+          },
+        };
+      }
+    }
+
+    // Ensure Razorpay Plan exists for catalog pricing or create custom plan for custom pricing
+    let providerPlanId = !pricing.hasCustomPricing
+      ? billingCycle === 'ANNUAL'
+        ? plan.providerAnnualPlanId
+        : plan.providerMonthlyPlanId
+      : null;
+
+    if (!providerPlanId) {
+      const createdPlan = await gateway.createPlan({
+        name: pricing.hasCustomPricing
+          ? `${plan.name} (${restaurant.publicId} ${billingCycle})`
+          : `${plan.name} (${billingCycle})`,
+        description: `ServeQR ${plan.name} ${billingCycle.toLowerCase()} SaaS plan`,
+        amountPaise,
+        currency: 'INR',
+        period: billingCycle === 'ANNUAL' ? 'yearly' : 'monthly',
+        interval: 1,
+        notes: {
+          planCode: plan.code,
+          billingCycle,
+          ...(pricing.hasCustomPricing ? { restaurantPublicId: restaurant.publicId } : {}),
+        },
+      });
+      providerPlanId = createdPlan.providerPlanId;
+
+      if (!pricing.hasCustomPricing) {
+        await prisma.subscriptionPlan.update({
+          where: { id: plan.id },
+          data:
+            billingCycle === 'ANNUAL'
+              ? { providerAnnualPlanId: providerPlanId }
+              : { providerMonthlyPlanId: providerPlanId },
+        });
+      }
+    }
+
+    const now = new Date();
+    const startBase =
+      currentSub &&
+      currentSub.status === SubscriptionStatus.ACTIVE &&
+      currentSub.endsAt &&
+      currentSub.endsAt > now
+        ? currentSub.endsAt
+        : now;
+    const periodStart = now;
+    const periodEnd = addCycleMonths(startBase, billingCycle);
+
+    const subResult = await gateway.createSubscription({
+      providerPlanId,
+      totalCount: billingCycle === 'ANNUAL' ? 10 : 120,
+      customerNotify: 1,
+      notes: {
+        purpose: 'SAAS_SUBSCRIPTION',
+        restaurantId: restaurant.id,
+        restaurantPublicId: restaurant.publicId,
+        planCode: plan.code,
+        billingCycle,
+      },
+    });
+
+    const created = await prisma.$transaction(async (tx) => {
+      let linkedSubId = currentSub?.id ?? null;
+
+      if (!currentSub) {
+        const subRow = await tx.restaurantSubscription.create({
+          data: {
+            restaurantId: restaurant.id,
+            planId: plan.id,
+            status: SubscriptionStatus.PAST_DUE,
+            billingCycle,
+            paymentStatus: 'PENDING',
+            startsAt: now,
+            endsAt: null,
+            nextBillingAt: null,
+            autoRenew: true,
+            cancelAtPeriodEnd: false,
+            providerSubscriptionId: subResult.providerSubscriptionId,
+            mandateStatus: 'PENDING_AUTH',
+            shortUrl: subResult.shortUrl,
+            providerReference: `Razorpay Sub (${subResult.providerSubscriptionId})`,
+          },
+        });
+        linkedSubId = subRow.id;
+      } else {
+        await tx.restaurantSubscription.update({
+          where: { id: currentSub.id },
+          data: {
+            providerSubscriptionId: subResult.providerSubscriptionId,
+            mandateStatus: 'PENDING_AUTH',
+            shortUrl: subResult.shortUrl,
+            providerReference: `Razorpay Sub (${subResult.providerSubscriptionId})`,
+          },
+        });
+      }
+
+      const ledger = await recordSubscriptionLedgerTx(tx, {
+        restaurantId: restaurant.id,
+        publicId: restaurant.publicId,
+        subscriptionId: linkedSubId,
+        planId: plan.id,
+        amountInr: pricing.amountInr,
+        billingCycle,
+        status: SubscriptionChargeStatus.PENDING,
+        paymentMethod: 'RAZORPAY_SUBSCRIPTION',
+        methodSummary: 'Auto-Pay Mandate Pending',
+        periodStart,
+        periodEnd,
+        initiatedByUserId: actorUserId,
+        idempotencyKey,
+        metadata: {
+          flow: 'RECURRING_MANDATE',
+          planCode: plan.code,
+          billingCycle,
+          providerPlanId,
+          providerSubscriptionId: subResult.providerSubscriptionId,
+          shortUrl: subResult.shortUrl,
+          receiverName: gatewayStatus.receiverName,
+        },
+      });
+
+      await recordAuditLog(tx, {
+        actorUserId,
+        restaurantId: restaurant.id,
+        action: 'SUBSCRIPTION_MANDATE_CREATED',
+        entityType: 'RestaurantSubscription',
+        entityId: linkedSubId ?? subResult.providerSubscriptionId,
+        metadata: {
+          planCode: plan.code,
+          billingCycle,
+          providerPlanId,
+          providerSubscriptionId: subResult.providerSubscriptionId,
+          amountInr: pricing.amountInr,
+        },
+      });
+
+      return { ledger, linkedSubId };
+    });
+
+    if (!created.ledger) {
+      throw new BadRequestError('Unable to create subscription mandate ledger record.');
+    }
+
+    const ownerUser = restaurant.memberships[0]?.user;
+    const keyId = await gateway.getPublicKeyId();
+
+    return {
+      invoiceNumber: created.ledger.invoiceNumber,
+      subscriptionRecordId: created.linkedSubId,
+      providerSubscriptionId: subResult.providerSubscriptionId,
+      providerPlanId,
+      shortUrl: subResult.shortUrl,
+      status: subResult.status,
+      keyId,
+      amountInr: pricing.amountInr,
+      amountPaise,
+      currency: 'INR',
+      receiverName: gatewayStatus.receiverName,
+      planName: plan.name,
+      planCode: plan.code,
+      billingCycle,
+      prefill: {
+        name: ownerUser?.displayName || restaurant.name,
+        email: ownerUser?.email || restaurant.contactEmail || '',
+        contact: restaurant.ownerPhone || restaurant.contactPhone || '',
+      },
+    };
+  }
+
+  async verifySubscriptionMandate(
+    restaurantId: string,
+    input: VerifySubscriptionMandateInput,
+    actorUserId: string
+  ) {
+    const gateway = getBillingGatewayAdapter();
+    if (!gateway.verifySubscriptionSignature) {
+      throw new BadRequestError('Subscription signature verification is not supported.');
+    }
+
+    const sub = await prisma.restaurantSubscription.findFirst({
+      where: {
+        restaurantId,
+        providerSubscriptionId: input.razorpaySubscriptionId,
+      },
+      include: { plan: true },
+    });
+
+    const candidatePayments = await prisma.subscriptionPayment.findMany({
+      where: { restaurantId },
+      orderBy: { createdAt: 'desc' },
+      take: 25,
+      include: { plan: true },
+    });
+
+    const matchedPayment =
+      candidatePayments.find((p) => p.providerPaymentRef === input.razorpayPaymentId) ??
+      candidatePayments.find((p) => {
+        const meta = p.metadata as Record<string, any> | null;
+        return meta?.providerSubscriptionId === input.razorpaySubscriptionId;
+      }) ??
+      candidatePayments.find(
+        (p) =>
+          p.status === SubscriptionChargeStatus.PENDING ||
+          p.status === SubscriptionChargeStatus.INITIATED
+      ) ??
+      null;
+
+    if (!sub && !matchedPayment) {
+      throw new NotFoundError('No matching recurring subscription mandate found');
+    }
+
+    if (
+      matchedPayment &&
+      matchedPayment.status === SubscriptionChargeStatus.SUCCEEDED &&
+      matchedPayment.providerPaymentRef === input.razorpayPaymentId &&
+      sub?.mandateStatus === 'ACTIVE'
+    ) {
+      return {
+        verified: true,
+        idempotentReplay: true,
+        payment: serializeTenantSubscriptionPayment(matchedPayment),
+        subscription: {
+          id: sub.id,
+          providerSubscriptionId: sub.providerSubscriptionId,
+          status: sub.status,
+          mandateStatus: sub.mandateStatus,
+          endsAt: sub.endsAt?.toISOString() ?? null,
+          nextBillingAt: (sub.nextBillingAt ?? sub.endsAt)?.toISOString() ?? null,
+          paymentMethodLabel: sub.paymentMethodLabel ?? null,
+        },
+      };
+    }
+
+    const signatureValid = await gateway.verifySubscriptionSignature({
+      providerSubscriptionId: input.razorpaySubscriptionId,
+      providerPaymentId: input.razorpayPaymentId,
+      signature: input.razorpaySignature,
+    });
+
+    if (!signatureValid) {
+      logger.warn(
+        {
+          restaurantId,
+          providerSubscriptionId: input.razorpaySubscriptionId,
+        },
+        'Rejected subscription mandate verification due to invalid cryptographic signature'
+      );
+      throw new BadRequestError('Subscription signature verification failed');
+    }
+
+    const methodDetails = await gateway.fetchPaymentMethodDetails(input.razorpayPaymentId);
+    const remoteSub = gateway.fetchSubscription
+      ? await gateway.fetchSubscription(input.razorpaySubscriptionId).catch(() => null)
+      : null;
+    const remoteEndDate =
+      remoteSub?.currentEnd && remoteSub.currentEnd > 0
+        ? new Date(remoteSub.currentEnd * 1000)
+        : null;
+
+    const verifiedResult = await prisma.$transaction(async (tx) => {
+      let paymentToApply = matchedPayment;
+      if (!paymentToApply && sub) {
+        const pricing = computeAuthoritativePlanPriceInr(
+          sub.plan,
+          sub,
+          sub.billingCycle
+        );
+        const restaurant = await tx.restaurant.findUniqueOrThrow({
+          where: { id: restaurantId },
+          select: { publicId: true },
+        });
+        paymentToApply = await recordSubscriptionLedgerTx(tx, {
+          restaurantId,
+          publicId: restaurant.publicId,
+          subscriptionId: sub.id,
+          planId: sub.planId,
+          amountInr: pricing.amountInr,
+          billingCycle: sub.billingCycle,
+          status: SubscriptionChargeStatus.PENDING,
+          paymentMethod: 'RAZORPAY_SUBSCRIPTION',
+          methodSummary: 'Auto-Pay Mandate Pending',
+          periodStart: new Date(),
+          periodEnd: remoteEndDate ?? addCycleMonths(new Date(), sub.billingCycle),
+          initiatedByUserId: actorUserId,
+          idempotencyKey: `sub_auth_${input.razorpaySubscriptionId}_${input.razorpayPaymentId}`,
+          metadata: {
+            flow: 'RECURRING_MANDATE',
+            providerSubscriptionId: input.razorpaySubscriptionId,
+          },
+        });
+      }
+
+      const applied = await this.applyVerifiedPaymentTx(tx, paymentToApply, {
+        providerPaymentId: input.razorpayPaymentId,
+        methodSummary: methodDetails ?? {
+          paymentMethod: 'RAZORPAY_SUBSCRIPTION',
+          methodSummary: 'Razorpay Auto-Pay Mandate',
+        },
+        actorUserId,
+        source: 'CHECKOUT_VERIFY',
+        recurringMeta: {
+          providerSubscriptionId: input.razorpaySubscriptionId,
+          mandateStatus: 'ACTIVE',
+          shortUrl: remoteSub?.shortUrl ?? sub?.shortUrl ?? null,
+          endsAtOverride: remoteEndDate,
+        },
+      });
+
+      return applied;
+    });
+
+    invalidateGuestMenuCache(restaurantId);
+    realtimeEmitter.emitRestaurantUpdated(restaurantId, {
+      action: 'SUBSCRIPTION_MANDATE_ACTIVATED',
+      status: verifiedResult.subscription?.status ?? SubscriptionStatus.ACTIVE,
+    });
+
+    return {
+      verified: true,
+      idempotentReplay: verifiedResult.idempotentReplay,
+      payment: serializeTenantSubscriptionPayment(verifiedResult.payment),
+      subscription: verifiedResult.subscription
+        ? {
+            id: verifiedResult.subscription.id,
+            providerSubscriptionId: verifiedResult.subscription.providerSubscriptionId ?? null,
+            status: verifiedResult.subscription.status,
+            mandateStatus: verifiedResult.subscription.mandateStatus ?? 'ACTIVE',
+            endsAt: verifiedResult.subscription.endsAt?.toISOString() ?? null,
+            nextBillingAt:
+              (
+                verifiedResult.subscription.nextBillingAt ??
+                verifiedResult.subscription.endsAt
+              )?.toISOString() ?? null,
+            paymentMethodLabel: verifiedResult.subscription.paymentMethodLabel ?? null,
+          }
+        : null,
+    };
+  }
+
+  async getRecurringSubscriptionStatus(restaurantId: string, subscriptionIdentifier: string) {
+    let sub = await prisma.restaurantSubscription.findFirst({
+      where: {
+        restaurantId,
+        OR: [{ id: subscriptionIdentifier }, { providerSubscriptionId: subscriptionIdentifier }],
+      },
+      include: { plan: true },
+    });
+
+    if (!sub) {
+      throw new NotFoundError('Subscription not found for this restaurant');
+    }
+
+    const gateway = getBillingGatewayAdapter();
+    if (sub.providerSubscriptionId && gateway.fetchSubscription) {
+      const remote = await gateway
+        .fetchSubscription(sub.providerSubscriptionId)
+        .catch(() => null);
+      if (remote) {
+        const mappedMandateStatus =
+          remote.status === 'active'
+            ? 'ACTIVE'
+            : remote.status === 'authenticated'
+            ? 'AUTHENTICATED'
+            : remote.status === 'halted'
+            ? 'HALTED'
+            : remote.status === 'cancelled'
+            ? 'CANCELLED'
+            : remote.status === 'completed'
+            ? 'COMPLETED'
+            : sub.mandateStatus;
+
+        if (mappedMandateStatus && mappedMandateStatus !== sub.mandateStatus) {
+          sub = await prisma.restaurantSubscription.update({
+            where: { id: sub.id },
+            data: {
+              mandateStatus: mappedMandateStatus,
+              ...(remote.shortUrl ? { shortUrl: remote.shortUrl } : {}),
+            },
+            include: { plan: true },
+          });
+        }
+      }
+    }
+
+    return {
+      id: sub.id,
+      providerSubscriptionId: sub.providerSubscriptionId ?? null,
+      planCode: sub.plan?.code ?? 'PROFESSIONAL',
+      planName: sub.plan?.name ?? 'Professional',
+      billingCycle: sub.billingCycle,
+      status: sub.status,
+      mandateStatus: sub.mandateStatus ?? null,
+      paymentStatus: sub.paymentStatus,
+      autoRenew: sub.autoRenew,
+      cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+      startsAt: sub.startsAt.toISOString(),
+      endsAt: sub.endsAt ? sub.endsAt.toISOString() : null,
+      nextBillingAt: (sub.nextBillingAt ?? sub.endsAt)?.toISOString() ?? null,
+      shortUrl: sub.shortUrl ?? null,
+    };
+  }
+
   async recordCheckoutFailure(
     restaurantId: string,
     input: RecordSubscriptionFailureInput,
@@ -1365,6 +1947,15 @@ export class BillingService {
     const payment = input.razorpayOrderId
       ? await prisma.subscriptionPayment.findFirst({
           where: { restaurantId, providerOrderRef: input.razorpayOrderId },
+          include: { plan: true },
+        })
+      : input.razorpaySubscriptionId
+      ? await prisma.subscriptionPayment.findFirst({
+          where: {
+            restaurantId,
+            status: { in: [SubscriptionChargeStatus.PENDING, SubscriptionChargeStatus.INITIATED] },
+          },
+          orderBy: { createdAt: 'desc' },
           include: { plan: true },
         })
       : await prisma.subscriptionPayment.findFirst({
@@ -1456,6 +2047,30 @@ export class BillingService {
 
     const now = new Date();
     const isCancel = input.action === 'CANCEL_AT_PERIOD_END';
+    if (!isCancel && latestSub.mandateStatus === 'CANCELLED') {
+      throw new ConflictError(
+        'This Razorpay recurring mandate has already been cancelled on the gateway. Please authorize a new Auto-Pay subscription.'
+      );
+    }
+
+    if (isCancel && latestSub.providerSubscriptionId) {
+      const gateway = getBillingGatewayAdapter();
+      if (gateway.cancelSubscription) {
+        await gateway
+          .cancelSubscription(latestSub.providerSubscriptionId, true)
+          .catch((err) => {
+            logger.warn(
+              {
+                restaurantId,
+                providerSubscriptionId: latestSub.providerSubscriptionId,
+                error: err instanceof Error ? err.message : String(err),
+              },
+              'Razorpay cancelSubscription warning during tenant cancellation'
+            );
+          });
+      }
+    }
+
     const updated = await prisma.$transaction(async (tx) => {
       const sub = await tx.restaurantSubscription.update({
         where: { id: latestSub.id },
@@ -1463,6 +2078,9 @@ export class BillingService {
           cancelAtPeriodEnd: isCancel,
           autoRenew: !isCancel,
           cancelledAt: isCancel ? now : null,
+          ...(isCancel && latestSub.providerSubscriptionId
+            ? { mandateStatus: 'CANCEL_SCHEDULED' }
+            : {}),
           cancellationReason: isCancel
             ? input.reason?.trim() || 'Cancelled by restaurant administrator'
             : null,
@@ -1602,13 +2220,20 @@ export class BillingService {
 
     const eventType = String(parsed?.event ?? '');
     const paymentEntity = parsed?.payload?.payment?.entity;
-    const providerOrderId: string | undefined = paymentEntity?.order_id;
-    const providerPaymentId: string | undefined = paymentEntity?.id;
+    const subscriptionEntity = parsed?.payload?.subscription?.entity;
+    const invoiceEntity = parsed?.payload?.invoice?.entity;
+    const providerOrderId: string | undefined = paymentEntity?.order_id ?? invoiceEntity?.order_id;
+    const providerPaymentId: string | undefined = paymentEntity?.id ?? invoiceEntity?.payment_id;
+    const providerSubscriptionId: string | undefined =
+      subscriptionEntity?.id ?? invoiceEntity?.subscription_id ?? paymentEntity?.subscription_id;
+    const providerInvoiceId: string | undefined = invoiceEntity?.id ?? paymentEntity?.invoice_id;
     const providerEventId =
       eventIdHeader?.trim() ||
       `sub_evt_${crypto
         .createHash('sha256')
-        .update(`${eventType}:${providerOrderId ?? ''}:${providerPaymentId ?? ''}:${paymentEntity?.status ?? ''}`)
+        .update(
+          `${eventType}:${providerOrderId ?? ''}:${providerSubscriptionId ?? ''}:${providerInvoiceId ?? ''}:${providerPaymentId ?? ''}:${paymentEntity?.status ?? subscriptionEntity?.status ?? ''}`
+        )
         .digest('hex')}`;
 
     const result = await prisma.$transaction(async (tx) => {
@@ -1619,12 +2244,49 @@ export class BillingService {
         return { duplicate: true, eventType, providerEventId, restaurantId: null as string | null };
       }
 
-      const payment = providerOrderId
+      let payment = providerOrderId
         ? await tx.subscriptionPayment.findFirst({
             where: { providerOrderRef: providerOrderId },
             include: { plan: true },
           })
         : null;
+
+      if (!payment && providerInvoiceId) {
+        payment = await tx.subscriptionPayment.findFirst({
+          where: { providerInvoiceRef: providerInvoiceId },
+          include: { plan: true },
+        });
+      }
+
+      if (!payment && providerPaymentId) {
+        payment = await tx.subscriptionPayment.findFirst({
+          where: { providerPaymentRef: providerPaymentId },
+          include: { plan: true },
+        });
+      }
+
+      const linkedSubscription = providerSubscriptionId
+        ? await tx.restaurantSubscription.findFirst({
+            where: { providerSubscriptionId },
+            include: { plan: true, restaurant: { select: { id: true, publicId: true } } },
+          })
+        : payment?.subscriptionId
+        ? await tx.restaurantSubscription.findUnique({
+            where: { id: payment.subscriptionId },
+            include: { plan: true, restaurant: { select: { id: true, publicId: true } } },
+          })
+        : null;
+
+      if (!payment && linkedSubscription && (eventType === 'subscription.activated' || eventType === 'subscription.charged')) {
+        payment = await tx.subscriptionPayment.findFirst({
+          where: {
+            restaurantId: linkedSubscription.restaurantId,
+            status: { in: [SubscriptionChargeStatus.PENDING, SubscriptionChargeStatus.INITIATED] },
+          },
+          orderBy: { createdAt: 'desc' },
+          include: { plan: true },
+        });
+      }
 
       const eventRecord = existingEvent
         ? existingEvent
@@ -1638,14 +2300,253 @@ export class BillingService {
                 eventType,
                 providerOrderId: providerOrderId ?? null,
                 providerPaymentId: providerPaymentId ?? null,
-                amountPaise: paymentEntity?.amount ?? null,
-                status: paymentEntity?.status ?? null,
+                providerSubscriptionId: providerSubscriptionId ?? null,
+                providerInvoiceId: providerInvoiceId ?? null,
+                amountPaise: paymentEntity?.amount ?? invoiceEntity?.amount_paid ?? null,
+                status: paymentEntity?.status ?? subscriptionEntity?.status ?? null,
               },
             },
           });
 
-      let affectedRestaurantId: string | null = null;
-      if (payment) {
+      let affectedRestaurantId: string | null =
+        payment?.restaurantId ?? linkedSubscription?.restaurantId ?? null;
+      const now = new Date();
+      const methodLabel =
+        paymentEntity?.method === 'upi'
+          ? `UPI${paymentEntity?.vpa ? ` · ${paymentEntity.vpa}` : ''}`
+          : paymentEntity?.method === 'card'
+          ? `Card${paymentEntity?.card?.last4 ? ` •••• ${paymentEntity.card.last4}` : ''}`
+          : paymentEntity?.method === 'emandate'
+          ? 'Auto-Pay eMandate'
+          : 'Razorpay Auto-Pay';
+
+      if (
+        (eventType === 'subscription.charged' || eventType === 'invoice.paid') &&
+        linkedSubscription
+      ) {
+        const currency = String(paymentEntity?.currency ?? invoiceEntity?.currency ?? 'INR').toUpperCase();
+        if (currency === 'INR') {
+          const remoteEnd =
+            subscriptionEntity?.current_end && Number(subscriptionEntity.current_end) > 0
+              ? new Date(Number(subscriptionEntity.current_end) * 1000)
+              : invoiceEntity?.billing_end && Number(invoiceEntity.billing_end) > 0
+              ? new Date(Number(invoiceEntity.billing_end) * 1000)
+              : null;
+
+          if (
+            payment &&
+            payment.status !== SubscriptionChargeStatus.SUCCEEDED &&
+            providerPaymentId
+          ) {
+            if (providerInvoiceId && !payment.providerInvoiceRef) {
+              await tx.subscriptionPayment.update({
+                where: { id: payment.id },
+                data: { providerInvoiceRef: providerInvoiceId },
+              });
+            }
+            await this.applyVerifiedPaymentTx(tx, payment, {
+              providerPaymentId,
+              methodSummary: {
+                paymentMethod: String(paymentEntity?.method ?? 'RAZORPAY_SUBSCRIPTION').toUpperCase(),
+                methodSummary: methodLabel,
+              },
+              source: 'WEBHOOK',
+              recurringMeta: {
+                providerSubscriptionId: providerSubscriptionId ?? linkedSubscription.providerSubscriptionId,
+                mandateStatus: 'ACTIVE',
+                endsAtOverride: remoteEnd,
+              },
+            });
+          } else if (!payment && (providerPaymentId || providerInvoiceId)) {
+            const alreadyRecorded = await tx.subscriptionPayment.findFirst({
+              where: {
+                restaurantId: linkedSubscription.restaurantId,
+                OR: [
+                  ...(providerInvoiceId ? [{ providerInvoiceRef: providerInvoiceId }] : []),
+                  ...(providerPaymentId ? [{ providerPaymentRef: providerPaymentId }] : []),
+                ],
+                status: SubscriptionChargeStatus.SUCCEEDED,
+              },
+            });
+
+            if (!alreadyRecorded) {
+              const pricing = computeAuthoritativePlanPriceInr(
+                linkedSubscription.plan,
+                linkedSubscription,
+                linkedSubscription.billingCycle
+              );
+              const chargedInr =
+                paymentEntity?.amount != null
+                  ? Number(paymentEntity.amount) / 100
+                  : invoiceEntity?.amount_paid != null
+                  ? Number(invoiceEntity.amount_paid) / 100
+                  : pricing.amountInr;
+              const startBase =
+                linkedSubscription.endsAt && linkedSubscription.endsAt > now
+                  ? linkedSubscription.endsAt
+                  : now;
+              const periodEnd = remoteEnd ?? addCycleMonths(startBase, linkedSubscription.billingCycle);
+
+              const renewalPayment = await recordSubscriptionLedgerTx(tx, {
+                restaurantId: linkedSubscription.restaurantId,
+                publicId: linkedSubscription.restaurant.publicId,
+                subscriptionId: linkedSubscription.id,
+                planId: linkedSubscription.planId,
+                amountInr: chargedInr,
+                billingCycle: linkedSubscription.billingCycle,
+                status: SubscriptionChargeStatus.SUCCEEDED,
+                paymentMethod: String(paymentEntity?.method ?? 'RAZORPAY_SUBSCRIPTION').toUpperCase(),
+                methodSummary: `Auto-Renewal · ${methodLabel}`,
+                providerOrderRef: providerOrderId ?? null,
+                providerPaymentRef: providerPaymentId ?? null,
+                providerInvoiceRef: providerInvoiceId ?? null,
+                periodStart: now,
+                periodEnd,
+                paidAt: now,
+                idempotencyKey: `sub_ren_${providerInvoiceId ?? providerPaymentId ?? providerEventId}`,
+                metadata: {
+                  flow: 'RECURRING_RENEWAL',
+                  providerSubscriptionId: providerSubscriptionId ?? null,
+                  providerInvoiceId: providerInvoiceId ?? null,
+                  providerEventId,
+                },
+              });
+
+              await tx.restaurantSubscription.update({
+                where: { id: linkedSubscription.id },
+                data: {
+                  status: SubscriptionStatus.ACTIVE,
+                  paymentStatus: 'PAID',
+                  mandateStatus: 'ACTIVE',
+                  autoRenew: true,
+                  cancelAtPeriodEnd: false,
+                  cancelledAt: null,
+                  cancellationReason: null,
+                  endsAt: periodEnd,
+                  nextBillingAt: periodEnd,
+                  paymentMethodLabel: methodLabel,
+                  providerReference: `Renewed via Razorpay (${providerPaymentId ?? providerInvoiceId ?? providerSubscriptionId})`,
+                },
+              });
+
+              if (renewalPayment) {
+                await tx.subscriptionWebhookEvent.update({
+                  where: { id: eventRecord.id },
+                  data: { subscriptionPaymentId: renewalPayment.id },
+                });
+              }
+
+              await recordAuditLog(tx, {
+                actorUserId: null,
+                restaurantId: linkedSubscription.restaurantId,
+                action: 'SUBSCRIPTION_RENEWED_WEBHOOK',
+                entityType: 'RestaurantSubscription',
+                entityId: linkedSubscription.id,
+                metadata: {
+                  providerSubscriptionId: providerSubscriptionId ?? null,
+                  providerInvoiceId: providerInvoiceId ?? null,
+                  providerPaymentId: providerPaymentId ?? null,
+                  amountInr: chargedInr,
+                  periodEnd: periodEnd.toISOString(),
+                },
+              });
+            }
+          }
+        }
+      } else if (eventType === 'subscription.authenticated' && linkedSubscription) {
+        await tx.restaurantSubscription.update({
+          where: { id: linkedSubscription.id },
+          data: { mandateStatus: 'AUTHENTICATED' },
+        });
+      } else if (eventType === 'subscription.activated' && linkedSubscription) {
+        const remoteEnd =
+          subscriptionEntity?.current_end && Number(subscriptionEntity.current_end) > 0
+            ? new Date(Number(subscriptionEntity.current_end) * 1000)
+            : null;
+        const paidCount = Number(subscriptionEntity?.paid_count ?? 0);
+        if (payment && payment.status !== SubscriptionChargeStatus.SUCCEEDED && providerPaymentId) {
+          await this.applyVerifiedPaymentTx(tx, payment, {
+            providerPaymentId,
+            methodSummary: {
+              paymentMethod: 'RAZORPAY_SUBSCRIPTION',
+              methodSummary: methodLabel,
+            },
+            source: 'WEBHOOK',
+            recurringMeta: {
+              providerSubscriptionId: providerSubscriptionId ?? linkedSubscription.providerSubscriptionId,
+              mandateStatus: 'ACTIVE',
+              endsAtOverride: remoteEnd,
+            },
+          });
+        } else {
+          await tx.restaurantSubscription.update({
+            where: { id: linkedSubscription.id },
+            data: {
+              mandateStatus: 'ACTIVE',
+              autoRenew: true,
+              cancelAtPeriodEnd: false,
+              ...(paidCount >= 1
+                ? {
+                    status: SubscriptionStatus.ACTIVE,
+                    paymentStatus: 'PAID',
+                    ...(remoteEnd ? { endsAt: remoteEnd, nextBillingAt: remoteEnd } : {}),
+                  }
+                : {}),
+            },
+          });
+        }
+      } else if (
+        (eventType === 'subscription.pending' ||
+          eventType === 'subscription.halted' ||
+          eventType === 'invoice.payment_failed') &&
+        linkedSubscription
+      ) {
+        await tx.restaurantSubscription.update({
+          where: { id: linkedSubscription.id },
+          data: {
+            paymentStatus: 'OVERDUE',
+            mandateStatus: eventType === 'subscription.halted' ? 'HALTED' : 'PAST_DUE',
+            ...(eventType === 'subscription.halted' ||
+            !linkedSubscription.endsAt ||
+            linkedSubscription.endsAt <= now
+              ? { status: SubscriptionStatus.PAST_DUE }
+              : {}),
+          },
+        });
+        if (payment && payment.status !== SubscriptionChargeStatus.SUCCEEDED) {
+          await tx.subscriptionPayment.update({
+            where: { id: payment.id },
+            data: {
+              status: SubscriptionChargeStatus.FAILED,
+              failedAt: now,
+              failureCode: paymentEntity?.error_code ?? null,
+              failureReason:
+                paymentEntity?.error_description ?? `Recurring charge ${eventType} via Razorpay webhook`,
+            },
+          });
+        }
+      } else if (eventType === 'subscription.cancelled' && linkedSubscription) {
+        const stillValid = Boolean(linkedSubscription.endsAt && linkedSubscription.endsAt > now);
+        await tx.restaurantSubscription.update({
+          where: { id: linkedSubscription.id },
+          data: {
+            autoRenew: false,
+            cancelAtPeriodEnd: true,
+            cancelledAt: linkedSubscription.cancelledAt ?? now,
+            mandateStatus: 'CANCELLED',
+            ...(stillValid ? {} : { status: SubscriptionStatus.CANCELLED }),
+          },
+        });
+      } else if (eventType === 'subscription.completed' && linkedSubscription) {
+        await tx.restaurantSubscription.update({
+          where: { id: linkedSubscription.id },
+          data: {
+            autoRenew: false,
+            mandateStatus: 'COMPLETED',
+            status: SubscriptionStatus.EXPIRED,
+          },
+        });
+      } else if (payment) {
         affectedRestaurantId = payment.restaurantId;
         if (
           (eventType === 'payment.captured' || eventType === 'order.paid') &&
@@ -1655,13 +2556,6 @@ export class BillingService {
           const capturedPaise = Number(paymentEntity?.amount ?? 0);
           const currency = String(paymentEntity?.currency ?? '').toUpperCase();
           if (currency === 'INR' && capturedPaise >= expectedPaise) {
-            const methodLabel =
-              paymentEntity?.method === 'upi'
-                ? `UPI${paymentEntity?.vpa ? ` · ${paymentEntity.vpa}` : ''}`
-                : paymentEntity?.method === 'card'
-                ? `Card${paymentEntity?.card?.last4 ? ` •••• ${paymentEntity.card.last4}` : ''}`
-                : 'Razorpay Checkout';
-
             await this.applyVerifiedPaymentTx(tx, payment, {
               providerPaymentId,
               methodSummary: {
@@ -1677,7 +2571,7 @@ export class BillingService {
               where: { id: payment.id },
               data: {
                 status: SubscriptionChargeStatus.FAILED,
-                failedAt: new Date(),
+                failedAt: now,
                 failureCode: paymentEntity?.error_code ?? null,
                 failureReason:
                   paymentEntity?.error_description ?? 'Payment declined via Razorpay webhook',

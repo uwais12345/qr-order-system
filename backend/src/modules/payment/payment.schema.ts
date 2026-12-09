@@ -129,8 +129,20 @@ export const superAdminPaymentAccessSchema = z
     { message: 'Provide platformSuspended, platformFeeBps, or settlementHoldHours' }
   );
 
+export const guestPaymentParamsSchema = z.object({
+  paymentId: z.string().trim().min(4).max(120),
+});
+
+export const recordGuestPaymentFailureSchema = z.object({
+  code: z.string().trim().max(80).optional(),
+  reason: z.string().trim().max(300).optional(),
+  cancelled: z.boolean().optional(),
+});
+
 export type CreateGatewayOrderInput = z.infer<typeof createGatewayOrderSchema>;
 export type VerifyGatewayPaymentInput = z.infer<typeof verifyGatewayPaymentSchema>;
+export type GuestPaymentParams = z.infer<typeof guestPaymentParamsSchema>;
+export type RecordGuestPaymentFailureInput = z.infer<typeof recordGuestPaymentFailureSchema>;
 export type SettleOfflinePaymentInput = z.infer<typeof settleOfflinePaymentSchema>;
 export type SettleCombinedOfflinePaymentInput = z.infer<
   typeof settleCombinedOfflinePaymentSchema

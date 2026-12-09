@@ -213,6 +213,7 @@ export class GuestSessionService {
               include: {
                 restaurant: {
                   include: {
+                    paymentConfig: true,
                     subscriptions: {
                       take: 1,
                       orderBy: { createdAt: 'desc' },
@@ -287,9 +288,10 @@ export class GuestSessionService {
       return created;
     });
 
-    const availablePaymentMethods = restaurant.payAtRestaurantEnabled
-      ? [PaymentMethod.ONLINE, PaymentMethod.PAY_AT_RESTAURANT]
-      : [PaymentMethod.ONLINE];
+    const paymentAvailability = evaluateGuestPaymentMethods({
+      payAtRestaurantEnabled: restaurant.payAtRestaurantEnabled,
+      paymentConfig: (restaurant as any).paymentConfig ?? null,
+    });
 
     return {
       session: {
@@ -303,6 +305,7 @@ export class GuestSessionService {
         slug: restaurant.slug,
         logoUrl: restaurant.logoUrl,
         payAtRestaurantEnabled: restaurant.payAtRestaurantEnabled,
+        onlinePaymentEnabled: paymentAvailability.onlinePaymentAvailable,
         otpVerificationEnabled: Boolean(restaurant.otpVerificationEnabled),
       },
       branch: {
@@ -314,7 +317,8 @@ export class GuestSessionService {
         tableCode: table.tableCode,
         displayName: table.displayName,
       },
-      availablePaymentMethods,
+      availablePaymentMethods: paymentAvailability.availablePaymentMethods,
+      paymentAvailability,
     };
   }
 

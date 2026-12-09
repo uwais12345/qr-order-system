@@ -83,6 +83,8 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
     restaurant.billingCycle === 'Annual' ? 'ANNUAL' : 'MONTHLY'
   );
   const [paying, setPaying] = useState(false);
+  const [authorizingMandate, setAuthorizingMandate] = useState(false);
+  const [syncingMandate, setSyncingMandate] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -223,6 +225,87 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
       setActionError(message);
     } finally {
       setPaying(false);
+    }
+  };
+
+  const handleEnableAutoPayMandate = async () => {
+    if (authorizingMandate || paying || !backendMode) return;
+    setActionError(null);
+    setActionNotice(null);
+    setAuthorizingMandate(true);
+
+    let createdSubId: string | undefined;
+    try {
+      const subSession = await serveqrApi.billing.createRecurringSubscription(restaurant.id, {
+        billingCycle: selectedCycle,
+      });
+      createdSubId = subSession.providerSubscriptionId;
+
+      const checkoutResult = await openRazorpayCheckout({
+        keyId: subSession.keyId,
+        amountPaise: subSession.amountPaise,
+        currency: subSession.currency,
+        restaurantName: subSession.receiverName || 'ServeQR Platform Billing',
+        orderNumber: subSession.invoiceNumber,
+        subscriptionId: subSession.providerSubscriptionId,
+        customerName: subSession.prefill.name || restaurant.ownerName,
+        customerPhone: subSession.prefill.contact || restaurant.ownerPhone,
+        customerEmail: subSession.prefill.email || restaurant.ownerEmail,
+        description: `ServeQR ${subSession.planName} (${
+          selectedCycle === 'ANNUAL' ? 'Annual' : 'Monthly'
+        }) Auto-Pay`,
+      });
+
+      const verified = await serveqrApi.billing.verifySubscriptionMandate(restaurant.id, {
+        razorpaySubscriptionId:
+          checkoutResult.razorpaySubscriptionId || subSession.providerSubscriptionId,
+        razorpayPaymentId: checkoutResult.razorpayPaymentId,
+        razorpaySignature: checkoutResult.razorpaySignature,
+      });
+
+      setActionNotice(
+        `Auto-Pay mandate enabled (${verified.payment.invoiceNumber}). Recurring renewal is active through ${
+          verified.subscription?.endsAt?.slice(0, 10) || 'the active term'
+        }.`
+      );
+      await Promise.all([loadBillingSummary(), refreshFromBackend()]);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Auto-Pay mandate authorization did not complete.';
+      if (createdSubId) {
+        void serveqrApi.billing
+          .recordPaymentFailure(restaurant.id, {
+            razorpaySubscriptionId: createdSubId,
+            failureReason: message,
+          })
+          .then(() => loadBillingSummary())
+          .catch(() => {});
+      }
+      setActionError(message);
+    } finally {
+      setAuthorizingMandate(false);
+    }
+  };
+
+  const handleSyncMandateStatus = async () => {
+    const subIdentifier = subInfo?.providerSubscriptionId || subInfo?.id;
+    if (!subIdentifier || syncingMandate || !backendMode) return;
+    setSyncingMandate(true);
+    setActionError(null);
+    try {
+      const status = await serveqrApi.billing.getSubscriptionStatus(restaurant.id, subIdentifier);
+      setActionNotice(
+        `Subscription mandate synced: ${status.mandateStatus || status.status}${
+          status.nextBillingAt ? ` · Next renewal ${status.nextBillingAt.slice(0, 10)}` : ''
+        }.`
+      );
+      await Promise.all([loadBillingSummary(), refreshFromBackend()]);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to refresh subscription mandate status.'
+      );
+    } finally {
+      setSyncingMandate(false);
     }
   };
 
@@ -544,24 +627,70 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
               </div>
 
               {backendMode ? (
-                <button
-                  type="button"
-                  disabled={paying || loadingBilling || !gatewayInfo?.onlinePaymentAvailable}
-                  onClick={() => void handlePaySubscription()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-50 rounded-lg cursor-pointer"
-                >
-                  {paying ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Opening Razorpay...</span>
-                    </>
-                  ) : (
-                    <>
-                      <CreditCard className="w-4 h-4" />
-                      <span>Pay {formatCurrency(payableAmountInr)} Now</span>
-                    </>
+                <>
+                  <button
+                    type="button"
+                    disabled={paying || authorizingMandate || loadingBilling || !gatewayInfo?.onlinePaymentAvailable}
+                    onClick={() => void handlePaySubscription()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-50 rounded-lg cursor-pointer"
+                  >
+                    {paying ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Opening Razorpay...</span>
+                      </>
+                    ) : (
+                      <>
+                        <CreditCard className="w-4 h-4" />
+                        <span>Pay {formatCurrency(payableAmountInr)} Now</span>
+                      </>
+                    )}
+                  </button>
+
+                  {!(subInfo?.mandateStatus === 'ACTIVE' && !cancelAtPeriodEnd) && (
+                    <button
+                      type="button"
+                      disabled={paying || authorizingMandate || loadingBilling || !gatewayInfo?.onlinePaymentAvailable}
+                      onClick={() => void handleEnableAutoPayMandate()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[42px] text-xs font-semibold text-[#172B4D] bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-50 rounded-lg cursor-pointer"
+                    >
+                      {authorizingMandate ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Authorizing Auto-Pay...</span>
+                        </>
+                      ) : (
+                        <>
+                          <RotateCcw className="w-4 h-4" />
+                          <span>Enable Auto-Pay</span>
+                        </>
+                      )}
+                    </button>
                   )}
-                </button>
+
+                  {subInfo?.providerSubscriptionId && (
+                    <button
+                      type="button"
+                      disabled={syncingMandate}
+                      onClick={() => void handleSyncMandateStatus()}
+                      className="inline-flex items-center gap-1.5 px-3 py-2.5 min-h-[42px] text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-50 rounded-lg cursor-pointer"
+                      title={`Razorpay Subscription: ${subInfo.providerSubscriptionId}`}
+                    >
+                      {syncingMandate ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="w-3.5 h-3.5 text-[#087F5B]" />
+                      )}
+                      <span>
+                        {subInfo.mandateStatus === 'ACTIVE'
+                          ? 'Auto-Pay Active'
+                          : subInfo.mandateStatus === 'PENDING_AUTH'
+                          ? 'Mandate Pending'
+                          : 'Sync Mandate'}
+                      </span>
+                    </button>
+                  )}
+                </>
               ) : (
                 <span className="text-xs text-slate-500 font-medium">
                   Connect live backend for Razorpay Checkout

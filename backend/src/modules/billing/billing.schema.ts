@@ -89,8 +89,20 @@ export const verifySubscriptionCheckoutSchema = z.object({
   razorpaySignature: z.string().trim().min(10).max(256),
 });
 
+export const verifySubscriptionMandateSchema = z.object({
+  razorpaySubscriptionId: z.string().trim().min(6).max(120),
+  razorpayPaymentId: z.string().trim().min(6).max(120),
+  razorpaySignature: z.string().trim().min(10).max(256),
+});
+
+export const subscriptionIdentifierParamsSchema = z.object({
+  restaurantId: z.string().min(1),
+  subscriptionId: z.string().trim().min(4).max(120),
+});
+
 export const recordSubscriptionFailureSchema = z.object({
   razorpayOrderId: z.string().trim().min(6).max(120).optional(),
+  razorpaySubscriptionId: z.string().trim().min(6).max(120).optional(),
   failureCode: z.string().trim().max(80).optional(),
   failureReason: z.string().trim().max(300).optional(),
 });
@@ -106,5 +118,6 @@ export type RecordManualPaymentInput = z.infer<typeof recordManualPaymentSchema>
 export type SuspendReactivateSubscriptionInput = z.infer<typeof suspendReactivateSubscriptionSchema>;
 export type CreateSubscriptionCheckoutInput = z.infer<typeof createSubscriptionCheckoutSchema>;
 export type VerifySubscriptionCheckoutInput = z.infer<typeof verifySubscriptionCheckoutSchema>;
+export type VerifySubscriptionMandateInput = z.infer<typeof verifySubscriptionMandateSchema>;
 export type RecordSubscriptionFailureInput = z.infer<typeof recordSubscriptionFailureSchema>;
 export type CancelRestaurantSubscriptionInput = z.infer<typeof cancelRestaurantSubscriptionSchema>;

@@ -165,6 +165,31 @@ describe('Guest QR Ordering, Cart & Atomic Checkout API', () => {
     expect(okRes.status).toBe(201);
     expect(okRes.body.data.accessToken).toBeDefined();
     expect(okRes.body.data.availablePaymentMethods).toEqual([PaymentMethod.ONLINE]);
+
+    // 4. Unconfigured Route paymentConfig omits ONLINE cleanly instead of advertising broken online checkout
+    (prisma.qRToken.findUnique as any).mockResolvedValueOnce({
+      id: 'qr-offline-only',
+      status: 'ACTIVE',
+      revokedAt: null,
+      expiresAt: null,
+      diningTable: {
+        ...activeGuestSessionRecord.diningTable,
+        branch: {
+          ...activeGuestSessionRecord.diningTable.branch,
+          restaurant: {
+            ...activeGuestSessionRecord.diningTable.branch.restaurant,
+            payAtRestaurantEnabled: true,
+            paymentConfig: null,
+          },
+        },
+      },
+    });
+    const offlineRes = await request(app)
+      .post('/api/v1/guest/sessions')
+      .send({ token: 'valid-offline-qr', restaurantSlug: 'abc-restaurant', tableCode: 't01' });
+    expect(offlineRes.status).toBe(201);
+    expect(offlineRes.body.data.availablePaymentMethods).toEqual([PaymentMethod.PAY_AT_RESTAURANT]);
+    expect(offlineRes.body.data.restaurant.onlinePaymentEnabled).toBe(false);
   });
 
   it('merges identical customized items in cart and prevents adding SOLD_OUT dishes', async () => {

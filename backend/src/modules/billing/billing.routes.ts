@@ -25,24 +25,29 @@ import {
   recordManualPaymentSchema,
   recordSubscriptionFailureSchema,
   restaurantIdentifierSchema,
+  subscriptionIdentifierParamsSchema,
   suspendReactivateSubscriptionSchema,
   updateGatewayConfigSchema,
   verifySubscriptionCheckoutSchema,
+  verifySubscriptionMandateSchema,
 } from './billing.schema.js';
 import {
   billingRazorpayWebhookHandler,
   cancelOrResumeTenantSubscriptionHandler,
+  createTenantRecurringSubscriptionHandler,
   createTenantSubscriptionOrderHandler,
   getAdminBillingOverviewHandler,
   getAdminGatewayConfigHandler,
   getAdminInvoiceHandler,
   getTenantBillingSummaryHandler,
   getTenantInvoiceHandler,
+  getTenantSubscriptionStatusHandler,
   recordManualPaymentHandler,
   recordTenantSubscriptionFailureHandler,
   suspendOrReactivateSubscriptionHandler,
   updateAdminGatewayConfigHandler,
   verifyAdminGatewayHandler,
+  verifyTenantSubscriptionMandateHandler,
   verifyTenantSubscriptionPaymentHandler,
 } from './billing.controller.js';
 
@@ -161,6 +166,26 @@ restaurantBillingRouter.get(
   requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
   validateRequest({ params: tenantInvoiceParams }),
   getTenantInvoiceHandler
+);
+restaurantBillingRouter.post(
+  '/subscriptions/create',
+  billingCheckoutLimiter,
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  validateRequest({ body: createSubscriptionCheckoutSchema }),
+  createTenantRecurringSubscriptionHandler
+);
+restaurantBillingRouter.post(
+  '/subscriptions/verify',
+  billingCheckoutLimiter,
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  validateRequest({ body: verifySubscriptionMandateSchema }),
+  verifyTenantSubscriptionMandateHandler
+);
+restaurantBillingRouter.get(
+  '/subscriptions/:subscriptionId/status',
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  validateRequest({ params: subscriptionIdentifierParamsSchema }),
+  getTenantSubscriptionStatusHandler
 );
 
 /**

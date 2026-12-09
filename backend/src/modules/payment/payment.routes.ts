@@ -9,8 +9,10 @@ import { validateRequest } from '../../middlewares/validateRequest.js';
 import {
   connectRouteAccountSchema,
   createGatewayOrderSchema,
+  guestPaymentParamsSchema,
   paymentSummaryQuerySchema,
   paymentTransactionsQuerySchema,
+  recordGuestPaymentFailureSchema,
   settleCombinedOfflinePaymentSchema,
   settleOfflinePaymentSchema,
   updateRestaurantPaymentSettingsSchema,
@@ -20,10 +22,12 @@ import {
   connectRouteAccountHandler,
   createGatewayOrderHandler,
   disconnectRouteAccountHandler,
+  getGuestPaymentStatusHandler,
   getPaymentSummaryHandler,
   getRestaurantPaymentSettingsHandler,
   listRestaurantTransactionsHandler,
   razorpayWebhookHandler,
+  recordGuestPaymentFailureHandler,
   settleCombinedOfflinePaymentHandler,
   settleOfflinePaymentHandler,
   syncOnboardingStatusHandler,
@@ -73,6 +77,23 @@ guestPaymentRouter.post(
   requireGuestSession({ enforceOperational: false }),
   validateRequest({ body: verifyGatewayPaymentSchema }),
   verifyGatewayPaymentHandler
+);
+guestPaymentRouter.get(
+  '/:paymentId/status',
+  paymentLimiter,
+  requireGuestSession({ enforceOperational: false }),
+  validateRequest({ params: guestPaymentParamsSchema }),
+  getGuestPaymentStatusHandler
+);
+guestPaymentRouter.post(
+  '/:paymentId/failure',
+  paymentLimiter,
+  requireGuestSession({ enforceOperational: false }),
+  validateRequest({
+    params: guestPaymentParamsSchema,
+    body: recordGuestPaymentFailureSchema,
+  }),
+  recordGuestPaymentFailureHandler
 );
 
 export const webhookPaymentRouter = Router();
