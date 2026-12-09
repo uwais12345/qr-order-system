@@ -21,6 +21,35 @@ export async function verifyGatewayPaymentHandler(req: Request, res: Response, n
   }
 }
 
+export async function getGuestPaymentStatusHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await paymentService.getGuestPaymentStatus(
+      req.guestSession!,
+      req.params.paymentId
+    );
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function recordGuestPaymentFailureHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const result = await paymentService.recordGuestPaymentFailure(
+      req.guestSession!,
+      req.params.paymentId,
+      req.body
+    );
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function razorpayWebhookHandler(req: Request, res: Response, next: NextFunction) {
   try {
     if (!Buffer.isBuffer(req.body)) {

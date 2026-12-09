@@ -34,7 +34,11 @@ export function hasSufficientEntropy(value: string, minUniqueChars = 10): boolea
 }
 
 export function containsPlaceholderMarker(value: string): boolean {
-  const lower = value.toLowerCase();
+  const trimmed = value.trim();
+  if (/\*{3,}/.test(trimmed)) {
+    return true;
+  }
+  const lower = trimmed.toLowerCase();
   return PLACEHOLDER_MARKERS.some((marker) => lower.includes(marker));
 }
 

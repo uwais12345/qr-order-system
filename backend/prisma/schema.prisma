@@ -293,15 +293,17 @@ model RestaurantMembership {
 // ----------------------------------------------------
 
 model SubscriptionPlan {
-  id            String   @id @default(uuid())
-  name          String
-  code          String   @unique
-  price         Decimal  @db.Decimal(10, 2)
-  annualPrice   Decimal? @map("annual_price") @db.Decimal(10, 2)
-  billingPeriod String   @default("MONTHLY") @map("billing_period")
-  featureConfig Json?    @map("feature_config")
-  status        String   @default("ACTIVE")
-  createdAt     DateTime @default(now()) @map("created_at")
+  id                    String   @id @default(uuid())
+  name                  String
+  code                  String   @unique
+  price                 Decimal  @db.Decimal(10, 2)
+  annualPrice           Decimal? @map("annual_price") @db.Decimal(10, 2)
+  billingPeriod         String   @default("MONTHLY") @map("billing_period")
+  providerMonthlyPlanId String?  @map("provider_monthly_plan_id")
+  providerAnnualPlanId  String?  @map("provider_annual_plan_id")
+  featureConfig         Json?    @map("feature_config")
+  status                String   @default("ACTIVE")
+  createdAt             DateTime @default(now()) @map("created_at")
 
   subscriptions        RestaurantSubscription[]
   subscriptionPayments SubscriptionPayment[]
@@ -310,25 +312,28 @@ model SubscriptionPlan {
 }
 
 model RestaurantSubscription {
-  id                 String             @id @default(uuid())
-  restaurantId       String             @map("restaurant_id")
-  planId             String             @map("plan_id")
-  status             SubscriptionStatus @default(ACTIVE)
-  billingCycle       String             @default("MONTHLY") @map("billing_cycle")
-  customMonthlyPrice Decimal?           @map("custom_monthly_price") @db.Decimal(10, 2)
-  customAnnualPrice  Decimal?           @map("custom_annual_price") @db.Decimal(10, 2)
-  paymentStatus      String             @default("PAID") @map("payment_status")
-  startsAt           DateTime           @map("starts_at")
-  endsAt             DateTime?          @map("ends_at")
-  nextBillingAt      DateTime?          @map("next_billing_at")
-  autoRenew          Boolean            @default(true) @map("auto_renew")
-  cancelAtPeriodEnd  Boolean            @default(false) @map("cancel_at_period_end")
-  cancelledAt        DateTime?          @map("cancelled_at")
-  cancellationReason String?            @map("cancellation_reason")
-  paymentMethodLabel String?            @map("payment_method_label")
-  providerReference  String?            @map("provider_reference")
-  createdAt          DateTime           @default(now()) @map("created_at")
-  updatedAt          DateTime           @updatedAt @map("updated_at")
+  id                     String             @id @default(uuid())
+  restaurantId           String             @map("restaurant_id")
+  planId                 String             @map("plan_id")
+  status                 SubscriptionStatus @default(ACTIVE)
+  billingCycle           String             @default("MONTHLY") @map("billing_cycle")
+  customMonthlyPrice     Decimal?           @map("custom_monthly_price") @db.Decimal(10, 2)
+  customAnnualPrice      Decimal?           @map("custom_annual_price") @db.Decimal(10, 2)
+  paymentStatus          String             @default("PAID") @map("payment_status")
+  startsAt               DateTime           @map("starts_at")
+  endsAt                 DateTime?          @map("ends_at")
+  nextBillingAt          DateTime?          @map("next_billing_at")
+  autoRenew              Boolean            @default(true) @map("auto_renew")
+  cancelAtPeriodEnd      Boolean            @default(false) @map("cancel_at_period_end")
+  cancelledAt            DateTime?          @map("cancelled_at")
+  cancellationReason     String?            @map("cancellation_reason")
+  paymentMethodLabel     String?            @map("payment_method_label")
+  providerReference      String?            @map("provider_reference")
+  providerSubscriptionId String?            @unique @map("provider_subscription_id")
+  mandateStatus          String?            @map("mandate_status")
+  shortUrl               String?            @map("short_url")
+  createdAt              DateTime           @default(now()) @map("created_at")
+  updatedAt              DateTime           @updatedAt @map("updated_at")
 
   restaurant Restaurant            @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   plan       SubscriptionPlan      @relation(fields: [planId], references: [id], onDelete: Restrict)
@@ -336,6 +341,7 @@ model RestaurantSubscription {
 
   @@index([restaurantId])
   @@index([status])
+  @@index([providerSubscriptionId])
   @@map("restaurant_subscriptions")
 }
 
@@ -354,6 +360,7 @@ model SubscriptionPayment {
   provider           String                   @default("RAZORPAY")
   providerOrderRef   String?                  @unique @map("provider_order_ref")
   providerPaymentRef String?                  @unique @map("provider_payment_ref")
+  providerInvoiceRef String?                  @unique @map("provider_invoice_ref")
   failureReason      String?                  @map("failure_reason")
   failureCode        String?                  @map("failure_code")
   periodStart        DateTime?                @map("period_start")

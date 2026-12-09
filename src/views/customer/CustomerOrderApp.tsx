@@ -46,7 +46,7 @@ import {
   shouldReuseStoredAccessToken,
 } from '../../services/guestSessionPersistence';
 import { mapBackendMenuToUi, mapBackendOrderToUi } from '../../services/mappers';
-import { openRazorpayCheckout } from '../../services/razorpayCheckout';
+import { openRazorpayCheckout, preloadRazorpaySdk } from '../../services/razorpayCheckout';
 import { serveqrSocket, type RealtimeOrderEnvelope } from '../../services/socketClient';
 import { FoodImage } from '../../components/FoodImage';
 import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
@@ -594,6 +594,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
   const [otpVerifying, setOtpVerifying] = useState(false);
   const [otpDevHint, setOtpDevHint] = useState<string | null>(null);
   const [checkoutErrors, setCheckoutErrors] = useState<ValidationErrors>({});
+  const [paymentCheckoutError, setPaymentCheckoutError] = useState<string | null>(null);
   const [selectedPaymentMethod, setSelectedPaymentMethod] =
     useState<OrderCheckoutPaymentMethod>('Online Payment');
   const [showDemoPaymentModal, setShowDemoPaymentModal] = useState(false);
@@ -643,8 +644,14 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
             !restaurant.paymentConfig.platformSuspended)
       );
     }
-    return true;
+    return !backendMode;
   }, [backendMode, liveBackendMenu, restaurant?.paymentConfig]);
+
+  useEffect(() => {
+    if (backendMode && onlinePaymentAvailable && activeTab === 'cart') {
+      preloadRazorpaySdk();
+    }
+  }, [activeTab, backendMode, onlinePaymentAvailable]);
 
   const payAtRestaurantAvailable =
     backendMode && liveBackendMenu
@@ -1083,6 +1090,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     if (otpInput.trim().length >= 4) {
       setOtpVerified(true);
       setCheckoutErrors({});
+    setPaymentCheckoutError(null);
     } else {
       setCheckoutErrors({ otp: 'Enter the 4-digit verification code (demo code: 1234).' });
     }
@@ -1145,6 +1153,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
           checkoutIdempotencyKeyRef.current = null;
           setGuestCart(restaurant.id, table.tableNumber, []);
           setCheckoutErrors({});
+    setPaymentCheckoutError(null);
           setShowDemoPaymentModal(false);
           setConfirmedOrderId(mappedOrder.id);
           setSelectedOrderId(mappedOrder.id);
@@ -1177,6 +1186,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
       onlinePaymentRef,
     });
     setCheckoutErrors({});
+    setPaymentCheckoutError(null);
     setShowDemoPaymentModal(false);
     setConfirmedOrderId(placed.id);
     setSelectedOrderId(placed.id);
@@ -1274,6 +1284,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
       return;
     }
     setCheckoutErrors({});
+    setPaymentCheckoutError(null);
 
     if (selectedPaymentMethod === 'Online Payment') {
       if (backendMode) {
@@ -1295,6 +1306,8 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
         const idempotencyKey = checkoutIdempotencyKeyRef.current;
 
         void (async () => {
+          let createdOrderId: string | null = null;
+          let createdPaymentId: string | null = null;
           try {
             await serveqrApi.guest.clearCart();
             for (const ci of cart) {
@@ -1313,7 +1326,9 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
               acceptPriceChanges: true,
             });
             const createdOrder = placedRes.order;
+            createdOrderId = createdOrder.id;
             const rzpOrder = await serveqrApi.guest.createRazorpayOrder(createdOrder.id);
+            createdPaymentId = rzpOrder.paymentId || rzpOrder.providerOrderId;
             const rzpResult = await openRazorpayCheckout({
               keyId: rzpOrder.keyId,
               amountPaise: rzpOrder.amountPaise,
@@ -1346,18 +1361,45 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
             setSelectedOrderId(createdOrder.id);
             setActiveTab('orders');
           } catch (err) {
-            try {
-              const refreshedOrders = await serveqrApi.guest.listOrders();
-              if (Array.isArray(refreshedOrders)) {
-                setLiveBackendOrders(refreshedOrders.map(mapBackendOrderToUi));
+            const errMsg =
+              err instanceof Error ? err.message : 'Online payment failed or was cancelled.';
+            let recoveredByWebhook = false;
+            if (createdPaymentId) {
+              try {
+                const statusRes = await serveqrApi.guest.getPaymentStatus(createdPaymentId);
+                if (statusRes.status === 'SUCCEEDED' && createdOrderId) {
+                  recoveredByWebhook = true;
+                  const refreshedOrders = await serveqrApi.guest.listOrders();
+                  const mappedOrders = refreshedOrders.map(mapBackendOrderToUi);
+                  liveOrdersRef.current = mappedOrders;
+                  setLiveBackendOrders(mappedOrders);
+                  void serveqrSocket.subscribeOrder(createdOrderId);
+                  checkoutIdempotencyKeyRef.current = null;
+                  setGuestCart(restaurant.id, table.tableNumber, []);
+                  setConfirmedOrderId(createdOrderId);
+                  setSelectedOrderId(createdOrderId);
+                  setActiveTab('orders');
+                } else {
+                  await serveqrApi.guest.recordPaymentFailure(createdPaymentId, {
+                    reason: errMsg,
+                    cancelled: /cancel/i.test(errMsg),
+                  });
+                }
+              } catch {
+                // Keep non-blocking recovery fallback
               }
-            } catch {
-              // Ignore secondary refresh error
             }
-            setCheckoutErrors({
-              customerName:
-                err instanceof Error ? err.message : 'Online payment failed or was cancelled.',
-            });
+            if (!recoveredByWebhook) {
+              try {
+                const refreshedOrders = await serveqrApi.guest.listOrders();
+                if (Array.isArray(refreshedOrders)) {
+                  setLiveBackendOrders(refreshedOrders.map(mapBackendOrderToUi));
+                }
+              } catch {
+                // Ignore secondary refresh error
+              }
+              setPaymentCheckoutError(errMsg);
+            }
           } finally {
             submittingOrderRef.current = false;
             setIsSubmittingOrder(false);
@@ -1377,8 +1419,10 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     if (!backendMode || !restaurant) return;
     setRetryingOrderId(order.id);
     setRetryPaymentError(null);
+    let createdPaymentId: string | null = null;
     try {
       const rzpOrder = await serveqrApi.guest.createRazorpayOrder(order.id);
+      createdPaymentId = rzpOrder.paymentId || rzpOrder.providerOrderId;
       const rzpResult = await openRazorpayCheckout({
         keyId: rzpOrder.keyId,
         amountPaise: rzpOrder.amountPaise,
@@ -1411,10 +1455,37 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
       setSelectedOrderId(order.id);
       setRetryPaymentError(null);
     } catch (err) {
-      setRetryPaymentError({
-        orderId: order.id,
-        message: err instanceof Error ? err.message : 'Online payment retry did not complete.',
-      });
+      const errMsg =
+        err instanceof Error ? err.message : 'Online payment retry did not complete.';
+      let recoveredByWebhook = false;
+      if (createdPaymentId) {
+        try {
+          const statusRes = await serveqrApi.guest.getPaymentStatus(createdPaymentId);
+          if (statusRes.status === 'SUCCEEDED') {
+            recoveredByWebhook = true;
+            const refreshedOrders = await serveqrApi.guest.listOrders();
+            const mappedOrders = refreshedOrders.map(mapBackendOrderToUi);
+            liveOrdersRef.current = mappedOrders;
+            setLiveBackendOrders(mappedOrders);
+            setConfirmedOrderId(order.id);
+            setSelectedOrderId(order.id);
+            setRetryPaymentError(null);
+          } else {
+            await serveqrApi.guest.recordPaymentFailure(createdPaymentId, {
+              reason: errMsg,
+              cancelled: /cancel/i.test(errMsg),
+            });
+          }
+        } catch {
+          // Ignore non-fatal status check failure
+        }
+      }
+      if (!recoveredByWebhook) {
+        setRetryPaymentError({
+          orderId: order.id,
+          message: errMsg,
+        });
+      }
     } finally {
       setRetryingOrderId(null);
     }
@@ -2444,6 +2515,19 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                       />
                       <span>I accept the updated menu prices</span>
                     </label>
+                  </div>
+                )}
+
+                {paymentCheckoutError && (
+                  <div
+                    role="alert"
+                    className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 space-y-1"
+                  >
+                    <p className="font-bold">Online Payment Could Not Start</p>
+                    <p className="leading-relaxed text-red-800">{paymentCheckoutError}</p>
+                    <p className="text-[11px] text-red-700">
+                      Click the payment button below to retry safely without creating a duplicate order.
+                    </p>
                   </div>
                 )}
 

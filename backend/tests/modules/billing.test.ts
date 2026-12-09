@@ -30,6 +30,7 @@ vi.mock('../../src/config/prisma.js', () => ({
       findUnique: vi.fn(),
       findFirst: vi.fn(),
       findMany: vi.fn(),
+      update: vi.fn(),
     },
     restaurantSubscription: {
       findFirst: vi.fn(),
@@ -138,6 +139,37 @@ describe('Unified Billing Module & Super Admin Razorpay Receiver', () => {
         const expected = crypto
           .createHmac('sha256', TEST_CHECKOUT_SECRET)
           .update(`${input.providerOrderId}|${input.providerPaymentId}`)
+          .digest('hex');
+        return expected === input.signature;
+      }),
+      createPlan: vi.fn().mockResolvedValue({ providerPlanId: 'plan_TestPro123' }),
+      createSubscription: vi.fn().mockResolvedValue({
+        providerSubscriptionId: 'sub_TestRec123',
+        providerPlanId: 'plan_TestPro123',
+        status: 'created',
+        shortUrl: 'https://rzp.io/i/sub_TestRec123',
+        currentStart: null,
+        currentEnd: null,
+        chargeAt: null,
+      }),
+      fetchSubscription: vi.fn().mockResolvedValue({
+        providerSubscriptionId: 'sub_TestRec123',
+        providerPlanId: 'plan_TestPro123',
+        status: 'active',
+        shortUrl: 'https://rzp.io/i/sub_TestRec123',
+        currentStart: Math.floor(Date.now() / 1000),
+        currentEnd: Math.floor(Date.now() / 1000) + 30 * 86400,
+        chargeAt: Math.floor(Date.now() / 1000) + 30 * 86400,
+      }),
+      cancelSubscription: vi.fn().mockResolvedValue({
+        providerSubscriptionId: 'sub_TestRec123',
+        status: 'active',
+        cancelAtCycleEnd: true,
+      }),
+      verifySubscriptionSignature: vi.fn().mockImplementation(async (input) => {
+        const expected = crypto
+          .createHmac('sha256', TEST_CHECKOUT_SECRET)
+          .update(`${input.providerPaymentId}|${input.providerSubscriptionId}`)
           .digest('hex');
         return expected === input.signature;
       }),
@@ -667,5 +699,294 @@ describe('Unified Billing Module & Super Admin Razorpay Receiver', () => {
       .set('Authorization', `Bearer ${SUPER_ADMIN_TOKEN}`);
     expect(adminAllowed.status).toBe(200);
     expect(adminAllowed.body.data.buyer.restaurantId).toBe('SR002');
+  });
+
+  it('creates recurring Razorpay subscription mandate, verifies HMAC, and syncs status', async () => {
+    (prisma.restaurant.findFirst as any).mockResolvedValue({
+      id: REST_A_UUID,
+      publicId: 'SR001',
+      tenantId: 'tenant-a',
+      status: RestaurantStatus.ACTIVE,
+      subscriptions: [{ id: SUB_A_UUID, status: SubscriptionStatus.EXPIRED, endsAt: null }],
+    });
+    (prisma.restaurant.findUnique as any).mockResolvedValue({
+      id: REST_A_UUID,
+      publicId: 'SR001',
+      name: 'Green Leaf Bistro',
+      accountStatus: 'ACTIVE',
+      contactEmail: 'desk@greenleaf.in',
+      contactPhone: '+91 8041112233',
+      ownerPhone: '+91 9845099881',
+      subscriptions: [
+        {
+          id: SUB_A_UUID,
+          planId: PLAN_PRO_UUID,
+          status: SubscriptionStatus.EXPIRED,
+          billingCycle: 'MONTHLY',
+          mandateStatus: null,
+          endsAt: null,
+          plan: {
+            id: PLAN_PRO_UUID,
+            code: 'PROFESSIONAL',
+            name: 'Professional',
+            price: '4499.00',
+            providerMonthlyPlanId: null,
+            providerAnnualPlanId: null,
+          },
+        },
+      ],
+      memberships: [{ user: { email: 'owner@greenleaf.in', displayName: 'Priya' } }],
+    });
+    (prisma.subscriptionPlan.update as any).mockResolvedValue({
+      id: PLAN_PRO_UUID,
+      providerMonthlyPlanId: 'plan_TestPro123',
+    });
+    (prisma.restaurantSubscription.update as any).mockResolvedValue({
+      id: SUB_A_UUID,
+      providerSubscriptionId: 'sub_TestRec123',
+      mandateStatus: 'PENDING_AUTH',
+      status: SubscriptionStatus.EXPIRED,
+      billingCycle: 'MONTHLY',
+      paymentStatus: 'PENDING',
+      autoRenew: true,
+      cancelAtPeriodEnd: false,
+      startsAt: new Date(),
+      endsAt: null,
+      nextBillingAt: null,
+      shortUrl: 'https://rzp.io/i/sub_TestRec123',
+      plan: { code: 'PROFESSIONAL', name: 'Professional' },
+    });
+    (prisma.subscriptionPayment.count as any).mockResolvedValue(0);
+    (prisma.subscriptionPayment.findUnique as any).mockResolvedValue(null);
+    (prisma.subscriptionPayment.create as any).mockResolvedValue({
+      id: PAY_A_UUID,
+      invoiceNumber: 'INV-SR001-010',
+      amount: '4499.00',
+      currency: 'INR',
+      billingCycle: 'MONTHLY',
+      status: SubscriptionChargeStatus.PENDING,
+    });
+
+    const createRes = await request(app)
+      .post(`/api/v1/restaurants/${REST_A_UUID}/billing/subscriptions/create`)
+      .set('Authorization', `Bearer ${OWNER_A_TOKEN}`)
+      .send({ billingCycle: 'MONTHLY' });
+
+    expect(createRes.status).toBe(201);
+    expect(createRes.body.data.providerSubscriptionId).toBe('sub_TestRec123');
+    expect(createRes.body.data.providerPlanId).toBe('plan_TestPro123');
+    expect(mockAdapter.createPlan).toHaveBeenCalledTimes(1);
+    expect(mockAdapter.createSubscription).toHaveBeenCalledTimes(1);
+
+    // Reject invalid mandate signature
+    (prisma.restaurantSubscription.findFirst as any).mockResolvedValue({
+      id: SUB_A_UUID,
+      restaurantId: REST_A_UUID,
+      planId: PLAN_PRO_UUID,
+      status: SubscriptionStatus.EXPIRED,
+      billingCycle: 'MONTHLY',
+      providerSubscriptionId: 'sub_TestRec123',
+      mandateStatus: 'PENDING_AUTH',
+      plan: { id: PLAN_PRO_UUID, code: 'PROFESSIONAL', name: 'Professional', price: '4499.00' },
+    });
+    (prisma.subscriptionPayment.findMany as any).mockResolvedValue([
+      {
+        id: PAY_A_UUID,
+        invoiceNumber: 'INV-SR001-010',
+        restaurantId: REST_A_UUID,
+        subscriptionId: SUB_A_UUID,
+        planId: PLAN_PRO_UUID,
+        amount: '4499.00',
+        currency: 'INR',
+        billingCycle: 'MONTHLY',
+        status: SubscriptionChargeStatus.PENDING,
+        metadata: { providerSubscriptionId: 'sub_TestRec123' },
+        plan: { id: PLAN_PRO_UUID, code: 'PROFESSIONAL', name: 'Professional' },
+      },
+    ]);
+
+    const forgedMandateRes = await request(app)
+      .post(`/api/v1/restaurants/${REST_A_UUID}/billing/subscriptions/verify`)
+      .set('Authorization', `Bearer ${OWNER_A_TOKEN}`)
+      .send({
+        razorpaySubscriptionId: 'sub_TestRec123',
+        razorpayPaymentId: 'pay_SubAuth1',
+        razorpaySignature: 'f'.repeat(64),
+      });
+    expect(forgedMandateRes.status).toBe(400);
+
+    // Valid ${payment_id}|${subscription_id} signature activates recurring mandate
+    const validSubSig = crypto
+      .createHmac('sha256', TEST_CHECKOUT_SECRET)
+      .update('pay_SubAuth1|sub_TestRec123')
+      .digest('hex');
+
+    (prisma.subscriptionPayment.updateMany as any).mockResolvedValue({ count: 1 });
+    (prisma.subscriptionPayment.findUnique as any).mockResolvedValue({
+      id: PAY_A_UUID,
+      invoiceNumber: 'INV-SR001-010',
+      restaurantId: REST_A_UUID,
+      subscriptionId: SUB_A_UUID,
+      planId: PLAN_PRO_UUID,
+      amount: '4499.00',
+      currency: 'INR',
+      billingCycle: 'MONTHLY',
+      status: SubscriptionChargeStatus.SUCCEEDED,
+      paymentMethod: 'CARD',
+      methodSummary: 'Visa •••• 4242',
+      providerPaymentRef: 'pay_SubAuth1',
+      paidAt: new Date(),
+      createdAt: new Date(),
+      plan: { code: 'PROFESSIONAL', name: 'Professional' },
+    });
+    (prisma.restaurantSubscription.update as any).mockResolvedValue({
+      id: SUB_A_UUID,
+      providerSubscriptionId: 'sub_TestRec123',
+      status: SubscriptionStatus.ACTIVE,
+      mandateStatus: 'ACTIVE',
+      paymentStatus: 'PAID',
+      autoRenew: true,
+      cancelAtPeriodEnd: false,
+      startsAt: new Date(),
+      endsAt: new Date('2027-01-09T00:00:00Z'),
+      nextBillingAt: new Date('2027-01-09T00:00:00Z'),
+      paymentMethodLabel: 'Visa •••• 4242',
+      plan: { code: 'PROFESSIONAL', name: 'Professional' },
+    });
+
+    const verifyMandateRes = await request(app)
+      .post(`/api/v1/restaurants/${REST_A_UUID}/billing/subscriptions/verify`)
+      .set('Authorization', `Bearer ${OWNER_A_TOKEN}`)
+      .send({
+        razorpaySubscriptionId: 'sub_TestRec123',
+        razorpayPaymentId: 'pay_SubAuth1',
+        razorpaySignature: validSubSig,
+      });
+
+    expect(verifyMandateRes.status).toBe(200);
+    expect(verifyMandateRes.body.data.verified).toBe(true);
+    expect(verifyMandateRes.body.data.subscription.mandateStatus).toBe('ACTIVE');
+
+    // Sync status endpoint
+    const statusRes = await request(app)
+      .get(`/api/v1/restaurants/${REST_A_UUID}/billing/subscriptions/sub_TestRec123/status`)
+      .set('Authorization', `Bearer ${OWNER_A_TOKEN}`);
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.body.data.providerSubscriptionId).toBe('sub_TestRec123');
+    expect(statusRes.body.data.mandateStatus).toBe('ACTIVE');
+  });
+
+  it('processes subscription.charged renewal idempotently and handles subscription.halted & cancelled webhooks', async () => {
+    const renewalPayload = JSON.stringify({
+      event: 'subscription.charged',
+      payload: {
+        subscription: {
+          entity: {
+            id: 'sub_RecWh001',
+            status: 'active',
+            current_end: Math.floor(new Date('2027-02-09T00:00:00Z').getTime() / 1000),
+          },
+        },
+        invoice: {
+          entity: {
+            id: 'inv_RecWh001',
+            subscription_id: 'sub_RecWh001',
+            payment_id: 'pay_RecWh001',
+            amount_paid: 449900,
+            currency: 'INR',
+          },
+        },
+        payment: {
+          entity: {
+            id: 'pay_RecWh001',
+            invoice_id: 'inv_RecWh001',
+            amount: 449900,
+            currency: 'INR',
+            method: 'emandate',
+          },
+        },
+      },
+    });
+    const sig1 = crypto.createHmac('sha256', TEST_WEBHOOK_SECRET).update(renewalPayload).digest('hex');
+
+    (prisma.subscriptionWebhookEvent.findUnique as any)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'evt-rec-1', processedAt: new Date() });
+    (prisma.subscriptionWebhookEvent.create as any).mockResolvedValue({ id: 'evt-rec-1' });
+    (prisma.subscriptionWebhookEvent.update as any).mockResolvedValue({});
+    (prisma.restaurantSubscription.findFirst as any).mockResolvedValue({
+      id: SUB_A_UUID,
+      restaurantId: REST_A_UUID,
+      planId: PLAN_PRO_UUID,
+      billingCycle: 'MONTHLY',
+      providerSubscriptionId: 'sub_RecWh001',
+      endsAt: new Date('2027-01-09T00:00:00Z'),
+      plan: { id: PLAN_PRO_UUID, code: 'PROFESSIONAL', name: 'Professional', price: '4499.00' },
+      restaurant: { id: REST_A_UUID, publicId: 'SR001' },
+    });
+    (prisma.subscriptionPayment.findFirst as any).mockResolvedValue(null);
+    (prisma.subscriptionPayment.count as any).mockResolvedValue(1);
+    (prisma.subscriptionPayment.findUnique as any).mockResolvedValue(null);
+    (prisma.subscriptionPayment.create as any).mockResolvedValue({
+      id: PAY_A_UUID,
+      invoiceNumber: 'INV-SR001-002',
+    });
+    (prisma.restaurantSubscription.update as any).mockResolvedValue({
+      id: SUB_A_UUID,
+      status: SubscriptionStatus.ACTIVE,
+    });
+
+    const firstRenewal = await request(app)
+      .post('/api/v1/billing/webhooks/razorpay')
+      .set('Content-Type', 'application/json')
+      .set('x-razorpay-signature', sig1)
+      .set('x-razorpay-event-id', 'evt_rec_charge_1')
+      .send(renewalPayload);
+
+    expect(firstRenewal.status).toBe(200);
+    expect(firstRenewal.body.data.duplicate).toBe(false);
+    expect(prisma.subscriptionPayment.create).toHaveBeenCalledTimes(1);
+
+    const dupRenewal = await request(app)
+      .post('/api/v1/billing/webhooks/razorpay')
+      .set('Content-Type', 'application/json')
+      .set('x-razorpay-signature', sig1)
+      .set('x-razorpay-event-id', 'evt_rec_charge_1')
+      .send(renewalPayload);
+
+    expect(dupRenewal.status).toBe(200);
+    expect(dupRenewal.body.data.duplicate).toBe(true);
+    expect(prisma.subscriptionPayment.create).toHaveBeenCalledTimes(1);
+
+    // subscription.halted moves subscription to PAST_DUE
+    const haltedPayload = JSON.stringify({
+      event: 'subscription.halted',
+      payload: {
+        subscription: { entity: { id: 'sub_RecWh001', status: 'halted' } },
+      },
+    });
+    const sigHalted = crypto
+      .createHmac('sha256', TEST_WEBHOOK_SECRET)
+      .update(haltedPayload)
+      .digest('hex');
+
+    (prisma.subscriptionWebhookEvent.findUnique as any).mockResolvedValueOnce(null);
+    const haltedRes = await request(app)
+      .post('/api/v1/billing/webhooks/razorpay')
+      .set('Content-Type', 'application/json')
+      .set('x-razorpay-signature', sigHalted)
+      .set('x-razorpay-event-id', 'evt_rec_halted_1')
+      .send(haltedPayload);
+
+    expect(haltedRes.status).toBe(200);
+    expect(prisma.restaurantSubscription.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: SubscriptionStatus.PAST_DUE,
+          mandateStatus: 'HALTED',
+          paymentStatus: 'OVERDUE',
+        }),
+      })
+    );
   });
 });

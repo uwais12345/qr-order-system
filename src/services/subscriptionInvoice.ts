@@ -57,6 +57,9 @@ export interface BillingAdminSubscriptionRowDto {
   autoRenew: boolean;
   cancelAtPeriodEnd: boolean;
   cancelledAt: string | null;
+  providerSubscriptionId?: string | null;
+  mandateStatus?: string | null;
+  shortUrl?: string | null;
   paymentMethodLabel: string | null;
   latestPayment: SubscriptionPaymentRecordDto | null;
 }
@@ -90,11 +93,15 @@ export interface TenantBillingSummaryDto {
   restaurantId: string;
   restaurantName: string;
   currentSubscription: {
+    id?: string;
     planCode: string;
     planName: string;
     status: string;
     billingCycle: string;
     paymentStatus: string;
+    providerSubscriptionId?: string | null;
+    mandateStatus?: string | null;
+    shortUrl?: string | null;
     monthlyRateInr: number;
     annualRateInr: number;
     effectiveAmountInr: number;

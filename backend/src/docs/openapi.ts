@@ -266,6 +266,21 @@ export const openApiSpec = {
     '/guest/payments/verify': {
       post: { tags: ['Payments'], security: [{ GuestTokenAuth: [] }], summary: 'Cryptographically verify Razorpay payment signature server-side', responses: { '200': { description: 'Payment verified' } } },
     },
+    '/guest/payments/{paymentId}/status': {
+      get: { tags: ['Payments'], security: [{ GuestTokenAuth: [] }], summary: 'Fetch real-time payment & order settlement status scoped to guest session', responses: { '200': { description: 'Payment status and order balance' } } },
+    },
+    '/guest/payments/{paymentId}/failure': {
+      post: { tags: ['Payments'], security: [{ GuestTokenAuth: [] }], summary: 'Record cancelled or failed checkout attempt safely without overwriting captured payments', responses: { '200': { description: 'Payment attempt state updated' } } },
+    },
+    '/restaurants/{restaurantId}/billing/subscriptions/create': {
+      post: { tags: ['Billing & Subscriptions'], security: [{ BearerAuth: [] }], summary: 'Create a Razorpay recurring subscription & Auto-Pay mandate for tenant plan', responses: { '201': { description: 'Recurring subscription mandate parameters' } } },
+    },
+    '/restaurants/{restaurantId}/billing/subscriptions/verify': {
+      post: { tags: ['Billing & Subscriptions'], security: [{ BearerAuth: [] }], summary: 'Verify Razorpay subscription payment & mandate signature HMAC', responses: { '200': { description: 'Subscription mandate activated' } } },
+    },
+    '/restaurants/{restaurantId}/billing/subscriptions/{subscriptionId}/status': {
+      get: { tags: ['Billing & Subscriptions'], security: [{ BearerAuth: [] }], summary: 'Fetch and synchronize tenant recurring subscription mandate status', responses: { '200': { description: 'Subscription mandate status' } } },
+    },
     '/webhooks/razorpay': {
       post: { tags: ['Webhooks'], summary: 'Idempotent Razorpay webhook receiver with raw-body HMAC verification', responses: { '200': { description: 'Event processed or deduplicated' } } },
     },

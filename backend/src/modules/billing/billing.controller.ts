@@ -197,6 +197,56 @@ export async function getTenantInvoiceHandler(
   }
 }
 
+export async function createTenantRecurringSubscriptionHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const data = await billingService.createRecurringSubscription(
+      req.tenantContext!.restaurantId,
+      req.body,
+      req.user!.id
+    );
+    res.status(201).json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function verifyTenantSubscriptionMandateHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const data = await billingService.verifySubscriptionMandate(
+      req.tenantContext!.restaurantId,
+      req.body,
+      req.user!.id
+    );
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getTenantSubscriptionStatusHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const data = await billingService.getRecurringSubscriptionStatus(
+      req.tenantContext!.restaurantId,
+      req.params.subscriptionId
+    );
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function billingRazorpayWebhookHandler(
   req: Request,
   res: Response,

@@ -25,7 +25,12 @@ vi.mock('../../src/config/prisma.js', () => ({
     user: { findUnique: vi.fn() },
     restaurant: { findFirst: vi.fn() },
     guestSession: { findUnique: vi.fn() },
-    customerOrder: { findFirst: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
+    customerOrder: {
+      findFirst: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      updateMany: vi.fn(),
+      update: vi.fn(),
+    },
     orderStatusHistory: { create: vi.fn() },
     restaurantPaymentConfig: { findUnique: vi.fn(), update: vi.fn() },
     payment: {
@@ -856,5 +861,114 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
       .send({ channel: 'CASH', reference: 'REG-1' });
 
     expect(res.status).toBe(409);
+  });
+
+  it('returns guest payment status and records failure without overwriting captured SUCCEEDED payments', async () => {
+    (prisma.guestSession.findUnique as any).mockResolvedValue(activeGuestSession);
+
+    // 1. Cross-guest isolation: returns 404 when no matching guest payment
+    (prisma.payment.findFirst as any).mockResolvedValueOnce(null);
+    const missingRes = await request(app)
+      .get(`/api/v1/guest/payments/${paymentId}/status`)
+      .set('x-guest-token', rawGuestToken);
+    expect(missingRes.status).toBe(404);
+
+    // 2. Pending payment status check returns authoritative summary
+    (prisma.payment.findFirst as any).mockResolvedValueOnce({
+      id: paymentId,
+      orderId,
+      method: PaymentMethod.ONLINE,
+      status: PaymentStatus.PENDING,
+      amount: '672.00',
+      currency: 'INR',
+      providerOrderRef: 'order_GuestSt1',
+      providerPaymentRef: null,
+      failureReason: null,
+      verifiedAt: null,
+      order: {
+        id: orderId,
+        orderNumber: 'SQ-1009',
+        status: OrderStatus.AWAITING_PAYMENT,
+        grandTotal: '672.00',
+        payments: [{ id: paymentId, status: PaymentStatus.PENDING, amount: '672.00', method: PaymentMethod.ONLINE }],
+      },
+    });
+    const statusRes = await request(app)
+      .get(`/api/v1/guest/payments/${paymentId}/status`)
+      .set('x-guest-token', rawGuestToken);
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.body.data.status).toBe(PaymentStatus.PENDING);
+    expect(statusRes.body.data.paymentSummary.remainingBalance).toBe('672.00');
+
+    // 3. Failure endpoint does NOT overwrite SUCCEEDED payment (webhook captured before client callback)
+    (prisma.payment.findFirst as any).mockResolvedValueOnce({
+      id: paymentId,
+      orderId,
+      method: PaymentMethod.ONLINE,
+      status: PaymentStatus.SUCCEEDED,
+      amount: '672.00',
+      currency: 'INR',
+      failureReason: null,
+      order: {
+        id: orderId,
+        orderNumber: 'SQ-1009',
+        status: OrderStatus.PENDING,
+        grandTotal: '672.00',
+        payments: [{ id: paymentId, status: PaymentStatus.SUCCEEDED, amount: '672.00', method: PaymentMethod.ONLINE }],
+      },
+    });
+    const safeFailRes = await request(app)
+      .post(`/api/v1/guest/payments/${paymentId}/failure`)
+      .set('x-guest-token', rawGuestToken)
+      .send({ reason: 'User closed checkout window', cancelled: true });
+    expect(safeFailRes.status).toBe(200);
+    expect(safeFailRes.body.data.recorded).toBe(false);
+    expect(safeFailRes.body.data.status).toBe(PaymentStatus.SUCCEEDED);
+
+    // 4. Failure endpoint marks unresolved PENDING attempt as FAILED cleanly
+    (prisma.payment.findFirst as any).mockResolvedValueOnce({
+      id: paymentId,
+      orderId,
+      method: PaymentMethod.ONLINE,
+      status: PaymentStatus.PENDING,
+      amount: '672.00',
+      currency: 'INR',
+      failureReason: null,
+      order: {
+        id: orderId,
+        orderNumber: 'SQ-1009',
+        status: OrderStatus.AWAITING_PAYMENT,
+        grandTotal: '672.00',
+        payments: [{ id: paymentId, status: PaymentStatus.PENDING, amount: '672.00', method: PaymentMethod.ONLINE }],
+      },
+    });
+    (prisma.$transaction as any).mockImplementationOnce(async (cb: any) =>
+      cb({
+        payment: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+        auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit-fail-1' }) },
+        customerOrder: {
+          findUniqueOrThrow: vi.fn().mockResolvedValue({
+            id: orderId,
+            grandTotal: '672.00',
+            payments: [
+              {
+                id: paymentId,
+                status: PaymentStatus.FAILED,
+                amount: '672.00',
+                method: PaymentMethod.ONLINE,
+                failureReason: 'Payment cancelled by user',
+              },
+            ],
+          }),
+        },
+      })
+    );
+    const failRes = await request(app)
+      .post(`/api/v1/guest/payments/${paymentId}/failure`)
+      .set('x-guest-token', rawGuestToken)
+      .send({ reason: 'Payment cancelled by user', cancelled: true });
+    expect(failRes.status).toBe(200);
+    expect(failRes.body.data.recorded).toBe(true);
+    expect(failRes.body.data.status).toBe(PaymentStatus.FAILED);
   });
 });

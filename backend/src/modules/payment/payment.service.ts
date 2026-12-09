@@ -21,6 +21,7 @@ import { invalidateGuestMenuCache } from '../guest/guestSession.service.js';
 import { PaymentGatewayAdapter, paymentGatewayAdapter } from './paymentProvider.js';
 import {
   CreateGatewayOrderInput,
+  RecordGuestPaymentFailureInput,
   SettleCombinedOfflinePaymentInput,
   SettleOfflinePaymentInput,
   VerifyGatewayPaymentInput,
@@ -2489,6 +2490,155 @@ export class PaymentService {
         count: excessAggregate?._count?.id ?? 0,
         amount: excessTotal.toFixed(2),
       },
+    };
+  }
+
+  async getGuestPaymentStatus(guestSession: GuestSessionContext, paymentIdentifier: string) {
+    const trimmed = paymentIdentifier.trim();
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
+
+    const payment = await prisma.payment.findFirst({
+      where: {
+        ...(isUuid ? { id: trimmed } : { providerOrderRef: trimmed }),
+        order: {
+          restaurantId: guestSession.restaurantId,
+          guestSessionId: guestSession.id,
+        },
+      },
+      include: {
+        order: {
+          include: {
+            payments: true,
+          },
+        },
+      },
+    });
+
+    if (!payment) {
+      throw new NotFoundError('Payment record not found');
+    }
+
+    const paymentSummary = summarizeOrderPayments(
+      payment.order.payments,
+      payment.order.grandTotal
+    );
+
+    return {
+      paymentId: payment.id,
+      orderId: payment.orderId,
+      orderNumber: payment.order.orderNumber,
+      orderStatus: payment.order.status,
+      method: payment.method,
+      status: payment.status,
+      amount: new Decimal(payment.amount).toFixed(2),
+      currency: payment.currency,
+      providerOrderRef: payment.providerOrderRef ?? null,
+      providerPaymentRef: payment.providerPaymentRef ?? null,
+      failureReason: payment.failureReason ?? null,
+      verifiedAt: payment.verifiedAt ? payment.verifiedAt.toISOString() : null,
+      paymentSummary,
+    };
+  }
+
+  async recordGuestPaymentFailure(
+    guestSession: GuestSessionContext,
+    paymentIdentifier: string,
+    input: RecordGuestPaymentFailureInput
+  ) {
+    const trimmed = paymentIdentifier.trim();
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
+
+    const payment = await prisma.payment.findFirst({
+      where: {
+        ...(isUuid ? { id: trimmed } : { providerOrderRef: trimmed }),
+        order: {
+          restaurantId: guestSession.restaurantId,
+          guestSessionId: guestSession.id,
+        },
+      },
+      include: {
+        order: {
+          include: { payments: true },
+        },
+      },
+    });
+
+    if (!payment) {
+      throw new NotFoundError('Payment record not found');
+    }
+
+    if (
+      payment.status === PaymentStatus.SUCCEEDED ||
+      payment.status === PaymentStatus.REFUNDED
+    ) {
+      const paymentSummary = summarizeOrderPayments(
+        payment.order.payments,
+        payment.order.grandTotal
+      );
+      return {
+        recorded: false,
+        paymentId: payment.id,
+        orderId: payment.orderId,
+        status: payment.status,
+        failureReason: payment.failureReason ?? null,
+        paymentSummary,
+      };
+    }
+
+    const reasonText =
+      input.reason?.trim() ||
+      (input.cancelled
+        ? 'Payment checkout was cancelled by customer'
+        : 'Online payment could not be completed');
+
+    const updatedOrder = await prisma.$transaction(async (tx) => {
+      await tx.payment.updateMany({
+        where: {
+          id: payment.id,
+          status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] },
+        },
+        data: {
+          status: PaymentStatus.FAILED,
+          failureReason: reasonText,
+        },
+      });
+
+      await recordAuditLog(tx, {
+        actorUserId: null,
+        restaurantId: guestSession.restaurantId,
+        action: 'GUEST_PAYMENT_ATTEMPT_FAILED',
+        entityType: 'Payment',
+        entityId: payment.id,
+        metadata: {
+          orderId: payment.orderId,
+          code: input.code ?? null,
+          cancelled: Boolean(input.cancelled),
+          reason: reasonText,
+        },
+      });
+
+      return tx.customerOrder.findUniqueOrThrow({
+        where: { id: payment.orderId },
+        include: { payments: true },
+      });
+    });
+
+    const latestPayment =
+      updatedOrder.payments.find((p) => p.id === payment.id) ?? payment;
+    const paymentSummary = summarizeOrderPayments(
+      updatedOrder.payments,
+      updatedOrder.grandTotal
+    );
+
+    return {
+      recorded: latestPayment.status === PaymentStatus.FAILED,
+      paymentId: payment.id,
+      orderId: payment.orderId,
+      status: latestPayment.status,
+      failureReason: latestPayment.failureReason ?? reasonText,
+      paymentSummary,
     };
   }
 }
