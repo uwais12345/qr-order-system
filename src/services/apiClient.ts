@@ -28,6 +28,31 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Returns true when an API failure indicates an unmounted/missing backend route (HTTP 404)
+ * rather than a domain error such as missing entity or validation failure, allowing newer
+ * frontends to degrade gracefully when paired with an older backend deployment.
+ */
+export function isRouteNotFoundError(error: unknown): boolean {
+  const message =
+    error instanceof Error
+      ? error.message.trim()
+      : typeof error === 'object' && error !== null && 'message' in error
+      ? String((error as { message?: unknown }).message ?? '').trim()
+      : '';
+  if (
+    /^route not found:/i.test(message) ||
+    /^cannot (get|post|patch|put|delete)\b/i.test(message)
+  ) {
+    return true;
+  }
+  return (
+    error instanceof ApiError &&
+    error.statusCode === 404 &&
+    message === 'The requested record could not be found.'
+  );
+}
+
 interface ApiEnvelope<T> {
   success: boolean;
   data?: T;

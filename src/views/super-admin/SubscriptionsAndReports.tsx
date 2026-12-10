@@ -36,7 +36,7 @@ import type {
   SubscriptionStatus,
 } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
-import { isBackendApiEnabled, serveqrApi } from '../../services/apiClient';
+import { isBackendApiEnabled, isRouteNotFoundError, serveqrApi } from '../../services/apiClient';
 import type { BillingAdminOverviewDto, BillingInvoiceDto } from '../../services/subscriptionInvoice';
 import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
 import { StatusLabel } from '../../components/StatusText';
@@ -71,6 +71,7 @@ export const SuperAdminSubscriptionsView: React.FC = () => {
     'ALL' | 'SUCCEEDED' | 'FAILED' | 'PENDING'
   >('ALL');
   const [adminOverview, setAdminOverview] = useState<BillingAdminOverviewDto | null>(null);
+  const [billingApiUnavailable, setBillingApiUnavailable] = useState(false);
   const [overviewLoading, setOverviewLoading] = useState(false);
   const [overviewError, setOverviewError] = useState<string | null>(null);
   const [showCreatePlanModal, setShowCreatePlanModal] = useState(false);
@@ -81,13 +82,25 @@ export const SuperAdminSubscriptionsView: React.FC = () => {
   const [invoiceError, setInvoiceError] = useState<string | null>(null);
 
   const loadBillingOverview = useCallback(async () => {
-    if (!backendMode) return;
+    if (!backendMode) {
+      setAdminOverview(null);
+      setBillingApiUnavailable(false);
+      return;
+    }
     setOverviewLoading(true);
     setOverviewError(null);
     try {
       const data = await serveqrApi.billing.getAdminOverview({ limit: 80 });
       setAdminOverview(data);
+      setBillingApiUnavailable(false);
     } catch (err) {
+      if (isRouteNotFoundError(err)) {
+        // Gracefully degrade when the backend server does not yet mount /billing/admin/* routes.
+        setAdminOverview(null);
+        setBillingApiUnavailable(true);
+        setOverviewError(null);
+        return;
+      }
       setOverviewError(
         err instanceof Error ? err.message : 'Unable to load subscription billing overview.'
       );
@@ -209,12 +222,27 @@ export const SuperAdminSubscriptionsView: React.FC = () => {
     restaurantId: string,
     action: 'SUSPEND' | 'REACTIVATE'
   ) => {
+    if (billingApiUnavailable) {
+      await handleToggleSubscription(
+        restaurantId,
+        action === 'SUSPEND' ? 'INACTIVE' : 'ACTIVE'
+      );
+      return;
+    }
     setSubActionError(null);
     setBusySubId(restaurantId);
     try {
       await serveqrApi.billing.toggleSubscriptionLifecycle(restaurantId, { action });
       await Promise.all([loadBillingOverview(), refreshFromBackend()]);
     } catch (err) {
+      if (isRouteNotFoundError(err)) {
+        setBillingApiUnavailable(true);
+        await handleToggleSubscription(
+          restaurantId,
+          action === 'SUSPEND' ? 'INACTIVE' : 'ACTIVE'
+        );
+        return;
+      }
       setSubActionError(
         err instanceof Error ? err.message : 'Failed to update subscription lifecycle.'
       );
@@ -408,6 +436,19 @@ export const SuperAdminSubscriptionsView: React.FC = () => {
         ))}
       </div>
 
+      {billingApiUnavailable && (
+        <div
+          role="status"
+          className="px-4 py-3 rounded-lg bg-amber-50 border border-amber-200 flex items-center gap-2 text-xs text-amber-900"
+        >
+          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+          <span>
+            Unified Razorpay gateway &amp; invoice endpoints are awaiting backend deployment. Plan
+            catalog and restaurant subscription assignments remain operational below.
+          </span>
+        </div>
+      )}
+
       {(subActionError || overviewError) && (
         <div
           role="alert"
@@ -432,22 +473,48 @@ export const SuperAdminSubscriptionsView: React.FC = () => {
       )}
 
       {activeTab === 'gateway' ? (
-        <SuperAdminGatewayReceiverPanel
-          gateway={adminOverview?.gateway ?? null}
-          loading={overviewLoading}
-          onUpdated={loadBillingOverview}
-        />
+        billingApiUnavailable ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-700 space-y-2">
+            <h3 className="font-display font-bold text-[#172B4D]">
+              Razorpay Receiver Gateway Pending Backend Deploy
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              The live backend server does not have the{' '}
+              <code className="font-mono">/api/v1/billing/admin/gateway</code> routes deployed yet.
+              Deploy the latest <code className="font-mono">develop</code> backend build and run
+              Prisma migrations to configure receiver keys and verify live Razorpay connections.
+            </p>
+          </div>
+        ) : (
+          <SuperAdminGatewayReceiverPanel
+            gateway={adminOverview?.gateway ?? null}
+            loading={overviewLoading}
+            onUpdated={loadBillingOverview}
+          />
+        )
       ) : activeTab === 'payments' ? (
-        <SuperAdminPaymentsLedgerPanel
-          payments={adminOverview?.recentPayments ?? []}
-          statusFilter={paymentStatusFilter}
-          onStatusFilterChange={setPaymentStatusFilter}
-          onViewInvoice={(invNum) => void handleOpenInvoice(invNum)}
-          onOpenRecordManual={() => {
-            setRecordPaymentTargetId(state.restaurants[0]?.id);
-            setShowRecordPaymentModal(true);
-          }}
-        />
+        billingApiUnavailable ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-700 space-y-2">
+            <h3 className="font-display font-bold text-[#172B4D]">
+              Centralized Payments Ledger Pending Backend Deploy
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Centralized Razorpay payment logs and invoice receipts will appear here automatically
+              after the updated backend is deployed.
+            </p>
+          </div>
+        ) : (
+          <SuperAdminPaymentsLedgerPanel
+            payments={adminOverview?.recentPayments ?? []}
+            statusFilter={paymentStatusFilter}
+            onStatusFilterChange={setPaymentStatusFilter}
+            onViewInvoice={(invNum) => void handleOpenInvoice(invNum)}
+            onOpenRecordManual={() => {
+              setRecordPaymentTargetId(state.restaurants[0]?.id);
+              setShowRecordPaymentModal(true);
+            }}
+          />
+        )
       ) : (
         <>
           {/* Plans Header + Monthly Collected Trend */}
@@ -457,7 +524,7 @@ export const SuperAdminSubscriptionsView: React.FC = () => {
                 <h3 className="font-display text-sm font-bold text-[#172B4D]">
                   Monthly Subscription Plans
                 </h3>
-                {backendMode && (
+                {backendMode && !billingApiUnavailable && (
                   <button
                     type="button"
                     onClick={() => setShowCreatePlanModal(true)}
@@ -698,7 +765,7 @@ export const SuperAdminSubscriptionsView: React.FC = () => {
                           <SlidersHorizontal className="w-3 h-3" />
                           Edit Billing
                         </button>
-                        {backendMode && (
+                        {backendMode && !billingApiUnavailable && (
                           <button
                             type="button"
                             onClick={() => {

@@ -19,7 +19,7 @@ import {
 } from '../../domain/serveqrLogic';
 import type { Restaurant, SubscriptionPaymentStatus } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
-import { isBackendApiEnabled, serveqrApi } from '../../services/apiClient';
+import { isBackendApiEnabled, isRouteNotFoundError, serveqrApi } from '../../services/apiClient';
 import { openRazorpayCheckout } from '../../services/razorpayCheckout';
 import type {
   BillingInvoiceDto,
@@ -78,6 +78,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
   const backendMode = isBackendApiEnabled();
 
   const [billingSummary, setBillingSummary] = useState<TenantBillingSummaryDto | null>(null);
+  const [billingApiUnavailable, setBillingApiUnavailable] = useState(false);
   const [loadingBilling, setLoadingBilling] = useState(false);
   const [selectedCycle, setSelectedCycle] = useState<'MONTHLY' | 'ANNUAL'>(
     restaurant.billingCycle === 'Annual' ? 'ANNUAL' : 'MONTHLY'
@@ -94,17 +95,31 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
   const [invoiceError, setInvoiceError] = useState<string | null>(null);
 
   const loadBillingSummary = useCallback(async () => {
-    if (!backendMode || !restaurant.id) return;
+    if (!backendMode || !restaurant.id) {
+      setBillingSummary(null);
+      setBillingApiUnavailable(false);
+      return;
+    }
     setLoadingBilling(true);
     try {
       const data = await serveqrApi.billing.getTenantBilling(restaurant.id);
       setBillingSummary(data);
+      setBillingApiUnavailable(false);
+      setActionError(null);
       if (data.currentSubscription?.billingCycle === 'ANNUAL') {
         setSelectedCycle('ANNUAL');
       } else if (data.currentSubscription?.billingCycle === 'MONTHLY') {
         setSelectedCycle('MONTHLY');
       }
     } catch (err) {
+      if (isRouteNotFoundError(err)) {
+        // Older backend builds do not mount /restaurants/:id/billing yet; fall back cleanly
+        // to the hydrated workspace subscription fields without surfacing a route-not-found error.
+        setBillingSummary(null);
+        setBillingApiUnavailable(true);
+        setActionError(null);
+        return;
+      }
       setActionError(
         err instanceof Error ? err.message : 'Unable to load subscription billing summary.'
       );
@@ -164,10 +179,23 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
       const inv = await serveqrApi.billing.getTenantInvoice(restaurant.id, invoiceNumber);
       setActiveInvoice(inv);
     } catch (err) {
+      if (isRouteNotFoundError(err)) {
+        setBillingApiUnavailable(true);
+        setInvoiceError('Downloadable tax invoices will activate once the billing backend is updated.');
+        return;
+      }
       setInvoiceError(err instanceof Error ? err.message : 'Unable to load invoice details.');
     } finally {
       setInvoiceLoading(false);
     }
+  };
+
+  const handleMissingBillingRoute = (err: unknown, message: string): boolean => {
+    if (!isRouteNotFoundError(err)) return false;
+    setBillingSummary(null);
+    setBillingApiUnavailable(true);
+    setActionError(message);
+    return true;
   };
 
   const handlePaySubscription = async () => {
@@ -211,6 +239,14 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
       );
       await Promise.all([loadBillingSummary(), refreshFromBackend()]);
     } catch (err) {
+      if (
+        handleMissingBillingRoute(
+          err,
+          'Online subscription checkout is pending backend deployment on this server.'
+        )
+      ) {
+        return;
+      }
       const message =
         err instanceof Error ? err.message : 'Subscription payment was not completed.';
       if (createdOrderId) {
@@ -270,6 +306,14 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
       );
       await Promise.all([loadBillingSummary(), refreshFromBackend()]);
     } catch (err) {
+      if (
+        handleMissingBillingRoute(
+          err,
+          'Auto-Pay mandate authorization is pending backend deployment.'
+        )
+      ) {
+        return;
+      }
       const message =
         err instanceof Error ? err.message : 'Auto-Pay mandate authorization did not complete.';
       if (createdSubId) {
@@ -301,6 +345,14 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
       );
       await Promise.all([loadBillingSummary(), refreshFromBackend()]);
     } catch (err) {
+      if (
+        handleMissingBillingRoute(
+          err,
+          'Mandate status sync is pending backend deployment.'
+        )
+      ) {
+        return;
+      }
       setActionError(
         err instanceof Error ? err.message : 'Unable to refresh subscription mandate status.'
       );
@@ -340,6 +392,14 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
       );
       await loadBillingSummary();
     } catch (err) {
+      if (
+        handleMissingBillingRoute(
+          err,
+          'Self-service subscription renewal updates require the updated billing backend.'
+        )
+      ) {
+        return;
+      }
       setActionError(
         err instanceof Error ? err.message : 'Unable to update subscription renewal setting.'
       );
@@ -347,6 +407,8 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
       setCancelling(false);
     }
   };
+
+  const canUseOnlineBilling = backendMode && !billingApiUnavailable && billingSummary !== null;
 
   const paymentRows =
     billingSummary?.paymentHistory && billingSummary.paymentHistory.length > 0
@@ -394,10 +456,15 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
             and make instant Razorpay subscription payments for {restaurant.name}.
           </p>
         </div>
-        {gatewayInfo?.receiverName && (
+        {gatewayInfo?.receiverName ? (
           <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#087F5B] self-start sm:self-auto whitespace-nowrap shrink-0">
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
             Billed by {gatewayInfo.receiverName}
+          </div>
+        ) : (
+          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-600 self-start sm:self-auto whitespace-nowrap shrink-0">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+            Managed by Super Admin
           </div>
         )}
       </div>
@@ -626,7 +693,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
                 ))}
               </div>
 
-              {backendMode ? (
+              {canUseOnlineBilling ? (
                 <>
                   <button
                     type="button"
@@ -693,11 +760,15 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
                 </>
               ) : (
                 <span className="text-xs text-slate-500 font-medium">
-                  Connect live backend for Razorpay Checkout
+                  {loadingBilling
+                    ? 'Checking live billing availability...'
+                    : billingApiUnavailable
+                    ? 'Managed by Super Admin · Online checkout activates after backend update'
+                    : 'Connect live backend for Razorpay Checkout'}
                 </span>
               )}
 
-              {backendMode && gatewayInfo?.allowSelfCancel && subInfo && (
+              {canUseOnlineBilling && gatewayInfo?.allowSelfCancel && subInfo && (
                 cancelAtPeriodEnd ? (
                   <button
                     type="button"
@@ -817,14 +888,18 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
                       </span>
                     </td>
                     <td className="py-3 px-6 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => void handleOpenInvoice(inv.invoiceNumber)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#087F5B] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg cursor-pointer"
-                      >
-                        <ReceiptText className="w-3.5 h-3.5" />
-                        Download
-                      </button>
+                      {canUseOnlineBilling ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenInvoice(inv.invoiceNumber)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#087F5B] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg cursor-pointer"
+                        >
+                          <ReceiptText className="w-3.5 h-3.5" />
+                          Download
+                        </button>
+                      ) : (
+                        <span className="text-xs text-slate-400">Managed record</span>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -865,14 +940,18 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
                   <span className="font-mono text-sm font-bold text-[#172B4D]">
                     {formatCurrency(inv.amountInr)}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleOpenInvoice(inv.invoiceNumber)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#087F5B] bg-emerald-50 border border-emerald-200 rounded-lg cursor-pointer"
-                  >
-                    <ReceiptText className="w-3.5 h-3.5" />
-                    Invoice
-                  </button>
+                  {canUseOnlineBilling ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenInvoice(inv.invoiceNumber)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#087F5B] bg-emerald-50 border border-emerald-200 rounded-lg cursor-pointer"
+                    >
+                      <ReceiptText className="w-3.5 h-3.5" />
+                      Invoice
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-slate-400">Managed record</span>
+                  )}
                 </div>
               </div>
             ))
