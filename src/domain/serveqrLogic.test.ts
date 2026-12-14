@@ -11,6 +11,7 @@ import {
   computeRestaurantMetrics,
   computeSubscriptionValidity,
   computeSuperAdminMetrics,
+  deduplicateRestaurants,
   generateOrderId,
   DEFAULT_ORDER_CANCELLATION_REASON,
   formatBillingTableHeading,
@@ -21,17 +22,24 @@ import {
   getCustomerTrackingStepIndex,
   getEffectiveSubscriptionAmount,
   getNextOrderStatus,
+  getRestaurantDisplayId,
   hasConfiguredCustomizations,
   hasRequiredCustomizations,
   findCartItemMissingRequiredCustomizations,
   isRestaurantOrderingAvailable,
   isValidIndianMobile,
   parseTableQrRoute,
+  resolveAuthenticatedRestaurantWorkspace,
   resolvePaymentStatus,
   resolveScannableQrOrigin,
+  scopeBillsByRestaurant,
+  scopeMenuItemsByRestaurant,
   scopeOrdersByRestaurant,
+  scopeTablesByRestaurant,
   selectOrdersForBilling,
+  stripMockSeedWorkspaceData,
   SUBSCRIPTION_PLANS,
+  syncAuthenticatedRestaurantWorkspaceState,
   updateCatalogPlanPriceWithoutMutatingTenants,
   upsertCustomizedCartItem,
   validateCustomerCheckout,
@@ -43,7 +51,9 @@ import {
   renameCategoryInState,
   deleteCategoryInState,
 } from './serveqrLogic';
+import { createInitialSeedState } from './seedData';
 import type {
+  Bill,
   CartItem,
   CustomizationGroup,
   DiningTable,
@@ -1167,6 +1177,120 @@ test('P0 Cashier balance preserves discounted partial-payment remainingBalance a
   assert.equal(zeroTaxDiscounted.discountAmount, 80);
   assert.equal(zeroTaxDiscounted.taxAmount, 0);
   assert.equal(zeroTaxDiscounted.totalAmount, 720);
+});
+
+test('Restaurant ID contract: UUID scoping, publicId display, duplicate prevention, and cross-tenant isolation', () => {
+  const seed = createInitialSeedState();
+  const restAUuid = '11111111-1111-4111-8111-111111111111';
+  const restBUuid = '22222222-2222-4222-8222-222222222222';
+
+  const restA: Restaurant = {
+    ...seed.restaurants[0],
+    id: restAUuid,
+    publicId: 'SR001',
+    slug: 'abc-restaurant',
+    name: 'ABC Restaurant',
+  };
+  const restB: Restaurant = {
+    ...seed.restaurants[1],
+    id: restBUuid,
+    publicId: 'SR002',
+    slug: 'spice-courtyard',
+    name: 'Spice Courtyard',
+  };
+
+  assert.equal(getRestaurantDisplayId(restA), 'SR001');
+  assert.equal(getRestaurantDisplayId({ id: restAUuid }), restAUuid);
+
+  const deduped = deduplicateRestaurants([restA, { ...restA, name: 'Duplicate SR001' }, restB]);
+  assert.equal(deduped.length, 2);
+  assert.equal(deduped[0].name, 'ABC Restaurant');
+
+  assert.equal(resolveAuthenticatedRestaurantWorkspace([restB], restAUuid, true), null);
+  assert.equal(resolveAuthenticatedRestaurantWorkspace([restA, restB], null, true), null);
+  assert.equal(resolveAuthenticatedRestaurantWorkspace([restA, restB], restBUuid, true)?.id, restBUuid);
+  assert.equal(resolveAuthenticatedRestaurantWorkspace([restA], 'SR001', false)?.id, restAUuid);
+  assert.equal(resolveAuthenticatedRestaurantWorkspace([restA], 'SR001', true), null);
+
+  const stripped = stripMockSeedWorkspaceData({
+    ...seed,
+    restaurants: [restA, ...seed.restaurants],
+  });
+  assert.equal(stripped.restaurants.length, 1);
+  assert.equal(stripped.restaurants[0].id, restAUuid);
+  assert.equal(stripped.orders.length, 0);
+  assert.equal(stripped.activities.length, 0);
+
+  const orderA: Order = {
+    ...seed.orders[0],
+    id: 'ord-a-1',
+    restaurantId: restAUuid,
+    tableId: 'tbl-a-1',
+  };
+  const orderB: Order = {
+    ...seed.orders[0],
+    id: 'ord-b-1',
+    restaurantId: restBUuid,
+    tableId: 'tbl-b-1',
+  };
+  const tableA: DiningTable = {
+    ...seed.tables[0],
+    id: 'tbl-a-1',
+    restaurantId: restAUuid,
+  };
+  const tableB: DiningTable = {
+    ...seed.tables[0],
+    id: 'tbl-b-1',
+    restaurantId: restBUuid,
+  };
+  const itemA: MenuItem = {
+    ...seed.menuItems[0],
+    id: 'item-a-1',
+    restaurantId: restAUuid,
+  };
+  const itemB: MenuItem = {
+    ...seed.menuItems[0],
+    id: 'item-b-1',
+    restaurantId: restBUuid,
+  };
+  const billA: Bill = {
+    ...seed.bills[0],
+    id: 'bill-a-1',
+    restaurantId: restAUuid,
+  };
+  const billB: Bill = {
+    ...seed.bills[0],
+    id: 'bill-b-1',
+    restaurantId: restBUuid,
+  };
+
+  const dirtyPrev: ServeQRState = {
+    ...seed,
+    restaurants: [{ ...restA, id: 'SR001' }, restB, ...seed.restaurants],
+    bills: [billA, billB],
+    orders: [orderB],
+    tables: [tableB],
+    menuItems: [itemB],
+  };
+
+  const synced = syncAuthenticatedRestaurantWorkspaceState(dirtyPrev, {
+    restaurant: restA,
+    categories: ['Starters'],
+    menuItems: [itemA, itemB],
+    tables: [tableA, tableB],
+    orders: [orderA, orderB],
+  });
+
+  assert.deepEqual(
+    synced.restaurants.map((r) => r.id),
+    [restAUuid]
+  );
+  assert.equal(synced.restaurants[0].publicId, 'SR001');
+  assert.deepEqual(scopeOrdersByRestaurant(synced.orders, synced.restaurants[0].id).map((o) => o.id), ['ord-a-1']);
+  assert.deepEqual(scopeTablesByRestaurant(synced.tables, synced.restaurants[0].id).map((t) => t.id), ['tbl-a-1']);
+  assert.deepEqual(scopeMenuItemsByRestaurant(synced.menuItems, synced.restaurants[0].id).map((m) => m.id), ['item-a-1']);
+  assert.deepEqual(scopeBillsByRestaurant(synced.bills, synced.restaurants[0].id).map((b) => b.id), ['bill-a-1']);
+  assert.deepEqual(Object.keys(synced.categoriesByRestaurant), [restAUuid]);
 });
 
 

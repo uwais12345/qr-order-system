@@ -38,6 +38,7 @@ import {
   calculateCartItemUnitPrice,
   calculateOrderTotals,
   computeDefaultExpiryDate,
+  deduplicateRestaurants,
   DEFAULT_ORDER_CANCELLATION_REASON,
   deleteCategoryInState,
   generateBillId,
@@ -54,7 +55,9 @@ import {
   resolveScannableQrOrigin,
   roundCurrency,
   slugifyRestaurantName,
+  stripMockSeedWorkspaceData,
   SUBSCRIPTION_PLANS,
+  syncAuthenticatedRestaurantWorkspaceState,
   updateCatalogPlanPriceWithoutMutatingTenants,
 } from '../domain/serveqrLogic';
 import type {
@@ -370,8 +373,16 @@ function migrateLoadedState(parsed: Partial<ServeQRState>): ServeQRState {
       r.subscriptionExpiryDate ||
       computeDefaultExpiryDate(r.subscriptionStartDate, r.billingCycle);
 
+    const publicId =
+      typeof r.publicId === 'string' && r.publicId.trim()
+        ? r.publicId.trim()
+        : /^SR\d+$/i.test(r.id)
+        ? r.id
+        : undefined;
+
     return {
       ...r,
+      ...(publicId ? { publicId } : {}),
       subscriptionStatus: normalizedSubStatus,
       subscriptionExpiryDate: expiryDate,
       subscriptionPaymentStatus: r.subscriptionPaymentStatus ?? 'Paid',
@@ -421,17 +432,20 @@ function migrateLoadedState(parsed: Partial<ServeQRState>): ServeQRState {
     ...seed,
     ...parsed,
     planCatalog,
-    restaurants: migratedRestaurants,
+    restaurants: deduplicateRestaurants(migratedRestaurants),
   };
 }
 
-function loadPersistedState(): ServeQRState {
+function loadPersistedState(backendMode = false): ServeQRState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialSeedState();
-    return migrateLoadedState(JSON.parse(raw) as Partial<ServeQRState>);
+    const loaded = raw
+      ? migrateLoadedState(JSON.parse(raw) as Partial<ServeQRState>)
+      : createInitialSeedState();
+    return backendMode ? stripMockSeedWorkspaceData(loaded) : loaded;
   } catch {
-    return createInitialSeedState();
+    const fallback = createInitialSeedState();
+    return backendMode ? stripMockSeedWorkspaceData(fallback) : fallback;
   }
 }
 
@@ -480,7 +494,7 @@ function loadGuestCarts(): Record<string, CartItem[]> {
 
 export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const backendMode = isBackendApiEnabled();
-  const [state, setState] = useState<ServeQRState>(() => loadPersistedState());
+  const [state, setState] = useState<ServeQRState>(() => loadPersistedState(backendMode));
   const [auth, setAuth] = useState<AuthSession>(() => (backendMode ? DEFAULT_AUTH : loadAuthSession()));
   const [authChecking, setAuthChecking] = useState<boolean>(
     () => backendMode && Boolean(tokenStore.getStaffAccessToken() || tokenStore.getStaffRefreshToken())
@@ -695,13 +709,23 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (backendMode) {
       void serveqrApi.auth.logout();
       serveqrSocket.disconnect();
+      commitState((prev) => ({
+        ...prev,
+        restaurants: [],
+        categoriesByRestaurant: {},
+        menuItems: [],
+        tables: [],
+        orders: [],
+        bills: [],
+        activities: [],
+      }));
     }
     setSuperAdminDashboardStats(null);
     setAuth((prev) => ({
       ...prev,
       superAdminLoggedIn: false,
     }));
-  }, [backendMode]);
+  }, [backendMode, commitState]);
 
   // Requirement §8: Even when a restaurant's subscription is INACTIVE or SUSPENDED,
   // Restaurant Admin can still log in, access dashboard, view historical orders,
@@ -735,15 +759,26 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (backendMode) {
       void serveqrApi.auth.logout();
       serveqrSocket.disconnect();
+      commitState((prev) => ({
+        ...prev,
+        restaurants: [],
+        categoriesByRestaurant: {},
+        menuItems: [],
+        tables: [],
+        orders: [],
+        bills: [],
+        activities: [],
+      }));
     }
     setAuth((prev) => ({
       ...prev,
       restaurantOwnerLoggedIn: false,
       restaurantId: null,
+      restaurantPublicId: null,
       ownerEmail: '',
       staffRole: undefined,
     }));
-  }, [backendMode]);
+  }, [backendMode, commitState]);
 
   const clearBackendError = useCallback(() => {
     setBackendError(null);
@@ -802,6 +837,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
           superAdminEmail: '',
           restaurantOwnerLoggedIn: true,
           restaurantId: membership.restaurantId,
+          restaurantPublicId: membership.restaurantPublicId ?? null,
           ownerEmail: result.user.email,
           staffRole: membership.role === 'KITCHEN' ? 'KITCHEN' : 'OWNER',
         }));
@@ -944,30 +980,22 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const mappedOrders = (ordersDto.items ?? []).map(mapBackendOrderToUi);
 
         commitState((prev) => {
-          const existing = prev.restaurants.find((r) => r.id === rstId || r.slug === profileDto.slug);
+          const existing = prev.restaurants.find(
+            (r) =>
+              r.id === rstId ||
+              r.slug === profileDto.slug ||
+              (typeof profileDto.publicId === 'string' &&
+                (r.publicId === profileDto.publicId || r.id === profileDto.publicId))
+          );
           const mappedRestaurant = mapBackendRestaurantToUi(profileDto, existing);
-          const otherRestaurants = prev.restaurants.filter((r) => r.id !== rstId);
 
-          return {
-            ...prev,
-            restaurants: [mappedRestaurant, ...otherRestaurants],
-            categoriesByRestaurant: {
-              ...prev.categoriesByRestaurant,
-              [rstId]: mappedMenu.categories,
-            },
-            menuItems: [
-              ...mappedMenu.menuItems,
-              ...prev.menuItems.filter((m) => m.restaurantId !== rstId),
-            ],
-            tables: [
-              ...mappedTables,
-              ...prev.tables.filter((t) => t.restaurantId !== rstId),
-            ],
-            orders: [
-              ...mappedOrders,
-              ...prev.orders.filter((o) => o.restaurantId !== rstId),
-            ],
-          };
+          return syncAuthenticatedRestaurantWorkspaceState(prev, {
+            restaurant: mappedRestaurant,
+            categories: mappedMenu.categories,
+            menuItems: mappedMenu.menuItems,
+            tables: mappedTables,
+            orders: mappedOrders,
+          });
         });
       }
     } catch (err) {
@@ -1013,6 +1041,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
           superAdminEmail: '',
           restaurantOwnerLoggedIn: true,
           restaurantId: membership.restaurantId,
+          restaurantPublicId: membership.restaurantPublicId ?? null,
           ownerEmail: result.user.email,
           staffRole: membership.role === 'KITCHEN' ? 'KITCHEN' : 'OWNER',
         }));
@@ -1035,26 +1064,27 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return;
     }
 
-    if (auth.superAdminLoggedIn) {
+    if (auth.superAdminLoggedIn || auth.restaurantOwnerLoggedIn) {
       commitState((prev) => {
-        const hasSeedRows =
-          prev.restaurants.some((r) => /^RST-100[1-3]$/.test(r.id)) ||
-          prev.activities.some((a) => /^act-[1-4]$/.test(a.id));
-        if (!hasSeedRows) return prev;
-        const nonSeedRestaurants = prev.restaurants.filter((r) => !/^RST-100[1-3]$/.test(r.id));
-        const validIds = new Set(nonSeedRestaurants.map((r) => r.id));
-        return {
-          ...prev,
-          restaurants: nonSeedRestaurants,
-          orders: prev.orders.filter((o) => validIds.has(o.restaurantId)),
-          tables: prev.tables.filter((t) => validIds.has(t.restaurantId)),
-          bills: prev.bills.filter((b) => validIds.has(b.restaurantId)),
-          menuItems: prev.menuItems.filter((m) => validIds.has(m.restaurantId)),
-          categoriesByRestaurant: Object.fromEntries(
-            Object.entries(prev.categoriesByRestaurant).filter(([id]) => validIds.has(id))
-          ),
-          activities: prev.activities.filter((a) => !/^act-[1-4]$/.test(a.id)),
-        };
+        const cleaned = stripMockSeedWorkspaceData(prev);
+        if (auth.restaurantOwnerLoggedIn && auth.restaurantId) {
+          const ownOnly = cleaned.restaurants.filter((r) => r.id === auth.restaurantId);
+          if (ownOnly.length !== cleaned.restaurants.length) {
+            return {
+              ...cleaned,
+              restaurants: ownOnly,
+              orders: cleaned.orders.filter((o) => o.restaurantId === auth.restaurantId),
+              tables: cleaned.tables.filter((t) => t.restaurantId === auth.restaurantId),
+              bills: cleaned.bills.filter((b) => b.restaurantId === auth.restaurantId),
+              menuItems: cleaned.menuItems.filter((m) => m.restaurantId === auth.restaurantId),
+              categoriesByRestaurant:
+                auth.restaurantId in cleaned.categoriesByRestaurant
+                  ? { [auth.restaurantId]: cleaned.categoriesByRestaurant[auth.restaurantId] }
+                  : {},
+            };
+          }
+        }
+        return cleaned;
       });
     }
 

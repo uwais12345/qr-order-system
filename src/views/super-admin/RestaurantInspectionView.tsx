@@ -300,7 +300,8 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
               <StatusLabel status={restaurant.status} badge />
             </div>
             <p className="text-xs font-mono text-slate-500 mt-0.5 truncate">
-              {restaurant.id} · {restaurant.businessType} · Reg: {restaurant.registeredAt}
+              {restaurant.publicId ?? restaurant.id} · {restaurant.businessType} · Reg:{' '}
+              {restaurant.registeredAt}
             </p>
           </div>
         </div>

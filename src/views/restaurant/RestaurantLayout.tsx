@@ -344,7 +344,7 @@ export const RestaurantLayout: React.FC<RestaurantLayoutProps> = ({
 
       <div className="p-3 border-t border-white/10 safe-pb">
         <div className="px-3.5 pb-2 text-xs text-slate-400 truncate">
-          {restaurant.ownerName} · {restaurant.id}
+          {restaurant.ownerName} · {restaurant.publicId ?? restaurant.id}
         </div>
         <button
           type="button"

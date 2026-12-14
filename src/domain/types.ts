@@ -144,6 +144,7 @@ export interface RestaurantSettings {
 
 export interface Restaurant {
   id: string;
+  publicId?: string;
   slug: string;
   name: string;
   logoText: string;

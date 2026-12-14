@@ -154,6 +154,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
       if (!q) return true;
       return (
         r.name.toLowerCase().includes(q) ||
+        (r.publicId ?? '').toLowerCase().includes(q) ||
         r.id.toLowerCase().includes(q) ||
         r.ownerName.toLowerCase().includes(q) ||
         r.ownerEmail.toLowerCase().includes(q) ||
@@ -343,7 +344,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                       </div>
                     </td>
                     <td className="py-3.5 px-4 font-mono text-xs text-slate-700 whitespace-nowrap">
-                      {rest.id}
+                      {rest.publicId ?? rest.id}
                     </td>
                     <td className="py-3.5 px-4 text-slate-800 whitespace-nowrap">
                       {rest.ownerName}
@@ -443,7 +444,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                               const confirmed = await confirm({
                                 title: 'Suspend Restaurant Workspace?',
                                 description: `Are you sure you want to suspend "${rest.name}"? Staff and customer access will be locked immediately.`,
-                                details: `${rest.name} (${rest.id})`,
+                                details: `${rest.name} (${rest.publicId ?? rest.id})`,
                                 variant: 'destructive',
                                 confirmLabel: 'Suspend Workspace',
                                 cancelLabel: 'Cancel',
@@ -484,7 +485,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                     <div className="min-w-0">
                       <p className="font-semibold text-sm text-[#172B4D] truncate">{rest.name}</p>
                       <p className="text-xs font-mono text-slate-500 truncate">
-                        {rest.id} · {rest.city}, {rest.state}
+                        {rest.publicId ?? rest.id} · {rest.city}, {rest.state}
                       </p>
                     </div>
                   </div>
@@ -571,7 +572,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                           const confirmed = await confirm({
                             title: 'Suspend Restaurant Workspace?',
                             description: `Are you sure you want to suspend "${rest.name}"? Staff and customer access will be locked immediately.`,
-                            details: `${rest.name} (${rest.id})`,
+                            details: `${rest.name} (${rest.publicId ?? rest.id})`,
                             variant: 'destructive',
                             confirmLabel: 'Suspend Workspace',
                             cancelLabel: 'Cancel',
@@ -620,7 +621,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
           <div className="w-full max-w-lg bg-white border border-slate-200 rounded-xl p-4 sm:p-6 max-h-[90dvh] flex flex-col shadow-2xl">
             <div className="shrink-0">
               <h3 id="edit-rest-title" className="font-display text-lg font-bold text-[#172B4D]">
-                Edit Restaurant Account ({editingRestaurant.id})
+                Edit Restaurant Account ({editingRestaurant.publicId ?? editingRestaurant.id})
               </h3>
               <p className="text-xs text-slate-500 mt-1">
                 Update account metadata or subscription tier without affecting restaurant menu or orders.

@@ -208,7 +208,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                     </h3>
                   </div>
                   <p className="text-sm text-slate-600 mt-1">
-                    Isolated tenant workspace created ({createdRestaurant.id}). No permanent
+                    Isolated tenant workspace created ({createdRestaurant.publicId ?? createdRestaurant.id}). No permanent
                     passwords are exposed in the dashboard—the restaurant owner will set a permanent
                     password on first login.
                   </p>
@@ -219,7 +219,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                 <div>
                   <dt className="text-xs text-slate-500">Restaurant ID</dt>
                   <dd className="font-mono font-semibold text-[#172B4D] mt-0.5">
-                    {createdRestaurant.id}
+                    {createdRestaurant.publicId ?? createdRestaurant.id}
                   </dd>
                 </div>
                 <div>

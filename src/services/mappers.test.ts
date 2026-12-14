@@ -509,15 +509,16 @@ test('mapBackendRestaurantToUi and mapBackendPlansToUi round-trip custom pricing
   assert.equal(rest.settings.currencySymbol, '$');
 });
 
-test('mapBackendRestaurantToUi prefers publicId, clears removed logoUrl, and uses invoiceRef', () => {
+test('mapBackendRestaurantToUi preserves canonical UUID id, stores publicId separately, clears removed logoUrl, and uses invoiceRef', () => {
+  const canonicalUuid = '11111111-1111-4111-8111-111111111117';
   const initial = mapBackendRestaurantToUi({
-    id: 'SR007',
+    id: canonicalUuid,
     publicId: 'SR007',
     slug: 'lotus-kitchen',
     name: 'Lotus Kitchen',
     logoUrl: 'https://res.cloudinary.com/serveqr/image/upload/v1/lotus.png',
     status: 'ACTIVE',
-    branches: [{ id: 'SR007-B1', name: 'Main Branch', city: 'Pune' }],
+    branches: [{ id: '22222222-2222-4222-8222-222222222217', name: 'Main Branch', city: 'Pune' }],
     subscriptions: [
       {
         id: 'INV-SR007-1',
@@ -530,14 +531,15 @@ test('mapBackendRestaurantToUi prefers publicId, clears removed logoUrl, and use
     ],
   });
 
-  assert.equal(initial.id, 'SR007');
-  assert.equal(initial.branches[0].restaurantId, 'SR007');
+  assert.equal(initial.id, canonicalUuid);
+  assert.equal(initial.publicId, 'SR007');
+  assert.equal(initial.branches[0].restaurantId, canonicalUuid);
   assert.equal(initial.logoImageUrl, 'https://res.cloudinary.com/serveqr/image/upload/v1/lotus.png');
   assert.equal(initial.subscriptionBillingHistory[0].id, 'INV-SR007-1');
 
   const clearedLogo = mapBackendRestaurantToUi(
     {
-      id: 'SR007',
+      id: canonicalUuid,
       publicId: 'SR007',
       slug: 'lotus-kitchen',
       name: 'Lotus Kitchen',
@@ -547,5 +549,19 @@ test('mapBackendRestaurantToUi prefers publicId, clears removed logoUrl, and use
     initial
   );
 
+  assert.equal(clearedLogo.id, canonicalUuid);
+  assert.equal(clearedLogo.publicId, 'SR007');
   assert.equal(clearedLogo.logoImageUrl, undefined);
+
+  const superAdminDto = mapBackendRestaurantToUi({
+    id: 'SR007',
+    publicId: 'SR007',
+    slug: 'lotus-kitchen',
+    name: 'Lotus Kitchen',
+    status: 'ACTIVE',
+    branches: [{ id: 'SR007-B1', name: 'Main Branch', city: 'Pune' }],
+  });
+  assert.equal(superAdminDto.id, 'SR007');
+  assert.equal(superAdminDto.publicId, 'SR007');
+  assert.equal(superAdminDto.branches[0].restaurantId, 'SR007');
 });
