@@ -449,10 +449,17 @@ export function mapBackendRestaurantToUi(dto: any, existing?: Restaurant): Resta
     .slice(0, 2)
     .toUpperCase();
 
-  const displayRestaurantId = String(dto.publicId ?? dto.id);
+  const canonicalRestaurantId = String(dto.id);
+  const publicRestaurantId =
+    typeof dto.publicId === 'string' && dto.publicId.trim().length > 0
+      ? dto.publicId.trim()
+      : existing?.publicId && existing.publicId.trim().length > 0
+      ? existing.publicId.trim()
+      : undefined;
+  const displayRefId = publicRestaurantId ?? canonicalRestaurantId;
   const branches = (dto.branches ?? []).map((b: any, idx: number) => ({
     id: b.id,
-    restaurantId: displayRestaurantId,
+    restaurantId: canonicalRestaurantId,
     name: b.name,
     address: b.addressLine1 ?? '',
     city: b.city ?? '',
@@ -511,7 +518,7 @@ export function mapBackendRestaurantToUi(dto: any, existing?: Restaurant): Resta
           const effectiveYr =
             sub.customAnnualPrice != null ? Number(sub.customAnnualPrice) : baseYr;
           return {
-            id: sub.invoiceRef ?? sub.id ?? `INV-SUB-${displayRestaurantId.slice(0, 6)}`,
+            id: sub.invoiceRef ?? sub.id ?? `INV-SUB-${displayRefId.slice(0, 6)}`,
             date: sub.createdAt
               ? new Date(sub.createdAt).toISOString().slice(0, 10)
               : sub.startsAt
@@ -530,7 +537,8 @@ export function mapBackendRestaurantToUi(dto: any, existing?: Restaurant): Resta
       : existing?.subscriptionBillingHistory ?? [];
 
   return {
-    id: displayRestaurantId,
+    id: canonicalRestaurantId,
+    publicId: publicRestaurantId,
     slug: dto.slug,
     name: dto.name,
     logoText: existing?.logoText ?? initials,

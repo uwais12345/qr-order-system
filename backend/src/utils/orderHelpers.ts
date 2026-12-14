@@ -155,6 +155,7 @@ export function serializeOrder(order: any) {
     restaurant: order.restaurant
       ? {
           id: order.restaurant.id,
+          publicId: order.restaurant.publicId ?? undefined,
           name: order.restaurant.name,
           slug: order.restaurant.slug,
           logoUrl: order.restaurant.logoUrl,

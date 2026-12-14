@@ -311,6 +311,7 @@ export const serveqrApi = {
           memberships: {
             membershipId: string;
             restaurantId: string;
+            restaurantPublicId?: string | null;
             restaurantName: string;
             restaurantSlug: string;
             role: string;
@@ -356,6 +357,7 @@ export const serveqrApi = {
     getInvite: (inviteToken: string) =>
       requestJson<{
         restaurantId: string;
+        restaurantPublicId?: string | null;
         restaurantName: string;
         ownerName: string;
         ownerEmail: string;
@@ -371,6 +373,7 @@ export const serveqrApi = {
           memberships: {
             membershipId: string;
             restaurantId: string;
+            restaurantPublicId?: string | null;
             restaurantName: string;
             restaurantSlug: string;
             role: string;

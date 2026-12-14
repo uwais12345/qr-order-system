@@ -787,7 +787,7 @@ export const SuperAdminCreatePlanModal: React.FC<{
 
 export const SuperAdminRecordPaymentModal: React.FC<{
   open: boolean;
-  restaurants: Array<{ id: string; name: string; subscriptionPlan: string; billingCycle: string; customMonthlyPriceInr: number; customAnnualPriceInr: number }>;
+  restaurants: Array<{ id: string; publicId?: string; name: string; subscriptionPlan: string; billingCycle: string; customMonthlyPriceInr: number; customAnnualPriceInr: number }>;
   defaultRestaurantId?: string;
   onClose: () => void;
   onRecorded: () => Promise<void> | void;
@@ -883,7 +883,7 @@ export const SuperAdminRecordPaymentModal: React.FC<{
             >
               {restaurants.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.name} ({r.id})
+                  {r.name} ({r.publicId ?? r.id})
                 </option>
               ))}
             </select>

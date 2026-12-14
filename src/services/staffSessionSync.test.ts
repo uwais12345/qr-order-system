@@ -115,4 +115,43 @@ describe('staffSessionSync (F-03 Fail-Closed Session Validation)', () => {
     assert.equal(inactiveDerived.ok, false);
     assert.equal(inactiveDerived.auth.restaurantOwnerLoggedIn, false);
   });
+
+  it('preserves canonical UUID restaurantId and extracts restaurantPublicId from /auth/me and /auth/login shapes', () => {
+    const uuidA = '11111111-1111-4111-8111-111111111111';
+    const fromMe = deriveAuthSessionFromUser({
+      id: 'u-owner',
+      email: 'owner@abc.in',
+      platformRole: 'RESTAURANT_USER',
+      status: 'ACTIVE',
+      memberships: [
+        {
+          restaurantId: uuidA,
+          role: 'OWNER',
+          status: 'ACTIVE',
+          restaurant: { id: uuidA, publicId: 'SR001' },
+        },
+      ],
+    });
+    assert.equal(fromMe.ok, true);
+    assert.equal(fromMe.auth.restaurantId, uuidA);
+    assert.equal(fromMe.auth.restaurantPublicId, 'SR001');
+
+    const fromLogin = deriveAuthSessionFromUser({
+      id: 'u-owner',
+      email: 'owner@abc.in',
+      platformRole: 'RESTAURANT_USER',
+      status: 'ACTIVE',
+      memberships: [
+        {
+          restaurantId: uuidA,
+          restaurantPublicId: 'SR001',
+          role: 'OWNER',
+          status: 'ACTIVE',
+        },
+      ],
+    });
+    assert.equal(fromLogin.ok, true);
+    assert.equal(fromLogin.auth.restaurantId, uuidA);
+    assert.equal(fromLogin.auth.restaurantPublicId, 'SR001');
+  });
 });

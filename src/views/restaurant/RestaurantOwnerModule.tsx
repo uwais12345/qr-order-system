@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Lock, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
-import { scopeOrdersByRestaurant } from '../../domain/serveqrLogic';
+import {
+  resolveAuthenticatedRestaurantWorkspace,
+  scopeOrdersByRestaurant,
+} from '../../domain/serveqrLogic';
 import { getRestaurantSection, getRestaurantSectionPath } from '../../domain/portalRoutes';
 import { useServeQR } from '../../store/ServeQRStore';
 import { ServeQRLogo } from '../../components/ServeQRLogo';
@@ -75,8 +78,7 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
   }, []);
 
   const restaurant = auth.restaurantOwnerLoggedIn
-    ? state.restaurants.find((r) => r.id === auth.restaurantId) ??
-      (backendMode ? state.restaurants[0] ?? null : null)
+    ? resolveAuthenticatedRestaurantWorkspace(state.restaurants, auth.restaurantId, backendMode)
     : null;
 
   const handleLogout = (destination: string) => {

@@ -71,6 +71,7 @@ export class AuthService {
             restaurant: {
               select: {
                 id: true,
+                publicId: true,
                 name: true,
                 slug: true,
                 status: true,
@@ -115,6 +116,7 @@ export class AuthService {
         memberships: user.memberships.map((m) => ({
           membershipId: m.id,
           restaurantId: m.restaurantId,
+          restaurantPublicId: m.restaurant.publicId ?? null,
           restaurantName: m.restaurant.name,
           restaurantSlug: m.restaurant.slug,
           role: m.role,
@@ -345,6 +347,7 @@ export class AuthService {
             restaurant: {
               select: {
                 id: true,
+                publicId: true,
                 name: true,
                 slug: true,
                 status: true,
@@ -524,6 +527,7 @@ export class AuthService {
 
     return {
       restaurantId: restaurant.id,
+      restaurantPublicId: restaurant.publicId ?? null,
       restaurantName: restaurant.name,
       ownerName: ownerUser.displayName,
       ownerEmail: ownerUser.email,
@@ -597,6 +601,7 @@ export class AuthService {
           {
             membershipId: ownerMembership.id,
             restaurantId: restaurant.id,
+            restaurantPublicId: restaurant.publicId ?? null,
             restaurantName: restaurant.name,
             restaurantSlug: restaurant.slug,
             role: ownerMembership.role,

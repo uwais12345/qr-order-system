@@ -1299,3 +1299,87 @@ export function deleteCategoryInState(
 
   return { ok: true, nextState };
 }
+
+const MOCK_SEED_RESTAURANT_ID_PATTERN = /^RST-100[1-3]$/;
+const MOCK_SEED_ACTIVITY_ID_PATTERN = /^act-[1-4]$/;
+
+export function getRestaurantDisplayId(
+  restaurant: Pick<Restaurant, 'id' | 'publicId'>
+): string {
+  return restaurant.publicId?.trim() || restaurant.id;
+}
+
+export function stripMockSeedWorkspaceData(prev: ServeQRState): ServeQRState {
+  const hasSeedRows =
+    prev.restaurants.some((r) => MOCK_SEED_RESTAURANT_ID_PATTERN.test(r.id)) ||
+    prev.activities.some((a) => MOCK_SEED_ACTIVITY_ID_PATTERN.test(a.id));
+  if (!hasSeedRows) return prev;
+
+  const nonSeedRestaurants = prev.restaurants.filter(
+    (r) => !MOCK_SEED_RESTAURANT_ID_PATTERN.test(r.id)
+  );
+  const validIds = new Set(nonSeedRestaurants.map((r) => r.id));
+
+  return {
+    ...prev,
+    restaurants: nonSeedRestaurants,
+    orders: prev.orders.filter((o) => validIds.has(o.restaurantId)),
+    tables: prev.tables.filter((t) => validIds.has(t.restaurantId)),
+    bills: prev.bills.filter((b) => validIds.has(b.restaurantId)),
+    menuItems: prev.menuItems.filter((m) => validIds.has(m.restaurantId)),
+    categoriesByRestaurant: Object.fromEntries(
+      Object.entries(prev.categoriesByRestaurant).filter(([id]) => validIds.has(id))
+    ),
+    activities: prev.activities.filter((a) => !MOCK_SEED_ACTIVITY_ID_PATTERN.test(a.id)),
+  };
+}
+
+export function deduplicateRestaurants(restaurants: Restaurant[]): Restaurant[] {
+  const seenIds = new Set<string>();
+  const result: Restaurant[] = [];
+  for (const r of restaurants) {
+    if (!r?.id || seenIds.has(r.id)) continue;
+    seenIds.add(r.id);
+    result.push(r);
+  }
+  return result;
+}
+
+export function resolveAuthenticatedRestaurantWorkspace(
+  restaurants: Restaurant[],
+  authRestaurantId: string | null,
+  backendMode: boolean
+): Restaurant | null {
+  if (!authRestaurantId) return null;
+  const exact = restaurants.find((r) => r.id === authRestaurantId);
+  if (exact) return exact;
+  if (!backendMode) {
+    return restaurants.find((r) => r.publicId === authRestaurantId) ?? null;
+  }
+  return null;
+}
+
+export function syncAuthenticatedRestaurantWorkspaceState(
+  prev: ServeQRState,
+  payload: {
+    restaurant: Restaurant;
+    categories: string[];
+    menuItems: MenuItem[];
+    tables: DiningTable[];
+    orders: Order[];
+  }
+): ServeQRState {
+  const canonicalId = payload.restaurant.id;
+  return {
+    ...prev,
+    restaurants: [payload.restaurant],
+    categoriesByRestaurant: {
+      [canonicalId]: payload.categories,
+    },
+    menuItems: payload.menuItems.filter((m) => m.restaurantId === canonicalId),
+    tables: payload.tables.filter((t) => t.restaurantId === canonicalId),
+    orders: payload.orders.filter((o) => o.restaurantId === canonicalId),
+    bills: prev.bills.filter((b) => b.restaurantId === canonicalId),
+    activities: prev.activities.filter((a) => !MOCK_SEED_ACTIVITY_ID_PATTERN.test(a.id)),
+  };
+}

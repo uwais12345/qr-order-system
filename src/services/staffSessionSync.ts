@@ -3,6 +3,7 @@ export interface AuthSession {
   superAdminEmail: string;
   restaurantOwnerLoggedIn: boolean;
   restaurantId: string | null;
+  restaurantPublicId?: string | null;
   ownerEmail: string;
   staffRole?: 'OWNER' | 'KITCHEN';
 }
@@ -12,12 +13,18 @@ export const DEFAULT_AUTH_SESSION: AuthSession = {
   superAdminEmail: 'admin@serveqr.io',
   restaurantOwnerLoggedIn: false,
   restaurantId: null,
+  restaurantPublicId: null,
   ownerEmail: '',
 };
 
 export interface BackendAuthMembership {
   id?: string;
   restaurantId: string;
+  restaurantPublicId?: string | null;
+  restaurant?: {
+    id?: string;
+    publicId?: string | null;
+  } | null;
   role: string;
   status?: string;
 }
@@ -77,6 +84,8 @@ export function deriveAuthSessionFromUser(
       superAdminEmail: '',
       restaurantOwnerLoggedIn: true,
       restaurantId: activeMembership.restaurantId,
+      restaurantPublicId:
+        activeMembership.restaurantPublicId ?? activeMembership.restaurant?.publicId ?? null,
       ownerEmail: user.email,
       staffRole: activeMembership.role === 'KITCHEN' ? 'KITCHEN' : 'OWNER',
     },

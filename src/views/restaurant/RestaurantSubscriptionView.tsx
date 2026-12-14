@@ -966,7 +966,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
         </span>{' '}
         with your Restaurant ID{' '}
         <span className="font-mono font-semibold text-[#172B4D]">
-          {billingSummary?.restaurantId || restaurant.id}
+          {billingSummary?.restaurantId || restaurant.publicId || restaurant.id}
         </span>
         .
       </div>
