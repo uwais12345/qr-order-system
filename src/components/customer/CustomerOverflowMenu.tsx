@@ -196,7 +196,7 @@ export const CustomerOverflowMenu: React.FC<CustomerOverflowMenuProps> = ({
                     {/* App Icon */}
                     <img
                       src="/icons/icon-192.png"
-                      alt="ServeQR App Icon"
+                      alt="Buffet QR App Icon"
                       className="w-14 h-14 rounded-[16px] shadow-md ring-1 ring-black/5 mb-3"
                     />
 
@@ -207,7 +207,7 @@ export const CustomerOverflowMenu: React.FC<CustomerOverflowMenuProps> = ({
                       {installGuide.title}
                     </h2>
                     <p className="mt-1.5 text-[13px] text-slate-500 leading-relaxed max-w-[270px]">
-                      Keep ServeQR close for quick access to menus and live order tracking.
+                      Keep Buffet QR close for quick access to menus and live order tracking.
                     </p>
 
                     <div className="mt-4 w-full bg-[#F2F2F7] rounded-2xl px-3.5 py-2.5 text-[12px] text-slate-600 flex items-center justify-center gap-1.5">

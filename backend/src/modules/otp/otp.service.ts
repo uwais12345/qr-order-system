@@ -127,7 +127,7 @@ export class OtpService {
         : await otpNotifier.sendEmailOtp(
             target,
             code,
-            params.subject ?? 'Your ServeQR Verification Code',
+            params.subject ?? 'Your Buffet QR Verification Code',
             ttlMinutes,
             { allowDevOtp: params.allowDevOtp }
           );

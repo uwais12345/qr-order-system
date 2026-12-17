@@ -51,19 +51,19 @@ export const PostOrderInstallPrompt: React.FC<PostOrderInstallPromptProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -6, scale: 0.985 }}
               transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-              aria-label="Install ServeQR app recommendation"
+              aria-label="Install Buffet QR app recommendation"
               className="relative bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-[0_6px_24px_-8px_rgba(23,43,77,0.10)] flex items-center gap-3.5"
             >
               <img
                 src="/icons/icon-192.png"
-                alt="ServeQR App"
+                alt="Buffet QR App"
                 className="w-11 h-11 rounded-[12px] shadow-xs ring-1 ring-black/[0.06] shrink-0 object-cover"
               />
 
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1.5">
                   <h3 className="font-display text-[13.5px] sm:text-sm font-bold text-[#172B4D] leading-tight truncate">
-                    Install ServeQR App
+                    Install Buffet QR App
                   </h3>
                 </div>
                 <p className="text-[11.5px] sm:text-xs text-slate-500 mt-0.5 leading-snug line-clamp-2">
@@ -128,7 +128,7 @@ export const PostOrderInstallPrompt: React.FC<PostOrderInstallPromptProps> = ({
 
                   <img
                     src="/icons/icon-192.png"
-                    alt="ServeQR App Icon"
+                    alt="Buffet QR App Icon"
                     className="w-14 h-14 rounded-[16px] shadow-md ring-1 ring-black/5 mb-3"
                   />
 
@@ -139,7 +139,7 @@ export const PostOrderInstallPrompt: React.FC<PostOrderInstallPromptProps> = ({
                     {installGuide.title}
                   </h2>
                   <p className="mt-1.5 text-[13px] text-slate-500 leading-relaxed max-w-[270px]">
-                    Keep ServeQR close for quick access to this restaurant&apos;s menu and live order tracking.
+                    Keep Buffet QR close for quick access to this restaurant&apos;s menu and live order tracking.
                   </p>
 
                   <div className="mt-4 w-full bg-[#F2F2F7] rounded-2xl px-3.5 py-2.5 text-[12px] text-slate-600 flex items-center justify-center gap-1.5">

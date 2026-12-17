@@ -64,7 +64,7 @@ export const SuperAdminLayout: React.FC<SuperAdminLayoutProps> = ({
           type="button"
           onClick={onGoHome}
           className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-md"
-          aria-label="ServeQR Home"
+          aria-label="Buffet QR Home"
         >
           <ServeQRLogo variant="light" size="sm" />
         </button>

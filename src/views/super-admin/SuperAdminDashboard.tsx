@@ -92,7 +92,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       <div>
         <h2 className="font-display text-2xl font-bold text-[#172B4D]">Platform Overview</h2>
         <p className="text-sm text-slate-600 mt-0.5">
-          Monitor tenant workspaces, order volume, and revenue across ServeQR.
+          Monitor tenant workspaces, order volume, and revenue across Buffet QR.
         </p>
       </div>
 

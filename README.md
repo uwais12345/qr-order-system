@@ -1,4 +1,4 @@
-# QR ORDER SYSTEM (ServeQR)
+# QR ORDER SYSTEM (Buffet QR)
 
 > **Multi-Restaurant SaaS QR-Based Food Ordering & Restaurant Management Platform**
 

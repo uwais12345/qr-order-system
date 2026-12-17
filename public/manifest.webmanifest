@@ -1,7 +1,7 @@
 {
-  "name": "ServeQR",
-  "short_name": "ServeQR",
-  "description": "ServeQR brings customer ordering and restaurant management together in one installable app.",
+  "name": "Buffet QR",
+  "short_name": "Buffet QR",
+  "description": "Buffet QR brings customer ordering and restaurant management together in one installable app.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

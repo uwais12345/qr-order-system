@@ -346,7 +346,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
               className="absolute left-5 top-5 z-10 inline-flex min-h-[40px] cursor-pointer items-center gap-2 text-xs font-medium text-slate-300 transition-colors hover:text-white md:left-6 md:top-6"
             >
               <ArrowLeft className="h-4 w-4" />
-              <span>Back to ServeQR</span>
+              <span>Back to Buffet QR</span>
             </button>
           )}
 

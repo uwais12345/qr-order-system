@@ -1550,7 +1550,7 @@ export const SuperAdminSettingsView: React.FC = () => {
       <div>
         <h2 className="font-display text-2xl font-bold text-[#172B4D]">Platform Settings</h2>
         <p className="text-sm text-slate-600 mt-0.5">
-          Global defaults applied automatically when provisioning newly onboarded ServeQR
+          Global defaults applied automatically when provisioning newly onboarded Buffet QR
           restaurant workspaces.
         </p>
       </div>

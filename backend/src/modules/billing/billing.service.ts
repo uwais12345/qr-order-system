@@ -269,7 +269,7 @@ export class BillingService {
     }
     return {
       id: 'default',
-      billingReceiverName: 'ServeQR Platform Billing',
+      billingReceiverName: 'Buffet QR Platform Billing',
       billingSupportEmail: 'billing@serveqr.io',
       billingGstin: null,
       allowRestaurantSelfCancel: true,
@@ -750,7 +750,7 @@ export class BillingService {
         defaultCurrencyCode: 'INR',
         defaultCurrencySymbol: '₹',
         defaultTaxRate: 5,
-        billingReceiverName: input.billingReceiverName ?? 'ServeQR Platform Billing',
+        billingReceiverName: input.billingReceiverName ?? 'Buffet QR Platform Billing',
         billingSupportEmail: input.billingSupportEmail ?? 'billing@serveqr.io',
         billingGstin: input.billingGstin ? input.billingGstin.toUpperCase() : null,
         allowRestaurantSelfCancel: input.allowRestaurantSelfCancel ?? true,
@@ -1101,12 +1101,12 @@ export class BillingService {
 
     if (!gatewayStatus.allowRestaurantOnlinePay) {
       throw new ForbiddenError(
-        'Self-service online subscription payments are disabled by platform policy. Please contact ServeQR billing support.'
+        'Self-service online subscription payments are disabled by platform policy. Please contact Buffet QR billing support.'
       );
     }
     if (!gatewayStatus.configured) {
       throw new BadRequestError(
-        'Platform billing receiver is not yet configured. Please contact ServeQR Super Admin.'
+        'Platform billing receiver is not yet configured. Please contact Buffet QR Super Admin.'
       );
     }
 
@@ -1402,12 +1402,12 @@ export class BillingService {
 
     if (!gatewayStatus.allowRestaurantOnlinePay) {
       throw new ForbiddenError(
-        'Self-service online subscription payments are disabled by platform policy. Please contact ServeQR billing support.'
+        'Self-service online subscription payments are disabled by platform policy. Please contact Buffet QR billing support.'
       );
     }
     if (!gatewayStatus.configured) {
       throw new BadRequestError(
-        'Platform billing receiver is not yet configured. Please contact ServeQR Super Admin.'
+        'Platform billing receiver is not yet configured. Please contact Buffet QR Super Admin.'
       );
     }
     if (!gateway.createPlan || !gateway.createSubscription) {
@@ -1550,7 +1550,7 @@ export class BillingService {
         name: pricing.hasCustomPricing
           ? `${plan.name} (${restaurant.publicId} ${billingCycle})`
           : `${plan.name} (${billingCycle})`,
-        description: `ServeQR ${plan.name} ${billingCycle.toLowerCase()} SaaS plan`,
+        description: `Buffet QR ${plan.name} ${billingCycle.toLowerCase()} SaaS plan`,
         amountPaise,
         currency: 'INR',
         period: billingCycle === 'ANNUAL' ? 'yearly' : 'monthly',
@@ -2032,7 +2032,7 @@ export class BillingService {
       settings.allowRestaurantSelfCancel === false
     ) {
       throw new ForbiddenError(
-        'Self-service subscription cancellation is disabled. Please contact ServeQR Super Admin.'
+        'Self-service subscription cancellation is disabled. Please contact Buffet QR Super Admin.'
       );
     }
 
@@ -2190,7 +2190,7 @@ export class BillingService {
       },
       lineItems: [
         {
-          description: `ServeQR ${payment.plan.name} Subscription (${cycleLabel} Plan)`,
+          description: `Buffet QR ${payment.plan.name} Subscription (${cycleLabel} Plan)`,
           planCode: payment.plan.code,
           periodStart: payment.periodStart ? payment.periodStart.toISOString().slice(0, 10) : null,
           periodEnd: payment.periodEnd ? payment.periodEnd.toISOString().slice(0, 10) : null,

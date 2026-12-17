@@ -65,7 +65,7 @@ export const PwaRuntimeProvider: React.FC<PwaRuntimeProviderProps> = ({ children
     const waitingWorker = registrationRef.current?.waiting;
     if (!waitingWorker) {
       setUpdateAvailable(false);
-      setServiceWorkerMessage('The update is no longer waiting. Reload ServeQR to check again.');
+      setServiceWorkerMessage('The update is no longer waiting. Reload Buffet QR to check again.');
       return;
     }
 
@@ -121,7 +121,7 @@ export const PwaRuntimeProvider: React.FC<PwaRuntimeProviderProps> = ({ children
           headers: { Accept: 'application/json' },
           signal: controller.signal,
         });
-        if (!response.ok) throw new Error('ServeQR health check failed.');
+        if (!response.ok) throw new Error('Buffet QR health check failed.');
         if (disposed || controller.signal.aborted) return;
 
         markConnected();
@@ -177,8 +177,8 @@ export const PwaRuntimeProvider: React.FC<PwaRuntimeProviderProps> = ({ children
     const isProduction = (import.meta as unknown as { env?: { PROD?: boolean } }).env?.PROD;
     if (!isProduction) {
       void unregisterServeQRServiceWorkers(serviceWorkers, window.location.origin).catch((error) => {
-        console.warn('ServeQR could not remove its development service worker.', error);
-        setServiceWorkerMessage('A previous ServeQR offline worker could not be removed.');
+        console.warn('Buffet QR could not remove its development service worker.', error);
+        setServiceWorkerMessage('A previous Buffet QR offline worker could not be removed.');
       });
       return;
     }
@@ -216,15 +216,15 @@ export const PwaRuntimeProvider: React.FC<PwaRuntimeProviderProps> = ({ children
         try {
           await nextRegistration.update();
         } catch (error) {
-          console.warn('ServeQR could not check for a service worker update.', error);
+          console.warn('Buffet QR could not check for a service worker update.', error);
         }
       } catch (error) {
-        console.warn('ServeQR service worker registration failed.', error);
+        console.warn('Buffet QR service worker registration failed.', error);
         if (!disposed) {
           setServiceWorkerMessage(
             window.isSecureContext
-              ? 'Offline support could not start. You can continue using ServeQR online.'
-              : 'Offline support requires HTTPS or localhost. You can continue using ServeQR online.'
+              ? 'Offline support could not start. You can continue using Buffet QR online.'
+              : 'Offline support requires HTTPS or localhost. You can continue using Buffet QR online.'
           );
         }
       }
@@ -315,7 +315,7 @@ const PwaRuntimeNotice: React.FC = () => {
 
       {updateAvailable && (
         <div role="status" aria-live="polite" className="flex items-center justify-between gap-3 border-b border-emerald-200 bg-white px-4 py-2 text-xs text-slate-800 sm:px-6">
-          <span className="font-medium">A ServeQR update is ready to install.</span>
+          <span className="font-medium">A Buffet QR update is ready to install.</span>
           <button
             type="button"
             onClick={applyUpdate}
@@ -403,12 +403,12 @@ export const PwaInstallAction: React.FC<PwaInstallActionProps> = ({ mode = 'defa
         <button
           type="button"
           onClick={() => setGuideOpen(true)}
-          aria-label="Install ServeQR on Desktop"
+          aria-label="Install Buffet QR on Desktop"
           aria-haspopup="dialog"
           className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#087F5B]/25 bg-emerald-50 px-2.5 text-xs font-semibold text-[#075E45] transition-colors hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B] sm:px-3"
         >
           <Download className="h-3.5 w-3.5 shrink-0" />
-          <span className="hidden sm:inline">Install ServeQR on Desktop</span>
+          <span className="hidden sm:inline">Install Buffet QR on Desktop</span>
           <span className="sm:hidden">Install</span>
         </button>
 
@@ -431,7 +431,7 @@ export const PwaInstallAction: React.FC<PwaInstallActionProps> = ({ mode = 'defa
                 <div className="flex items-start gap-4">
                   <img
                     src="/icons/icon-192.png"
-                    alt="ServeQR application icon"
+                    alt="Buffet QR application icon"
                     className="h-14 w-14 shrink-0 rounded-2xl shadow-sm ring-1 ring-black/5"
                   />
                   <div className="min-w-0 flex-1">
@@ -439,13 +439,13 @@ export const PwaInstallAction: React.FC<PwaInstallActionProps> = ({ mode = 'defa
                       id="restaurant-pwa-install-title"
                       className="font-display text-lg font-bold tracking-tight text-slate-900 sm:text-xl"
                     >
-                      Install ServeQR Desktop App
+                      Install Buffet QR Desktop App
                     </h2>
                     <p
                       id="restaurant-pwa-install-description"
                       className="mt-1.5 text-sm leading-relaxed text-slate-600"
                     >
-                      Install ServeQR for quick access to your restaurant operations directly from your desktop.
+                      Install Buffet QR for quick access to your restaurant operations directly from your desktop.
                     </p>
                   </div>
                   <button
@@ -470,13 +470,13 @@ export const PwaInstallAction: React.FC<PwaInstallActionProps> = ({ mode = 'defa
                       </button>
                     ) : (
                       <p className="mt-4 rounded-xl bg-slate-50 px-4 py-3 text-sm leading-relaxed text-slate-600">
-                        Open your {browserName} menu and choose <span className="font-medium text-slate-900">Install app</span> to add ServeQR to your desktop.
+                        Open your {browserName} menu and choose <span className="font-medium text-slate-900">Install app</span> to add Buffet QR to your desktop.
                       </p>
                     )}
 
                     {pwa.installStatus === 'install-pending' && (
                       <p role="status" className="mt-4 rounded-xl bg-sky-50 px-4 py-3 text-sm leading-relaxed text-sky-900">
-                        Finish confirming the installation in your browser. ServeQR will show as installed only after the browser confirms it.
+                        Finish confirming the installation in your browser. Buffet QR will show as installed only after the browser confirms it.
                       </p>
                     )}
 
@@ -535,7 +535,7 @@ export const PwaInstallAction: React.FC<PwaInstallActionProps> = ({ mode = 'defa
             setGuideOpen(true);
           }
         }}
-        aria-label={`${label} ServeQR`}
+        aria-label={`${label} Buffet QR`}
         className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B] sm:px-3"
       >
         <Download className="h-3.5 w-3.5 shrink-0 text-[#087F5B]" />
