@@ -290,7 +290,7 @@ export const CustomerPageSkeleton: React.FC<{
     className="min-h-screen bg-[#F7F9FC] flex flex-col pb-20"
   >
     <span className="sr-only">
-      {tableLabel ? `Loading menu and session for Table ${tableLabel}` : 'Loading ServeQR menu'}
+      {tableLabel ? `Loading menu and session for Table ${tableLabel}` : 'Loading Buffet QR menu'}
     </span>
     <CustomerSkeletonStyle />
 

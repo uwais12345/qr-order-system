@@ -66,7 +66,7 @@ export const ServeQRLogo: React.FC<ServeQRLogoProps> = ({
           className={`font-display font-bold tracking-tight ${wordmarkClass} ${textColor}`}
           style={variant === 'dark' ? { color: darkColor } : undefined}
         >
-          Serve<span className={accentColor}>QR</span>
+          Buffet <span className={accentColor}>QR</span>
         </span>
         {showTagline && (
           <span className={`text-[11px] font-medium mt-0.5 ${subColor}`}>

@@ -114,7 +114,7 @@ export async function sendOnboardingEmailOtpHandler(req: Request, res: Response,
       channel: 'EMAIL',
       rawTarget: req.body.email,
       userId: req.user?.id,
-      subject: 'ServeQR Owner Onboarding Email Verification',
+      subject: 'Buffet QR Owner Onboarding Email Verification',
     });
     res.json({ success: true, data: result });
   } catch (error) {

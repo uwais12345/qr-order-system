@@ -41,7 +41,7 @@ export class DefaultOtpNotifier implements OtpNotifier {
       const body = new URLSearchParams({
         To: `+91${phone}`,
         From: env.TWILIO_FROM_NUMBER,
-        Body: `Your ServeQR verification code is ${code}. Valid for ${ttlMinutes} minutes.`,
+        Body: `Your Buffet QR verification code is ${code}. Valid for ${ttlMinutes} minutes.`,
       });
 
       const credentials = Buffer.from(`${env.TWILIO_ACCOUNT_SID}:${env.TWILIO_AUTH_TOKEN}`).toString('base64');
@@ -112,7 +112,7 @@ export class DefaultOtpNotifier implements OtpNotifier {
             from: env.OTP_EMAIL_FROM,
             to: [email],
             subject,
-            text: `Your ServeQR verification code is ${code}. It expires in ${ttlMinutes} minutes.`,
+            text: `Your Buffet QR verification code is ${code}. It expires in ${ttlMinutes} minutes.`,
           }),
           signal: AbortSignal.timeout(OTP_PROVIDER_TIMEOUT_MS),
         });

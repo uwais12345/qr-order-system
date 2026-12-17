@@ -89,7 +89,7 @@ export const PortalLanding: React.FC<PortalLandingProps> = ({ onNavigate }) => {
             type="button"
             onClick={() => onNavigate('/')}
             className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B] rounded-lg shrink-0"
-            aria-label="ServeQR Home"
+            aria-label="Buffet QR Home"
           >
             <ServeQRLogo size="md" />
           </button>
@@ -213,7 +213,7 @@ export const PortalLanding: React.FC<PortalLandingProps> = ({ onNavigate }) => {
                 Multi-restaurant QR dining, kitchen display, and billing in one workspace.
               </h1>
               <p className="mt-5 text-base text-slate-600 leading-relaxed max-w-xl">
-                ServeQR digitizes dine-in service from platform onboarding to table-side settlement.
+                Buffet QR digitizes dine-in service from platform onboarding to table-side settlement.
                 Guests scan their table QR code without creating an account, orders flow straight to
                 the Kitchen Display, and cashiers settle individual or combined table bills.
               </p>
@@ -520,7 +520,7 @@ export const PortalLanding: React.FC<PortalLandingProps> = ({ onNavigate }) => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
           <div className="flex items-center gap-2">
             <UtensilsCrossed className="w-3.5 h-3.5 text-[#087F5B]" />
-            <span>ServeQR · QR-Based Restaurant Ordering &amp; Management Platform</span>
+            <span>Buffet QR · QR-Based Restaurant Ordering &amp; Management Platform</span>
           </div>
           <span>Interactive multi-tenant prototype · Shared local session sync</span>
         </div>

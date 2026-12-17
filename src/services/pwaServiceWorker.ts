@@ -60,6 +60,6 @@ export async function unregisterServeQRServiceWorkers(
     serveQrRegistrations.map((registration) => registration.unregister())
   );
   if (results.some((unregistered) => !unregistered)) {
-    throw new Error('A previous ServeQR service worker could not be unregistered.');
+    throw new Error('A previous Buffet QR service worker could not be unregistered.');
   }
 }

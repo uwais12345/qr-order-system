@@ -3,7 +3,7 @@ import { env } from '../config/env.js';
 export const openApiSpec = {
   openapi: '3.0.3',
   info: {
-    title: 'ServeQR API',
+    title: 'Buffet QR API',
     version: '1.0.0',
     description:
       'Multi-tenant QR-based Restaurant Ordering, Kitchen Display System (KDS), Subscription SaaS & Razorpay Payment API.',

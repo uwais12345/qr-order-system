@@ -1,6 +1,6 @@
 /* eslint-disable no-restricted-globals */
 /**
- * ServeQR Service Worker
+ * Buffet QR Service Worker
  * ======================
  * Safe, versioned caching strategy:
  * - Never caches API requests (/api/*), Socket.IO (/socket.io/*), health checks, or non-GET methods.
@@ -9,7 +9,7 @@
  * - Activates updates only after the user requests them.
  */
 
-const SW_VERSION = 'v2';
+const SW_VERSION = 'v3';
 const SHELL_CACHE = `serveqr-shell-${SW_VERSION}`;
 const ASSET_CACHE = `serveqr-assets-${SW_VERSION}`;
 
@@ -132,7 +132,7 @@ self.addEventListener('fetch', (event) => {
               const cache = await caches.open(SHELL_CACHE);
               await cache.put('/index.html', response.clone());
             } catch (error) {
-              console.warn('ServeQR could not update the offline app shell cache.', error);
+              console.warn('Buffet QR could not update the offline app shell cache.', error);
             }
           }
           return response;
@@ -162,7 +162,7 @@ self.addEventListener('fetch', (event) => {
             const cache = await caches.open(ASSET_CACHE);
             await cache.put(request, response.clone());
           } catch (error) {
-            console.warn('ServeQR could not update its public asset cache.', error);
+            console.warn('Buffet QR could not update its public asset cache.', error);
           }
         }
         return response;
@@ -183,7 +183,7 @@ self.addEventListener('fetch', (event) => {
           new Response('', { status: 504, statusText: 'Offline asset unavailable' })
         );
       }).catch(async (error) => {
-        console.warn('ServeQR could not read its public asset cache.', error);
+        console.warn('Buffet QR could not read its public asset cache.', error);
         const networkResponse = await networkPromise;
         return (
           networkResponse ||

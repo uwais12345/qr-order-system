@@ -168,8 +168,8 @@ test('Web App Manifest is valid, installable, and all referenced icons exist', (
   assert.equal(fs.existsSync(manifestPath), true);
 
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  assert.equal(manifest.name, 'ServeQR');
-  assert.equal(manifest.short_name, 'ServeQR');
+  assert.equal(manifest.name, 'Buffet QR');
+  assert.equal(manifest.short_name, 'Buffet QR');
   assert.equal(manifest.display, 'standalone');
   assert.equal(manifest.id, '/');
   assert.equal(manifest.start_url, '/');
@@ -214,6 +214,8 @@ test('service worker activates only on request and deletes only obsolete ServeQR
     'serveqr-assets-v1',
     'serveqr-shell-v2',
     'serveqr-assets-v2',
+    'serveqr-shell-v3',
+    'serveqr-assets-v3',
     'another-app-cache',
   ]);
   const installWaits: Promise<unknown>[] = [];
@@ -237,7 +239,12 @@ test('service worker activates only on request and deletes only obsolete ServeQR
     waitUntil: (promise) => activateWaits.push(promise),
   });
   await Promise.all(activateWaits);
-  assert.deepEqual(harness.deletedCaches.sort(), ['serveqr-assets-v1', 'serveqr-shell-v1']);
+  assert.deepEqual(harness.deletedCaches.sort(), [
+    'serveqr-assets-v1',
+    'serveqr-assets-v2',
+    'serveqr-shell-v1',
+    'serveqr-shell-v2',
+  ]);
   assert.equal(harness.getClaimCalls(), 1);
 });
 

@@ -391,7 +391,7 @@ export class AuthService {
           channel: 'EMAIL',
           rawTarget: normalizedEmail,
           userId: user.id,
-          subject: 'ServeQR Password Reset Verification Code',
+          subject: 'Buffet QR Password Reset Verification Code',
           allowDevOtp: false,
         });
       } catch (error) {

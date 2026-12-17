@@ -215,13 +215,13 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
         keyId: orderSession.keyId,
         amountPaise: orderSession.amountPaise,
         currency: orderSession.currency,
-        restaurantName: orderSession.receiverName || 'ServeQR Platform Billing',
+        restaurantName: orderSession.receiverName || 'Buffet QR Platform Billing',
         orderNumber: orderSession.invoiceNumber,
         providerOrderId: orderSession.providerOrderId,
         customerName: orderSession.prefill.name || restaurant.ownerName,
         customerPhone: orderSession.prefill.contact || restaurant.ownerPhone,
         customerEmail: orderSession.prefill.email || restaurant.ownerEmail,
-        description: `ServeQR ${orderSession.planName} (${
+        description: `Buffet QR ${orderSession.planName} (${
           selectedCycle === 'ANNUAL' ? 'Annual' : 'Monthly'
         }) Subscription`,
       });
@@ -281,13 +281,13 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
         keyId: subSession.keyId,
         amountPaise: subSession.amountPaise,
         currency: subSession.currency,
-        restaurantName: subSession.receiverName || 'ServeQR Platform Billing',
+        restaurantName: subSession.receiverName || 'Buffet QR Platform Billing',
         orderNumber: subSession.invoiceNumber,
         subscriptionId: subSession.providerSubscriptionId,
         customerName: subSession.prefill.name || restaurant.ownerName,
         customerPhone: subSession.prefill.contact || restaurant.ownerPhone,
         customerEmail: subSession.prefill.email || restaurant.ownerEmail,
-        description: `ServeQR ${subSession.planName} (${
+        description: `Buffet QR ${subSession.planName} (${
           selectedCycle === 'ANNUAL' ? 'Annual' : 'Monthly'
         }) Auto-Pay`,
       });
@@ -452,7 +452,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
             My Subscription &amp; Billing
           </h2>
           <p className="text-sm text-slate-600 mt-0.5">
-            View your active ServeQR plan, next billing date, payment history, downloadable invoices,
+            View your active Buffet QR plan, next billing date, payment history, downloadable invoices,
             and make instant Razorpay subscription payments for {restaurant.name}.
           </p>
         </div>
@@ -573,7 +573,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
               )}
             </div>
             <h3 className="font-display text-2xl font-bold mt-1.5">
-              ServeQR {subInfo?.planName ?? restaurant.subscriptionPlan}
+              Buffet QR {subInfo?.planName ?? restaurant.subscriptionPlan}
             </h3>
             <p className="text-xs text-slate-300 mt-0.5">{planConfig.audience}</p>
           </div>
@@ -669,7 +669,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
               </p>
               <p className="text-[11px] text-slate-600">
                 Choose billing frequency to pay with UPI, Card, or NetBanking directly to{' '}
-                <strong>{gatewayInfo?.receiverName || 'ServeQR Platform Billing'}</strong>.
+                <strong>{gatewayInfo?.receiverName || 'Buffet QR Platform Billing'}</strong>.
               </p>
             </div>
 

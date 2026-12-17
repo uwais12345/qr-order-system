@@ -174,7 +174,7 @@ export class RazorpayBillingGatewayAdapter implements SubscriptionBillingGateway
       settings = null;
     }
 
-    const receiverName = settings?.billingReceiverName?.trim() || 'ServeQR Platform Billing';
+    const receiverName = settings?.billingReceiverName?.trim() || 'Buffet QR Platform Billing';
     const supportEmail = settings?.billingSupportEmail?.trim() || 'billing@serveqr.io';
     const gstin = settings?.billingGstin?.trim() || null;
     const allowRestaurantSelfCancel = settings?.allowRestaurantSelfCancel ?? true;

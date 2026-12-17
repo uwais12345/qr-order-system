@@ -135,7 +135,7 @@ export async function downloadTableQrPng(params: {
 
   ctx.fillStyle = '#64748B';
   ctx.font = '500 18px "DM Sans", sans-serif';
-  ctx.fillText('Powered by ServeQR · Scan. Order. Enjoy.', canvas.width / 2, 886);
+  ctx.fillText('Powered by Buffet QR · Scan. Order. Enjoy.', canvas.width / 2, 886);
 
   const link = document.createElement('a');
   link.download = `${params.restaurantName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-table-${params.tableNumber.toLowerCase()}-qr.png`;

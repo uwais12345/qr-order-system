@@ -30,7 +30,7 @@ export const SuperAdminGatewayReceiverPanel: React.FC<SuperAdminGatewayReceiverP
   onUpdated,
 }) => {
   const [receiverName, setReceiverName] = useState(
-    gateway?.receiverName || 'ServeQR Platform Billing'
+    gateway?.receiverName || 'Buffet QR Platform Billing'
   );
   const [supportEmail, setSupportEmail] = useState(
     gateway?.supportEmail || 'billing@serveqr.io'
@@ -53,7 +53,7 @@ export const SuperAdminGatewayReceiverPanel: React.FC<SuperAdminGatewayReceiverP
 
   React.useEffect(() => {
     if (!gateway) return;
-    setReceiverName(gateway.receiverName || 'ServeQR Platform Billing');
+    setReceiverName(gateway.receiverName || 'Buffet QR Platform Billing');
     setSupportEmail(gateway.supportEmail || 'billing@serveqr.io');
     setGstin(gateway.gstin || '');
     setAllowOnlinePay(gateway.allowRestaurantOnlinePay);
