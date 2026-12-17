@@ -729,7 +729,7 @@ describe('Admin → Customer Workflow E2E Tests', () => {
         .send({
           customerName: 'QA Tester',
           customerPhone: '9999999999',
-          paymentMethod: 'ONLINE',
+          paymentMethod: 'PAY_AT_RESTAURANT',
         });
 
       expect(orderRes.status).toBe(409);
@@ -1346,7 +1346,7 @@ describe('Admin → Customer Workflow E2E Tests', () => {
         .send({
           customerName: 'QA Tester',
           customerPhone: '9999999999',
-          paymentMethod: 'ONLINE',
+          paymentMethod: 'PAY_AT_RESTAURANT',
         });
 
       expect(orderRes.status).toBe(409);
@@ -1395,7 +1395,7 @@ describe('Admin → Customer Workflow E2E Tests', () => {
         .send({
           customerName: 'QA Tester',
           customerPhone: '9999999999',
-          paymentMethod: 'ONLINE',
+          paymentMethod: 'PAY_AT_RESTAURANT',
         });
 
       expect(orderRes.status).toBe(409);
@@ -1473,7 +1473,7 @@ describe('Admin → Customer Workflow E2E Tests', () => {
         .send({
           customerName: 'QA Tester',
           customerPhone: '9999999999',
-          paymentMethod: 'ONLINE',
+          paymentMethod: 'PAY_AT_RESTAURANT',
           acceptPriceChanges: true,
         });
 
@@ -1500,7 +1500,7 @@ describe('Admin → Customer Workflow E2E Tests', () => {
         .send({
           customerName: 'QA Tester',
           customerPhone: '9999999999',
-          paymentMethod: 'ONLINE',
+          paymentMethod: 'PAY_AT_RESTAURANT',
         });
 
       expect(orderRes.status).toBe(400);
@@ -1670,7 +1670,7 @@ describe('Admin → Customer Workflow E2E Tests', () => {
         estimatedPrepMinutes: 15,
         estimateUpdatedAt: null,
         notes: null,
-        paymentMethod: PaymentMethod.ONLINE,
+        paymentMethod: PaymentMethod.PAY_AT_RESTAURANT,
         paymentStatus: PaymentStatus.PENDING,
         items: [],
         taxLines: [],
@@ -1695,7 +1695,7 @@ describe('Admin → Customer Workflow E2E Tests', () => {
         .send({
           customerName: 'QA Tester',
           customerPhone: '9999999999',
-          paymentMethod: 'ONLINE',
+          paymentMethod: 'PAY_AT_RESTAURANT',
           idempotencyKey: 'qa-idempotency-key-001',
         });
 

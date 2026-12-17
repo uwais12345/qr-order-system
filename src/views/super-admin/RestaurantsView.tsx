@@ -79,7 +79,7 @@ function classifyPaymentConfig(
   }
   return {
     key: 'NOT_CONFIGURED',
-    label: rest.settings.payAtRestaurantEnabled ? 'Pay at Counter Only' : 'No Payment',
+    label: rest.settings.payAtRestaurantEnabled ? 'Pay at Restaurant' : 'Pay at Restaurant',
     toneClass: 'bg-slate-100 text-slate-600 border-slate-200',
     linkedAccount: effective?.linkedAccountId ?? null,
   };

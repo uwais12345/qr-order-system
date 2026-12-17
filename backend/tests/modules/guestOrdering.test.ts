@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
+import { env } from '../../src/config/env.js';
 import request from 'supertest';
 import {
   CartStatus,
@@ -94,6 +95,15 @@ describe('Guest QR Ordering, Cart & Atomic Checkout API', () => {
       },
     },
   };
+
+  let prevOnlineFlag: boolean;
+  beforeAll(() => {
+    prevOnlineFlag = env.IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED;
+    (env as any).IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED = true;
+  });
+  afterAll(() => {
+    (env as any).IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED = prevOnlineFlag;
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();

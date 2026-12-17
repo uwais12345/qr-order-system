@@ -1,5 +1,6 @@
 import { MerchantOnboardingStatus, PaymentMethod } from '@prisma/client';
 import { Decimal } from 'decimal.js';
+import { env } from '../../config/env.js';
 
 export interface RestaurantPaymentConfigSnapshot {
   onboardingStatus: MerchantOnboardingStatus;
@@ -34,7 +35,20 @@ export function evaluateGuestPaymentMethods(params: {
   payAtRestaurantEnabled: boolean;
   paymentConfig?: RestaurantPaymentConfigSnapshot | null;
   currencyCode?: string;
+  customerOnlinePaymentsEnabled?: boolean;
 }): GuestPaymentAvailabilityResult {
+  const onlineFeatureEnabled =
+    params.customerOnlinePaymentsEnabled ?? env.IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED;
+
+  if (!onlineFeatureEnabled) {
+    return {
+      onlinePaymentAvailable: false,
+      payAtRestaurantAvailable: true,
+      availablePaymentMethods: [PaymentMethod.PAY_AT_RESTAURANT],
+      unavailableReason: null,
+    };
+  }
+
   const cfg = params.paymentConfig ?? null;
   const currency = (params.currencyCode ?? 'INR').toUpperCase();
 

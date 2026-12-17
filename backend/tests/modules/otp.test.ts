@@ -410,7 +410,7 @@ describe('OTP Verification End-to-End Scenarios', () => {
       .send({
         customerName: 'Aarav',
         customerPhone: '9876543210',
-        paymentMethod: 'ONLINE',
+        paymentMethod: 'PAY_AT_RESTAURANT',
       });
     expect(blockedCheckout.status).toBe(400);
     expect(blockedCheckout.body.error.message).toMatch(/Mobile OTP verification is required/i);
@@ -453,7 +453,7 @@ describe('OTP Verification End-to-End Scenarios', () => {
       .send({
         customerName: 'Aarav',
         customerPhone: '9876500000',
-        paymentMethod: 'ONLINE',
+        paymentMethod: 'PAY_AT_RESTAURANT',
       });
     expect(mismatchedPhoneOrder.status).toBe(400);
     expect(mismatchedPhoneOrder.body.error.message).toMatch(/Mobile OTP verification is required/i);
@@ -464,7 +464,7 @@ describe('OTP Verification End-to-End Scenarios', () => {
       .send({
         customerName: 'Aarav',
         customerPhone: '9876543210',
-        paymentMethod: 'ONLINE',
+        paymentMethod: 'PAY_AT_RESTAURANT',
       });
     expect(verifiedPhoneOrder.body.error.message).not.toMatch(/Mobile OTP verification/i);
   });

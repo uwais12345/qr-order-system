@@ -26,7 +26,7 @@ export const placeOrderSchema = z.object({
     .string()
     .trim()
     .refine((val) => isValidIndianMobile(val), 'Please enter a valid 10-digit Indian mobile number'),
-  paymentMethod: z.nativeEnum(PaymentMethod).default(PaymentMethod.ONLINE),
+  paymentMethod: z.nativeEnum(PaymentMethod).default(PaymentMethod.PAY_AT_RESTAURANT),
   notes: z.string().max(400).optional(),
   idempotencyKey: z.string().min(8).max(120).optional(),
   acceptPriceChanges: z.boolean().optional().default(false),

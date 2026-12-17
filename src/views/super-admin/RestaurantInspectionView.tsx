@@ -517,25 +517,36 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
         </section>
       </div>
 
-      {/* Platform Payment Governance & Razorpay Route Status */}
+      {/* Platform Payment Governance */}
       <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="font-display text-base font-bold text-[#172B4D] flex items-center gap-2">
               <CreditCard className="w-4 h-4 text-[#087F5B]" />
-              Online Payment &amp; Razorpay Route Governance
+              {paymentStatus?.customerOnlinePaymentsEnabled
+                ? 'Online Payment & Razorpay Route Governance'
+                : 'Customer Payment Mode'}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Tenant-isolated linked account telemetry and platform-level risk controls. Secret keys
-              and unmasked bank details are never exposed.
+              {paymentStatus?.customerOnlinePaymentsEnabled
+                ? 'Tenant-isolated linked account telemetry and platform-level risk controls. Secret keys and unmasked bank details are never exposed.'
+                : 'Pay at Restaurant is active for all eligible restaurants. No Razorpay onboarding or KYC verification is required.'}
             </p>
           </div>
           {paymentStatus && (
             <div className="flex items-center gap-2 flex-wrap">
-              <StatusLabel status={paymentStatus.onboardingStatus} badge />
-              {paymentStatus.platformSuspended && (
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700 border border-red-200">
-                  Platform Suspended
+              {paymentStatus.customerOnlinePaymentsEnabled ? (
+                <>
+                  <StatusLabel status={paymentStatus.onboardingStatus} badge />
+                  {paymentStatus.platformSuspended && (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700 border border-red-200">
+                      Platform Suspended
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-[#087F5B] border border-emerald-200">
+                  Pay at Restaurant Active
                 </span>
               )}
             </div>
@@ -549,7 +560,28 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
         )}
 
         {paymentLoading ? (
-          <p className="text-xs text-slate-500">Loading payment governance telemetry...</p>
+          <p className="text-xs text-slate-500">Loading payment telemetry...</p>
+        ) : !paymentStatus?.customerOnlinePaymentsEnabled ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-slate-50/70 border border-slate-100 rounded-xl p-4">
+            <div>
+              <dt className="text-xs text-slate-500">Active Checkout Channel</dt>
+              <dd className="text-xs font-semibold text-[#172B4D] mt-0.5">
+                Pay at Restaurant (Cash, External UPI, External Card Terminal)
+              </dd>
+            </div>
+            {(paymentStatus?.verifiedPaymentCount ?? 0) > 0 && (
+              <div>
+                <dt className="text-xs text-slate-500">Historical Verified Online Volume</dt>
+                <dd className="font-mono text-xs font-semibold text-[#087F5B] mt-0.5 tabular-nums">
+                  {formatCurrency(
+                    Number(paymentStatus?.verifiedOnlineVolume || 0),
+                    restaurant.settings.currencySymbol
+                  )}{' '}
+                  ({paymentStatus?.verifiedPaymentCount ?? 0} verified)
+                </dd>
+              </div>
+            )}
+          </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <dl className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-slate-50/70 border border-slate-100 rounded-xl p-4">

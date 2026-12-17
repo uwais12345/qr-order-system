@@ -5,6 +5,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
+import { env } from '../../config/env.js';
 import { realtimeEmitter } from '../../realtime/realtimeEmitter.js';
 import { recordAuditLog } from '../../utils/audit.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors.js';
@@ -83,10 +84,11 @@ export class PaymentConfigurationService {
       restaurantSlug: restaurant.slug,
       provider: config?.provider ?? PaymentGatewayProvider.RAZORPAY,
       gatewayConfiguredOnServer: this.gateway.isGatewayConfigured(),
+      customerOnlinePaymentsEnabled: env.IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED,
       linkedAccountId: config?.linkedAccountId ?? null,
       onboardingStatus: effectiveStatus,
-      onlinePaymentEnabled,
-      payAtRestaurantEnabled: restaurant.payAtRestaurantEnabled,
+      onlinePaymentEnabled: env.IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED ? onlinePaymentEnabled : false,
+      payAtRestaurantEnabled: availability.payAtRestaurantAvailable,
       platformSuspended,
       suspensionReason: config?.suspensionReason ?? null,
       isOnlineCheckoutReady: availability.onlinePaymentAvailable,
@@ -155,6 +157,12 @@ export class PaymentConfigurationService {
     actorUserId: string,
     clientIp?: string
   ) {
+    if (!env.IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED) {
+      throw new BadRequestError(
+        'Razorpay Route linked-account onboarding is disabled while Pay at Restaurant only mode is active.'
+      );
+    }
+
     const restaurant = await prisma.restaurant.findUnique({
       where: { id: restaurantId },
       include: { paymentConfig: true },
@@ -484,6 +492,19 @@ export class PaymentConfigurationService {
     }
 
     const existingConfig = restaurant.paymentConfig;
+    if (!env.IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED) {
+      if (input.onlinePaymentEnabled === true) {
+        throw new BadRequestError(
+          'Customer online payments are currently disabled on the platform.'
+        );
+      }
+      if (input.payAtRestaurantEnabled === false) {
+        throw new BadRequestError(
+          'Pay at Restaurant cannot be disabled while it is the only supported payment method.'
+        );
+      }
+    }
+
     if (input.onlinePaymentEnabled === true) {
       if (existingConfig?.platformSuspended) {
         throw new BadRequestError(

@@ -182,7 +182,7 @@ model Restaurant {
   inviteToken            String?          @unique @map("invite_token")
   inviteSetupCompleted   Boolean          @default(true) @map("invite_setup_completed")
   mustChangePassword     Boolean          @default(false) @map("must_change_password")
-  payAtRestaurantEnabled Boolean          @default(false) @map("pay_at_restaurant_enabled")
+  payAtRestaurantEnabled Boolean          @default(true) @map("pay_at_restaurant_enabled")
   otpVerificationEnabled Boolean          @default(false) @map("otp_verification_enabled")
   createdAt              DateTime         @default(now()) @map("created_at")
   updatedAt              DateTime         @updatedAt @map("updated_at")
