@@ -31,6 +31,7 @@ export interface RestaurantPaymentConfigSummary {
   restaurantSlug?: string;
   provider: 'RAZORPAY';
   gatewayConfiguredOnServer?: boolean;
+  customerOnlinePaymentsEnabled?: boolean;
   linkedAccountId: string | null;
   onboardingStatus: MerchantOnboardingStatus;
   onlinePaymentEnabled: boolean;

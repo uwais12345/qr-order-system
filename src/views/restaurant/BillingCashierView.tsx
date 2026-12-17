@@ -21,7 +21,11 @@ interface BillingCashierViewProps {
   restaurant: Restaurant;
 }
 
-const PAYMENT_METHODS: PaymentMethod[] = ['UPI', 'Card', 'Cash', 'Online Payment'];
+const CASHIER_PAYMENT_METHODS: Array<{ value: PaymentMethod; label: string }> = [
+  { value: 'Cash', label: 'Cash' },
+  { value: 'UPI', label: 'External UPI' },
+  { value: 'Card', label: 'External Card Terminal' },
+];
 
 export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaurant }) => {
   const { state, backendMode, createBillAndRecordPayment } = useServeQR();
@@ -540,19 +544,19 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
                   <span className="block text-xs font-semibold text-slate-700 mb-2">
                     Payment Method
                   </span>
-                  <div className="grid grid-cols-2 gap-2">
-                    {PAYMENT_METHODS.map((m) => (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {CASHIER_PAYMENT_METHODS.map((m) => (
                       <button
-                        key={m}
+                        key={m.value}
                         type="button"
-                        onClick={() => setPaymentMethod(m)}
+                        onClick={() => setPaymentMethod(m.value)}
                         className={`py-2 px-3 text-xs font-semibold rounded-lg border cursor-pointer ${
-                          paymentMethod === m
+                          paymentMethod === m.value
                             ? 'border-[#087F5B] bg-emerald-50 text-[#087F5B]'
                             : 'border-slate-200 text-slate-700 hover:bg-slate-50'
                         }`}
                       >
-                        {m}
+                        {m.label}
                       </button>
                     ))}
                   </div>

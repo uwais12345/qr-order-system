@@ -596,7 +596,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
   const [checkoutErrors, setCheckoutErrors] = useState<ValidationErrors>({});
   const [paymentCheckoutError, setPaymentCheckoutError] = useState<string | null>(null);
   const [selectedPaymentMethod, setSelectedPaymentMethod] =
-    useState<OrderCheckoutPaymentMethod>('Online Payment');
+    useState<OrderCheckoutPaymentMethod>('Pay at Restaurant');
   const [showDemoPaymentModal, setShowDemoPaymentModal] = useState(false);
   const [confirmedOrderId, setConfirmedOrderId] = useState<string | null>(() => {
     const stored = loadGuestSessionRecord(restaurantSlug, tableNumber);
@@ -637,14 +637,9 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
       return liveBackendMenu.onlinePaymentAvailable;
     }
     if (restaurant?.paymentConfig) {
-      return Boolean(
-        restaurant.paymentConfig.isOnlineCheckoutReady ??
-          (restaurant.paymentConfig.onboardingStatus === 'ACTIVE' &&
-            restaurant.paymentConfig.onlinePaymentEnabled &&
-            !restaurant.paymentConfig.platformSuspended)
-      );
+      return Boolean(restaurant.paymentConfig.isOnlineCheckoutReady);
     }
-    return !backendMode;
+    return false;
   }, [backendMode, liveBackendMenu, restaurant?.paymentConfig]);
 
   useEffect(() => {
@@ -2399,6 +2394,24 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                         {liveBackendMenu?.paymentUnavailableReason ||
                           'Neither online payment nor pay-at-restaurant checkout is currently active for this restaurant. Please check with your server.'}
                       </p>
+                    </div>
+                  ) : availablePaymentMethods.length === 1 &&
+                    availablePaymentMethods[0] === 'Pay at Restaurant' ? (
+                    <div className="bg-slate-50 border border-slate-200/90 rounded-2xl p-3.5 flex items-start gap-3">
+                      <Store className="w-4 h-4 text-[#087F5B] mt-0.5 shrink-0" />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-900">
+                            Pay at Restaurant
+                          </span>
+                          <span className="text-[10px] font-semibold text-[#087F5B] bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                            Selected
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                          Payment will be collected at the restaurant via cash, UPI, or card at your table or the cashier desk.
+                        </p>
+                      </div>
                     </div>
                   ) : (
                     <div className="bg-slate-50 border border-slate-200/90 rounded-2xl overflow-hidden divide-y divide-slate-200/70">

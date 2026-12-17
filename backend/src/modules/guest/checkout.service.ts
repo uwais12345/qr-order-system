@@ -11,6 +11,7 @@ import {
 } from '@prisma/client';
 import { Decimal } from 'decimal.js';
 import { prisma } from '../../config/prisma.js';
+import { env } from '../../config/env.js';
 import { evaluateGuestPaymentMethods } from '../payment/paymentValidation.service.js';
 import {
   BadRequestError,
@@ -59,6 +60,12 @@ export class CheckoutService {
   async placeOrder(guestSession: GuestSessionContext, input: PlaceOrderInput) {
     const normalizedPhone = normalizeIndianMobile(input.customerPhone);
     const idempotencyKey = input.idempotencyKey?.trim() || `chk_${crypto.randomUUID()}`;
+
+    if (input.paymentMethod === PaymentMethod.ONLINE && !env.IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED) {
+      throw new BadRequestError(
+        'Online payments are currently disabled. Please use Pay at Restaurant.'
+      );
+    }
 
     // 1. Pre-check requested payment method against server-verified guest session config
     const precheckPayment = evaluateGuestPaymentMethods({

@@ -39,7 +39,7 @@ export const createRestaurantSchema = z.object({
   businessType: z.string().min(2).max(100).optional(),
   contactEmail: z.string().email('Valid contact email is required').optional(),
   contactPhone: z.string().min(5).max(30).optional(),
-  payAtRestaurantEnabled: z.boolean().optional().default(false),
+  payAtRestaurantEnabled: z.boolean().optional().default(true),
   ownerName: z.string().min(2, 'Owner name is required').max(100),
   ownerEmail: z.string().email('Valid owner email is required'),
   ownerPhone: z.string().min(5).max(30).optional(),

@@ -102,11 +102,13 @@ const envSchema = z
     OTP_EMAIL_FROM: z.string().trim().optional().default('ServeQR <noreply@serveqr.app>'),
     ENABLE_PUBLIC_DEMO_QRS: z.enum(['true', 'false']).optional().default('false'),
     DEMO_QR_SLUGS: z.string().trim().optional().default('abc-restaurant'),
+    ENABLE_CUSTOMER_ONLINE_PAYMENTS: z.enum(['true', 'false']).optional().default('false'),
   })
   .transform((data) => ({
     ...data,
     ALLOWED_ORIGINS: parseAllowedOrigins(data.CLIENT_ORIGIN),
     IS_PUBLIC_DEMO_QRS_ENABLED: data.ENABLE_PUBLIC_DEMO_QRS === 'true',
+    IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED: data.ENABLE_CUSTOMER_ONLINE_PAYMENTS === 'true',
     ALLOWED_DEMO_QR_SLUGS: parseDemoQrSlugs(data.DEMO_QR_SLUGS),
     IS_HTTPS_ENFORCED:
       data.ENFORCE_HTTPS !== undefined

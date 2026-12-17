@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import {
+  GuestSessionStatus,
   MerchantOnboardingStatus,
   OrderStatus,
   PaymentMethod,
@@ -7,6 +8,7 @@ import {
   Prisma,
   RouteSettlementStatus,
   RouteTransferStatus,
+  TableOccupancyStatus,
 } from '@prisma/client';
 import { Decimal } from 'decimal.js';
 import { prisma } from '../../config/prisma.js';
@@ -253,6 +255,12 @@ export class PaymentService {
   constructor(private readonly gateway: PaymentGatewayAdapter = paymentGatewayAdapter) {}
 
   async createGatewayOrder(guestSession: GuestSessionContext, input: CreateGatewayOrderInput) {
+    if (!env.IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED) {
+      throw new BadRequestError(
+        'Customer online payments are currently disabled. Please pay at the restaurant.'
+      );
+    }
+
     const now = new Date();
     const requestedPaiseInput =
       input.amount !== undefined ? toPaise(input.amount) : undefined;
@@ -1778,6 +1786,8 @@ export class PaymentService {
           }
         }
 
+        await expireStaleGatewayReservations(tx, order.id, now, order.payments);
+
         const ledger = computeOrderPaymentLedger(order.payments, order.grandTotal, now);
         if (ledger.remainingBalancePaise <= 0) {
           throw new ConflictError('Order payment is already settled');
@@ -1787,6 +1797,11 @@ export class PaymentService {
           requestedPaise !== undefined ? requestedPaise : ledger.remainingBalancePaise;
         if (settlePaise <= 0) {
           throw new BadRequestError('Settlement amount must be positive');
+        }
+        if (ledger.activeReservedPaise > 0 && settlePaise > ledger.remainingReservablePaise) {
+          throw new ConflictError(
+            'An online payment is currently pending confirmation for this order. Please wait for it to complete or expire before settling at the counter.'
+          );
         }
         if (settlePaise > ledger.remainingBalancePaise) {
           throw new ConflictError(
@@ -1810,6 +1825,14 @@ export class PaymentService {
           actorUserId,
           now,
         });
+
+        if (recorded.paymentStatus === 'PAID') {
+          await this.closeSettledSessionsAndReleaseTablesTx(tx, {
+            restaurantId,
+            settledOrders: [order],
+            actorUserId,
+          });
+        }
 
         const serializedResponse = {
           id: recorded.payment.id,
@@ -2259,6 +2282,8 @@ export class PaymentService {
             });
           }
 
+          await expireStaleGatewayReservations(tx, order.id, now, order.payments);
+
           const effectiveLedger = computeOrderPaymentLedger(order.payments, order.grandTotal, now);
           contexts.push({
             order,
@@ -2272,9 +2297,18 @@ export class PaymentService {
           throw new ConflictError('Order payment is already settled');
         }
 
+        const totalReservablePaise = contexts.reduce(
+          (acc, c) => acc + c.ledger.remainingReservablePaise,
+          0
+        );
         const collectPaise = requestedPaise !== undefined ? requestedPaise : totalRemainingPaise;
         if (collectPaise <= 0) {
           throw new BadRequestError('Settlement amount must be positive');
+        }
+        if (totalReservablePaise < totalRemainingPaise && collectPaise > totalReservablePaise) {
+          throw new ConflictError(
+            'One or more selected orders have a pending online payment awaiting confirmation.'
+          );
         }
         if (collectPaise > totalRemainingPaise) {
           throw new ConflictError(
@@ -2353,6 +2387,17 @@ export class PaymentService {
           0
         );
 
+        const fullyPaidOrders = contexts
+          .filter((ctx) => summariesByOrderId.get(ctx.order.id)?.paymentStatus === 'PAID')
+          .map((ctx) => ctx.order);
+        if (fullyPaidOrders.length > 0) {
+          await this.closeSettledSessionsAndReleaseTablesTx(tx, {
+            restaurantId,
+            settledOrders: fullyPaidOrders,
+            actorUserId,
+          });
+        }
+
         const responsePayload = {
           idempotentReplay: false,
           totalCollected: paiseToDecimalString(collectPaise),
@@ -2422,6 +2467,138 @@ export class PaymentService {
     }
 
     return txResult.responsePayload;
+  }
+
+  /**
+   * Safely closes settled dining guest sessions and releases tables only when
+   * all non-cancelled/non-rejected orders in that session/table are fully paid.
+   * Never closes unrelated guest sessions.
+   */
+  private async closeSettledSessionsAndReleaseTablesTx(
+    tx: any,
+    params: {
+      restaurantId: string;
+      settledOrders: Array<{
+        id: string;
+        guestSessionId?: string | null;
+        diningTableId?: string | null;
+      }>;
+      actorUserId: string;
+    }
+  ) {
+    if (typeof tx.customerOrder?.findMany !== 'function') {
+      return;
+    }
+
+    const now = new Date();
+    const settledOrderIds = new Set(params.settledOrders.map((o) => o.id));
+    const sessionIds = Array.from(
+      new Set(params.settledOrders.map((o) => o.guestSessionId).filter(Boolean) as string[])
+    );
+    const tableIds = Array.from(
+      new Set(params.settledOrders.map((o) => o.diningTableId).filter(Boolean) as string[])
+    );
+
+    const closedSessionIds: string[] = [];
+    for (const guestSessionId of sessionIds) {
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`
+          SELECT id
+          FROM guest_sessions
+          WHERE id = ${guestSessionId}
+          FOR UPDATE
+        `;
+      }
+
+      const sessionOrders = await tx.customerOrder.findMany({
+        where: {
+          restaurantId: params.restaurantId,
+          guestSessionId,
+          status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REJECTED] },
+        },
+        include: { payments: true },
+      });
+
+      const allPaid =
+        Array.isArray(sessionOrders) &&
+        sessionOrders.length > 0 &&
+        sessionOrders.every((ord: any) => {
+          if (settledOrderIds.has(ord.id)) return true;
+          return (
+            computeOrderPaymentLedger(ord.payments, ord.grandTotal, now).remainingBalancePaise === 0
+          );
+        });
+
+      if (allPaid && typeof tx.guestSession?.updateMany === 'function') {
+        const updated = await tx.guestSession.updateMany({
+          where: { id: guestSessionId, status: GuestSessionStatus.ACTIVE },
+          data: { status: GuestSessionStatus.CLOSED },
+        });
+        if (updated?.count > 0) {
+          closedSessionIds.push(guestSessionId);
+        }
+      }
+    }
+
+    const releasedTableIds: string[] = [];
+    for (const diningTableId of tableIds) {
+      const tableOrders = await tx.customerOrder.findMany({
+        where: {
+          restaurantId: params.restaurantId,
+          diningTableId,
+          status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REJECTED] },
+        },
+        include: { payments: true },
+      });
+
+      const hasUnpaidOrders =
+        Array.isArray(tableOrders) &&
+        tableOrders.some((ord: any) => {
+          if (settledOrderIds.has(ord.id)) return false;
+          return (
+            computeOrderPaymentLedger(ord.payments, ord.grandTotal, now).remainingBalancePaise > 0
+          );
+        });
+
+      const remainingActiveSessions =
+        typeof tx.guestSession?.count === 'function'
+          ? await tx.guestSession.count({
+              where: { diningTableId, status: GuestSessionStatus.ACTIVE },
+            })
+          : 0;
+
+      if (
+        !hasUnpaidOrders &&
+        remainingActiveSessions === 0 &&
+        typeof tx.diningTable?.updateMany === 'function'
+      ) {
+        const released = await tx.diningTable.updateMany({
+          where: {
+            id: diningTableId,
+            occupancyStatus: { not: TableOccupancyStatus.AVAILABLE },
+          },
+          data: { occupancyStatus: TableOccupancyStatus.AVAILABLE },
+        });
+        if (released?.count > 0) {
+          releasedTableIds.push(diningTableId);
+        }
+      }
+    }
+
+    if (closedSessionIds.length > 0 || releasedTableIds.length > 0) {
+      await recordAuditLog(tx, {
+        actorUserId: params.actorUserId,
+        restaurantId: params.restaurantId,
+        action: 'TABLE_SESSION_CLOSED',
+        entityType: 'DiningTable',
+        entityId: releasedTableIds[0] ?? tableIds[0] ?? closedSessionIds[0],
+        metadata: {
+          closedSessionIds,
+          releasedTableIds,
+          settledOrderIds: Array.from(settledOrderIds),
+        },
+      });
+    }
   }
 
   async getVerifiedRevenueSummary(restaurantId: string, branchId?: string) {

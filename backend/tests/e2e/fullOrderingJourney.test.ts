@@ -100,7 +100,11 @@ describe('E2E Acceptance: QR Scan -> Cart -> Order -> Socket.IO KDS -> Razorpay 
     ],
   };
 
+  let prevOnlineFlag: boolean;
+
   beforeAll(async () => {
+    prevOnlineFlag = env.IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED;
+    (env as any).IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED = true;
     const app = createApp();
     httpServer = http.createServer(app);
     ioServer = initRealtime(httpServer);
@@ -112,6 +116,7 @@ describe('E2E Acceptance: QR Scan -> Cart -> Order -> Socket.IO KDS -> Razorpay 
   });
 
   afterAll(async () => {
+    (env as any).IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED = prevOnlineFlag;
     kitchenSocket?.disconnect();
     guestSocket?.disconnect();
     await new Promise<void>((resolve) => ioServer.close(() => resolve()));

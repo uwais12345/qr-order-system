@@ -111,7 +111,11 @@ describe('F-04 Split Billing, Partial Payments & Concurrency (Real PostgreSQL)',
     });
   }
 
+  let prevOnlineFlag: boolean;
+
   beforeAll(async () => {
+    prevOnlineFlag = env.IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED;
+    (env as any).IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED = true;
     await prisma.$queryRaw`SELECT 1`;
     const passwordHash = await hashPassword('SplitTest#2026');
 
@@ -237,6 +241,7 @@ describe('F-04 Split Billing, Partial Payments & Concurrency (Real PostgreSQL)',
   });
 
   afterAll(async () => {
+    (env as any).IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED = prevOnlineFlag;
     try {
       await prisma.paymentRefund.deleteMany({
         where: { payment: { restaurantId } },

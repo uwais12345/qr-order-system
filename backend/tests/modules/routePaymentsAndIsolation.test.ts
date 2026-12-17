@@ -1,5 +1,6 @@
 import crypto from 'crypto';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
+import { env } from '../../src/config/env.js';
 import request from 'supertest';
 import {
   GuestSessionStatus,
@@ -104,6 +105,15 @@ describe('Multi-Tenant Razorpay Route Payment Architecture', () => {
     status: SubscriptionStatus.ACTIVE,
     endsAt: new Date(Date.now() + 86400_000),
   };
+
+  let prevOnlineFlag: boolean;
+  beforeAll(() => {
+    prevOnlineFlag = env.IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED;
+    (env as any).IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED = true;
+  });
+  afterAll(() => {
+    (env as any).IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED = prevOnlineFlag;
+  });
 
   function mockUser(userId: string, role: PlatformRole, restId?: string, restRole?: RestaurantRole) {
     (prisma.user.findUnique as any).mockResolvedValue({
