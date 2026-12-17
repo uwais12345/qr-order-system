@@ -55,7 +55,7 @@ export function getPwaInstallGuide(browser: PwaBrowser): PwaInstallGuide {
   switch (browser) {
     case 'ios-safari':
       return {
-        title: 'Add ServeQR to Home Screen',
+        title: 'Add Buffet QR to Home Screen',
         instructions: 'In Safari, tap Share → Add to Home Screen → Add.',
       };
     case 'ios-other':
@@ -65,26 +65,26 @@ export function getPwaInstallGuide(browser: PwaBrowser): PwaInstallGuide {
       };
     case 'windows-edge':
       return {
-        title: 'Install ServeQR in Edge',
+        title: 'Install Buffet QR in Edge',
         instructions:
           'Open Settings and more (…) → Apps → Install this site as an app, then confirm.',
       };
     case 'windows-chrome':
       return {
-        title: 'Install ServeQR in Chrome',
+        title: 'Install Buffet QR in Chrome',
         instructions:
           'Use the Install icon in the address bar, or open ⋮ → Cast, save, and share → Install page as app.',
       };
     case 'android-chrome':
       return {
-        title: 'Install ServeQR in Chrome',
+        title: 'Install Buffet QR in Chrome',
         instructions: 'Open ⋮ → Install app (or Add to Home screen), then confirm.',
       };
     default:
       return {
         title: 'Install options',
         instructions:
-          'ServeQR works in this browser. For a Windows app, open this site in the latest Chrome or Edge and use its Install app option.',
+          'Buffet QR works in this browser. For a Windows app, open this site in the latest Chrome or Edge and use its Install app option.',
       };
   }
 }

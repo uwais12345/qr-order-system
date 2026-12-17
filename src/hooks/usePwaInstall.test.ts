@@ -10,6 +10,13 @@ import {
   getRestaurantInstallSteps,
   resolvePwaInstallStatus,
 } from './usePwaInstall';
+import {
+  attachServiceWorkerUpdateLifecycle,
+  isCustomerQrRoute,
+  type PwaServiceWorker,
+  type PwaServiceWorkerContainer,
+  type PwaServiceWorkerRegistration,
+} from '../services/pwaServiceWorker';
 
 interface WorkerRequest {
   method: string;
@@ -347,4 +354,209 @@ test('service worker serves the cached SPA shell or offline page when navigation
   assert.ok(responsePromise);
   const offlineResponse = await responsePromise as Response;
   assert.equal(await offlineResponse.text(), 'offline fallback');
+});
+
+function createMockWorker(initialState = 'installed') {
+  const listeners = new Map<string, Set<EventListener>>();
+  const postedMessages: unknown[] = [];
+  const worker: PwaServiceWorker & {
+    setState: (next: string) => void;
+    postedMessages: unknown[];
+  } = {
+    scriptURL: 'https://buffetqr.test/sw.js',
+    state: initialState,
+    postedMessages,
+    addEventListener(type, listener) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type)!.add(listener);
+    },
+    removeEventListener(type, listener) {
+      listeners.get(type)?.delete(listener);
+    },
+    postMessage(msg) {
+      postedMessages.push(msg);
+    },
+    setState(next: string) {
+      worker.state = next;
+      for (const l of listeners.get('statechange') ?? []) {
+        l(new Event('statechange'));
+      }
+    },
+  };
+  return worker;
+}
+
+function createMockSwEnv(controller: PwaServiceWorker | null, waiting: PwaServiceWorker | null) {
+  const containerListeners = new Map<string, Set<EventListener>>();
+  const regListeners = new Map<string, Set<EventListener>>();
+
+  const registration: PwaServiceWorkerRegistration = {
+    scope: 'https://buffetqr.test/',
+    active: controller,
+    waiting,
+    installing: null,
+    addEventListener(type, listener) {
+      if (!regListeners.has(type)) regListeners.set(type, new Set());
+      regListeners.get(type)!.add(listener);
+    },
+    removeEventListener(type, listener) {
+      regListeners.get(type)?.delete(listener);
+    },
+    async update() {},
+    async unregister() {
+      return true;
+    },
+  };
+
+  const serviceWorkers: PwaServiceWorkerContainer & {
+    emitControllerChange: () => void;
+    emitUpdateFound: (installing: PwaServiceWorker) => void;
+  } = {
+    controller,
+    async register() {
+      return registration;
+    },
+    async getRegistrations() {
+      return [registration];
+    },
+    addEventListener(type, listener) {
+      if (!containerListeners.has(type)) containerListeners.set(type, new Set());
+      containerListeners.get(type)!.add(listener);
+    },
+    removeEventListener(type, listener) {
+      containerListeners.get(type)?.delete(listener);
+    },
+    emitControllerChange() {
+      for (const l of containerListeners.get('controllerchange') ?? []) {
+        l(new Event('controllerchange'));
+      }
+    },
+    emitUpdateFound(installing) {
+      registration.installing = installing;
+      for (const l of regListeners.get('updatefound') ?? []) {
+        l(new Event('updatefound'));
+      }
+    },
+  };
+
+  return { registration, serviceWorkers };
+}
+
+test('Vercel config disables HTTP caching on SPA routes and sw.js, and caches only hashed assets immutably', () => {
+  const vercel = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'vercel.json'), 'utf8'));
+  const bySource = new Map<string, Array<{ key: string; value: string }>>(
+    (vercel.headers ?? []).map((h: { source: string; headers: Array<{ key: string; value: string }> }) => [
+      h.source,
+      h.headers,
+    ])
+  );
+  assert.match(bySource.get('/(.*)')?.[0]?.value ?? '', /no-cache/i);
+  assert.match(bySource.get('/sw.js')?.[0]?.value ?? '', /no-cache/i);
+  assert.match(bySource.get('/manifest.webmanifest')?.[0]?.value ?? '', /no-cache/i);
+  assert.match(bySource.get('/assets/(.*)')?.[0]?.value ?? '', /immutable/i);
+});
+
+test('PwaRuntime update banner includes pointer-events-auto so Reload to update is clickable', () => {
+  const src = fs.readFileSync(
+    path.resolve(process.cwd(), 'src', 'components', 'pwa', 'PwaRuntime.tsx'),
+    'utf8'
+  );
+  assert.match(src, /updateAvailable && \([\s\S]*?pointer-events-auto[\s\S]*?Reload to update/);
+});
+
+test('SW update lifecycle shows banner only for waiting worker, prevents reload loops, and clears across tabs', () => {
+  const active = createMockWorker('activated');
+  const waiting = createMockWorker('installed');
+  const { registration, serviceWorkers } = createMockSwEnv(active, waiting);
+
+  let tabAAvailable = false;
+  let tabAReloads = 0;
+  let allowReload = true;
+
+  const tabA = attachServiceWorkerUpdateLifecycle({
+    serviceWorkers,
+    registration,
+    isCustomerPortal: false,
+    onUpdateAvailable: (v) => {
+      tabAAvailable = v;
+    },
+    shouldAllowReload: () => allowReload,
+    onReload: () => {
+      tabAReloads += 1;
+      allowReload = false;
+    },
+  });
+
+  // Tab B represents a second open admin tab that did NOT click Reload
+  let tabBAvailable = false;
+  let tabBReloads = 0;
+  const tabB = attachServiceWorkerUpdateLifecycle({
+    serviceWorkers,
+    registration,
+    isCustomerPortal: false,
+    onUpdateAvailable: (v) => {
+      tabBAvailable = v;
+    },
+    onReload: () => {
+      tabBReloads += 1;
+    },
+  });
+
+  assert.equal(tabAAvailable, true);
+  assert.equal(tabBAvailable, true);
+
+  // User clicks "Reload to update" on Tab A
+  assert.equal(tabA.applyUpdate(), true);
+  assert.deepEqual(waiting.postedMessages, [{ type: 'SKIP_WAITING' }]);
+  assert.equal(tabAAvailable, false);
+
+  // New SW activates and controllerchange fires on both tabs
+  registration.waiting = null;
+  waiting.setState('activated');
+  serviceWorkers.controller = waiting;
+  serviceWorkers.emitControllerChange();
+  serviceWorkers.emitControllerChange(); // duplicate event must not loop
+
+  assert.equal(tabAReloads, 1);
+  assert.equal(tabBAvailable, false);
+  assert.equal(tabBReloads, 0);
+
+  tabA.cleanup();
+  tabB.cleanup();
+});
+
+test('Customer QR routes suppress update banners and apply waiting updates silently without mid-session reload', () => {
+  assert.equal(isCustomerQrRoute('/menu/abc-restaurant'), true);
+  assert.equal(isCustomerQrRoute('/menu'), true);
+  assert.equal(isCustomerQrRoute('/super-admin/dashboard'), false);
+  assert.equal(isCustomerQrRoute('/restaurant/orders'), false);
+
+  const active = createMockWorker('activated');
+  const waiting = createMockWorker('installed');
+  const { registration, serviceWorkers } = createMockSwEnv(active, waiting);
+
+  let available = false;
+  let reloads = 0;
+  const customerTab = attachServiceWorkerUpdateLifecycle({
+    serviceWorkers,
+    registration,
+    isCustomerPortal: true,
+    onUpdateAvailable: (v) => {
+      available = v;
+    },
+    onReload: () => {
+      reloads += 1;
+    },
+  });
+
+  assert.equal(available, false);
+  assert.equal(customerTab.applySilentUpdateIfWaiting(), true);
+  assert.deepEqual(waiting.postedMessages, [{ type: 'SKIP_WAITING' }]);
+
+  waiting.setState('activated');
+  serviceWorkers.emitControllerChange();
+  assert.equal(reloads, 0);
+  assert.equal(available, false);
+
+  customerTab.cleanup();
 });

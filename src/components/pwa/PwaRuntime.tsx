@@ -10,9 +10,12 @@ import { createPortal } from 'react-dom';
 import { Check, Download, RefreshCw, WifiOff, X } from 'lucide-react';
 import { usePwaInstall, getRestaurantInstallSteps } from '../../hooks/usePwaInstall';
 import {
+  attachServiceWorkerUpdateLifecycle,
+  isCustomerQrRoute,
   registerServeQRServiceWorker,
   unregisterServeQRServiceWorkers,
-  type PwaServiceWorkerRegistration,
+  type PwaServiceWorkerContainer,
+  type PwaUpdateLifecycleHandle,
 } from '../../services/pwaServiceWorker';
 import { useServeQR } from '../../store/ServeQRStore';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
@@ -47,8 +50,7 @@ export const PwaRuntimeProvider: React.FC<PwaRuntimeProviderProps> = ({ children
   const { backendMode } = useServeQR();
   const install = usePwaInstall();
   const retryConnectionRef = useRef<(() => void) | null>(null);
-  const registrationRef = useRef<PwaServiceWorkerRegistration | null>(null);
-  const updateRequestedRef = useRef(false);
+  const updateLifecycleRef = useRef<PwaUpdateLifecycleHandle | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<PwaConnectionStatus>(() => {
     if (typeof navigator === 'undefined' || !navigator.onLine) return 'offline';
     return backendMode ? 'reconnecting' : 'online';
@@ -62,15 +64,11 @@ export const PwaRuntimeProvider: React.FC<PwaRuntimeProviderProps> = ({ children
   }, []);
 
   const applyUpdate = useCallback(() => {
-    const waitingWorker = registrationRef.current?.waiting;
-    if (!waitingWorker) {
+    const applied = updateLifecycleRef.current?.applyUpdate() ?? false;
+    if (!applied) {
       setUpdateAvailable(false);
       setServiceWorkerMessage('The update is no longer waiting. Reload Buffet QR to check again.');
-      return;
     }
-
-    updateRequestedRef.current = true;
-    waitingWorker.postMessage({ type: 'SKIP_WAITING' });
   }, []);
 
   useEffect(() => {
@@ -173,7 +171,7 @@ export const PwaRuntimeProvider: React.FC<PwaRuntimeProviderProps> = ({ children
       return;
     }
 
-    const serviceWorkers = navigator.serviceWorker;
+    const serviceWorkers = navigator.serviceWorker as unknown as PwaServiceWorkerContainer;
     const isProduction = (import.meta as unknown as { env?: { PROD?: boolean } }).env?.PROD;
     if (!isProduction) {
       void unregisterServeQRServiceWorkers(serviceWorkers, window.location.origin).catch((error) => {
@@ -184,34 +182,53 @@ export const PwaRuntimeProvider: React.FC<PwaRuntimeProviderProps> = ({ children
     }
 
     let disposed = false;
-    let registration: PwaServiceWorkerRegistration | null = null;
-    let installingWorker: PwaServiceWorkerRegistration['installing'] = null;
-    const handleControllerChange = () => {
-      if (updateRequestedRef.current) window.location.reload();
-    };
-    const handleInstallingStateChange = () => {
-      if (installingWorker?.state === 'installed' && serviceWorkers.controller) {
-        setUpdateAvailable(true);
+    const isCustomerPortal = isCustomerQrRoute(window.location.pathname);
+    const SW_RELOAD_GUARD_KEY = 'buffetqr_sw_last_reload_ts';
+    const RELOAD_COOLDOWN_MS = 15_000;
+
+    const shouldAllowReload = () => {
+      try {
+        const last = Number(window.sessionStorage.getItem(SW_RELOAD_GUARD_KEY) || 0);
+        return !Number.isFinite(last) || Date.now() - last > RELOAD_COOLDOWN_MS;
+      } catch {
+        return true;
       }
     };
-    const handleUpdateFound = () => {
-      installingWorker = registration?.installing ?? null;
-      installingWorker?.addEventListener('statechange', handleInstallingStateChange);
+
+    const markReloaded = () => {
+      try {
+        window.sessionStorage.setItem(SW_RELOAD_GUARD_KEY, String(Date.now()));
+      } catch {
+        // Ignore storage errors in private browsing
+      }
     };
 
-    serviceWorkers.addEventListener('controllerchange', handleControllerChange);
+    const handleVisibilityChange = () => {
+      if (isCustomerPortal && document.visibilityState === 'hidden') {
+        updateLifecycleRef.current?.applySilentUpdateIfWaiting();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     const registerWorker = async () => {
       try {
         const nextRegistration = await registerServeQRServiceWorker(serviceWorkers);
         if (disposed) return;
-        registration = nextRegistration;
-        registrationRef.current = nextRegistration;
-        nextRegistration.addEventListener('updatefound', handleUpdateFound);
 
-        if (nextRegistration.waiting && serviceWorkers.controller) {
-          setUpdateAvailable(true);
-        }
+        updateLifecycleRef.current?.cleanup();
+        updateLifecycleRef.current = attachServiceWorkerUpdateLifecycle({
+          serviceWorkers,
+          registration: nextRegistration,
+          isCustomerPortal,
+          onUpdateAvailable: (available) => {
+            if (!disposed) setUpdateAvailable(available);
+          },
+          shouldAllowReload,
+          onUpdateApplied: markReloaded,
+          onReload: () => {
+            window.location.reload();
+          },
+        });
 
         try {
           await nextRegistration.update();
@@ -233,10 +250,9 @@ export const PwaRuntimeProvider: React.FC<PwaRuntimeProviderProps> = ({ children
     void registerWorker();
     return () => {
       disposed = true;
-      serviceWorkers.removeEventListener('controllerchange', handleControllerChange);
-      registration?.removeEventListener('updatefound', handleUpdateFound);
-      installingWorker?.removeEventListener('statechange', handleInstallingStateChange);
-      registrationRef.current = null;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      updateLifecycleRef.current?.cleanup();
+      updateLifecycleRef.current = null;
     };
   }, []);
 
@@ -314,26 +330,36 @@ const PwaRuntimeNotice: React.FC = () => {
       )}
 
       {updateAvailable && (
-        <div role="status" aria-live="polite" className="flex items-center justify-between gap-3 border-b border-emerald-200 bg-white px-4 py-2 text-xs text-slate-800 sm:px-6">
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-auto flex w-full max-w-md items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-white px-4 py-2.5 text-xs text-slate-800 shadow-lg"
+        >
           <span className="font-medium">A Buffet QR update is ready to install.</span>
-          <button
-            type="button"
-            onClick={applyUpdate}
-            className="shrink-0 rounded-md bg-[#087F5B] px-3 py-1.5 font-semibold text-white hover:bg-[#06674A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2"
-          >
-            Reload to update
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={applyUpdate}
+              className="rounded-lg bg-[#087F5B] px-3 py-1.5 font-semibold text-white hover:bg-[#06674A] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2"
+            >
+              Reload to update
+            </button>
+          </div>
         </div>
       )}
 
       {serviceWorkerMessage && (
-        <div role="status" aria-live="polite" className="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-700 sm:px-6">
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-auto flex w-full max-w-md items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-700 shadow-md"
+        >
           <span>{serviceWorkerMessage}</span>
           <button
             type="button"
             onClick={dismissServiceWorkerMessage}
             aria-label="Dismiss offline support message"
-            className="rounded p-1 text-slate-500 hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
+            className="rounded p-1 text-slate-500 hover:bg-slate-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
           >
             <X className="h-3.5 w-3.5" />
           </button>
