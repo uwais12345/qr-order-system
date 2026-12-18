@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import type { Restaurant } from '../domain/types';
-import { getOptimizedMediaUrl } from '../services/mediaUpload';
+import { responsiveMedia } from '../services/mediaUpload';
 
 interface RestaurantBrandAvatarProps {
   restaurant: Pick<Restaurant, 'name' | 'logoText' | 'logoColor' | 'logoImageUrl'>;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
+  priority?: boolean;
 }
 
 const SIZE_CLASSES: Record<NonNullable<RestaurantBrandAvatarProps['size']>, string> = {
@@ -20,9 +21,12 @@ export const RestaurantBrandAvatar: React.FC<RestaurantBrandAvatarProps> = ({
   restaurant,
   size = 'md',
   className = '',
+  priority = false,
 }) => {
   const sizeCls = SIZE_CLASSES[size];
-  const optimizedLogoUrl = getOptimizedMediaUrl(restaurant.logoImageUrl, 'avatar');
+  const pixels = { xs: 28, sm: 32, md: 36, lg: 48, xl: 64 }[size];
+  const image = responsiveMedia(restaurant.logoImageUrl, 'avatar', pixels + 'px');
+  const optimizedLogoUrl = image.src;
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
@@ -35,11 +39,11 @@ export const RestaurantBrandAvatar: React.FC<RestaurantBrandAvatarProps> = ({
         className={`inline-flex items-center justify-center overflow-hidden bg-white border border-slate-200/90 shrink-0 ${sizeCls} ${className}`}
       >
         <img
-          src={optimizedLogoUrl}
+          {...image} width={pixels} height={pixels}
           alt={`${restaurant.name} logo`}
           className="w-full h-full object-cover"
-          loading="eager"
-          decoding="sync"
+          loading={priority ? 'eager' : 'lazy'}
+          decoding="async"
           onError={() => setImgFailed(true)}
         />
       </span>

@@ -439,7 +439,7 @@ export const RestaurantLayout: React.FC<RestaurantLayoutProps> = ({
                   onClick={onRefresh}
                   disabled={backendSyncing}
                   aria-label="Sync workspace data with server"
-                  className="inline-flex items-center gap-1.5 px-3 h-9 text-xs font-semibold text-[#161412] bg-white border border-slate-300 hover:bg-slate-50 active:scale-[0.98] disabled:opacity-60 rounded-lg transition-all whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 h-9 text-xs font-semibold text-[#161412] bg-white border border-slate-300 hover:bg-slate-50 active:scale-[0.98] disabled:control-muted rounded-lg transition-all whitespace-nowrap cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 text-[#087F5B] ${backendSyncing ? 'animate-spin' : ''}`} />
                   <span className="hidden sm:inline">{backendSyncing ? 'Syncing...' : 'Sync'}</span>

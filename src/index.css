@@ -1,5 +1,31 @@
 @import "tailwindcss";
 
+/* Keep Tailwind hover utilities off touch and unavailable controls. */
+@custom-variant hover {
+  @media (hover: hover) {
+    &:hover:where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"])) {
+      @slot;
+    }
+  }
+}
+
+/* Preserve label and spinner contrast when actions are unavailable. */
+@utility control-muted {
+  background-color: var(--color-slate-100);
+  border-color: var(--color-slate-300);
+  color: var(--color-slate-700);
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+@utility control-inverse-muted {
+  background-color: var(--color-slate-600);
+  border-color: var(--color-slate-600);
+  color: white;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
 @theme {
   --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -62,6 +88,16 @@
   h1 { font-size: clamp(1.5rem, 3.5vw + 0.5rem, 3rem); }
   h2 { font-size: clamp(1.25rem, 2.5vw + 0.25rem, 2rem); }
   h3 { font-size: clamp(1rem, 1.5vw + 0.25rem, 1.5rem); }
+
+  :where(a, button, summary, input, select, textarea, [role="button"], [role="menuitem"]) {
+    transition: color 180ms ease, background-color 180ms ease, border-color 180ms ease;
+  }
+
+  @media (hover: hover) {
+    :where(input, textarea, select):enabled:not(:focus):hover {
+      border-color: var(--color-slate-500);
+    }
+  }
 
   /* Accessible focus ring — visible for keyboard users, hidden for mouse */
   :focus-visible {
@@ -151,9 +187,7 @@
               border-color var(--duration-fast) ease-out;
   will-change: transform;
 }
-.btn-interactive:hover:not(:disabled) {
-  transform: translateY(-1px);
-}
+
 .btn-interactive:active:not(:disabled) {
   transform: scale(0.97);
 }
@@ -161,12 +195,15 @@
 /* Card hover micro-interaction */
 .card-interactive {
   transition: transform var(--duration-fast) var(--ease-out-expo),
-              box-shadow var(--duration-normal) var(--ease-out-quart),
+              box-shadow var(--duration-fast) var(--ease-out-quart),
               border-color var(--duration-fast) ease-out;
   will-change: transform;
 }
-.card-interactive:hover {
-  transform: translateY(-2px);
+@media (hover: hover) {
+  .btn-interactive:hover:not(:disabled, [aria-disabled="true"]),
+  .card-interactive:hover:not(:disabled, [aria-disabled="true"]) {
+    transform: translateY(-1px);
+  }
 }
 
 /* Skeleton shimmer animation */

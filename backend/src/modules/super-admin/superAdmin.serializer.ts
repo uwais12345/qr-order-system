@@ -1,3 +1,4 @@
+import { publicListing } from '../demo/publicPlan.js';
 /**
  * Super Admin Response Serializers
  *
@@ -33,6 +34,7 @@ export function serializeSuperAdminPlan(plan: any) {
     annualPrice: plan.annualPrice ?? null,
     billingPeriod: plan.billingPeriod ?? 'MONTHLY',
     featureConfig: plan.featureConfig ?? null,
+    publicListing: publicListing(plan),
     status: plan.status ?? 'ACTIVE',
     ...(plan._count ? { _count: plan._count } : {}),
   };

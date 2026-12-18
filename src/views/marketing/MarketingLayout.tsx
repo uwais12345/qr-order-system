@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, Mail, Menu, Phone, X } from 'lucide-react';
 import { ServeQRLogo } from '../../components/ServeQRLogo';
+import { PrivacyFooterLinks } from './PrivacyFooterLinks';
 import { CONTACT_DETAILS, MARKETING_NAV, SOCIAL_LINKS } from './marketingContent';
 
 export type NavigateFn = (to: string, options?: { replace?: boolean }) => void;
@@ -36,7 +37,7 @@ export const PrimaryCta: React.FC<{
   <MarketingLink
     to="/book-demo"
     onNavigate={onNavigate}
-    className={`group inline-flex items-center justify-center gap-2 rounded-xl bg-[#087F5B] font-semibold text-white shadow-[0_10px_30px_-10px_rgba(8,127,91,0.7)] transition-all hover:bg-[#06674A] hover:shadow-[0_14px_34px_-10px_rgba(8,127,91,0.8)] focus-visible:outline-offset-4 ${
+    className={`group inline-flex items-center justify-center gap-2 rounded-xl bg-[#087F5B] font-semibold text-white shadow-[0_10px_30px_-10px_rgba(8,127,91,0.7)] transition-all hover:bg-[#06674A] focus-visible:outline-offset-4 ${
       size === 'lg' ? 'px-6 py-3.5 text-base' : 'px-4 py-2.5 text-sm'
     } ${className}`}
   >
@@ -166,7 +167,7 @@ export const MarketingLayout: React.FC<MarketingLayoutProps> = ({ pathname, onNa
                   >
                     Login
                   </MarketingLink>
-                  <PrimaryCta onNavigate={onNavigate} label="Book a Demo" />
+                  <PrimaryCta onNavigate={to => { setMobileOpen(false); onNavigate(to); }} label="Book a Demo" />
                 </div>
               </div>
             </motion.nav>
@@ -254,6 +255,7 @@ export const MarketingLayout: React.FC<MarketingLayoutProps> = ({ pathname, onNa
 
           <div className="mt-12 flex flex-col gap-3 border-t border-white/10 pt-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
             <p>&copy; {new Date().getFullYear()} Buffet QR. All rights reserved.</p>
+            <PrivacyFooterLinks />
             <p>Made for restaurants in India · Prices in INR</p>
           </div>
         </div>

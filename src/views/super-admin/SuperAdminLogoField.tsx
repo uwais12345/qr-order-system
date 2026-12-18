@@ -84,7 +84,7 @@ export const SuperAdminLogoField: React.FC<SuperAdminLogoFieldProps> = ({
             type="button"
             disabled={disabled || uploading}
             onClick={() => inputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-semibold text-[#172B4D] bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-60 rounded-lg cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-semibold text-[#172B4D] bg-white border border-slate-300 hover:bg-slate-100 disabled:control-muted rounded-lg cursor-pointer"
           >
             {uploading ? (
               <>
@@ -108,7 +108,7 @@ export const SuperAdminLogoField: React.FC<SuperAdminLogoFieldProps> = ({
                 onChange(undefined);
               }}
               aria-label="Remove restaurant logo"
-              className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[38px] text-xs font-medium text-red-600 hover:bg-red-50 border border-red-200 bg-white rounded-lg cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[38px] text-xs font-medium text-red-600 hover:bg-red-50 border border-red-200 bg-white rounded-lg cursor-pointer disabled:control-muted"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Remove</span>

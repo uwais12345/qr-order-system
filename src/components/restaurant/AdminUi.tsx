@@ -7,19 +7,19 @@ export const ADMIN_SECTION_HEADER =
   'px-4 sm:px-5 py-3.5 border-b border-slate-300 flex items-center justify-between gap-3';
 
 export const ADMIN_INPUT =
-  'w-full h-10 px-3 text-sm text-[#161412] placeholder:text-slate-400 bg-white border border-slate-300 focus:border-[#087F5B] focus:outline-none focus:ring-2 focus:ring-[#087F5B]/15 rounded-lg transition-colors disabled:bg-slate-50 disabled:text-slate-400';
+  'w-full h-10 px-3 text-sm text-[#161412] placeholder:text-slate-400 bg-white border border-slate-300 hover:border-slate-500 focus:border-[#087F5B] focus:outline-none focus:ring-2 focus:ring-[#087F5B]/15 rounded-lg transition-colors disabled:bg-slate-50 disabled:text-slate-600';
 
 export const ADMIN_TEXTAREA =
-  'w-full px-3 py-2 text-sm text-[#161412] placeholder:text-slate-400 bg-white border border-slate-300 focus:border-[#087F5B] focus:outline-none focus:ring-2 focus:ring-[#087F5B]/15 rounded-lg transition-colors disabled:bg-slate-50';
+  'w-full px-3 py-2 text-sm text-[#161412] placeholder:text-slate-400 bg-white border border-slate-300 hover:border-slate-500 focus:border-[#087F5B] focus:outline-none focus:ring-2 focus:ring-[#087F5B]/15 rounded-lg transition-colors disabled:bg-slate-50';
 
 export const ADMIN_BTN_PRIMARY =
-  'inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.98] disabled:opacity-50 rounded-lg transition-all cursor-pointer whitespace-nowrap';
+  'inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] active:scale-[0.98] disabled:control-inverse-muted rounded-lg transition-all cursor-pointer whitespace-nowrap';
 
 export const ADMIN_BTN_SECONDARY =
-  'inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#161412] bg-white border border-slate-300 hover:bg-slate-50 active:scale-[0.98] disabled:opacity-50 rounded-lg transition-all cursor-pointer whitespace-nowrap';
+  'inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#161412] bg-white border border-slate-300 hover:bg-slate-50 active:scale-[0.98] disabled:control-muted rounded-lg transition-all cursor-pointer whitespace-nowrap';
 
 export const ADMIN_BTN_DANGER =
-  'inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-xs transition-all cursor-pointer whitespace-nowrap';
+  'inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#D9002B] hover:bg-[#B80024] active:bg-[#99001E] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 disabled:control-inverse-muted rounded-lg shadow-xs transition-all cursor-pointer whitespace-nowrap';
 
 export const ADMIN_TABLE_HEAD =
   'bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#161412]';

@@ -875,7 +875,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                   type="button"
                   disabled={creating}
                   onClick={() => void handleCreate()}
-                  className="px-5 py-2 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
+                  className="px-5 py-2 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:control-inverse-muted rounded-lg cursor-pointer"
                 >
                   {creating ? 'Provisioning...' : 'Create Restaurant'}
                 </button>

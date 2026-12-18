@@ -312,7 +312,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
               type="button"
               disabled={statusBusy}
               onClick={() => void handleStatusChange('Active')}
-              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
+              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:control-inverse-muted rounded-lg cursor-pointer"
             >
               Activate Workspace
             </button>
@@ -321,7 +321,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
               type="button"
               disabled={statusBusy}
               onClick={() => void handleStatusChange('Inactive')}
-              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-amber-700 bg-white border border-amber-300 hover:bg-amber-600 hover:text-white hover:border-amber-600 disabled:opacity-60 rounded-lg cursor-pointer transition-colors"
+              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-amber-700 bg-white border border-amber-300 hover:bg-amber-50 hover:text-amber-900 hover:border-amber-600 disabled:control-muted rounded-lg cursor-pointer transition-colors"
             >
               Deactivate
             </button>
@@ -331,7 +331,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
               type="button"
               disabled={statusBusy}
               onClick={() => void handleStatusChange('Suspended')}
-              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-red-600 bg-white border border-red-200 hover:bg-red-600 hover:text-white hover:border-red-600 disabled:opacity-60 rounded-lg cursor-pointer transition-colors"
+              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-red-600 bg-white border border-red-200 hover:bg-red-50 hover:text-red-800 hover:border-red-600 disabled:control-muted rounded-lg cursor-pointer transition-colors"
             >
               Suspend
             </button>
@@ -471,7 +471,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
                           setCopiedInvite(true);
                           setTimeout(() => setCopiedInvite(false), 2000);
                         }}
-                        className="px-2.5 py-1 text-[11px] font-semibold text-[#087F5B] bg-white border border-[#087F5B]/30 hover:bg-[#087F5B] hover:text-white rounded-lg cursor-pointer transition-colors"
+                        className="px-2.5 py-1 text-[11px] font-semibold text-[#087F5B] bg-white border border-[#087F5B]/30 hover:bg-emerald-50 hover:text-[#06674A] rounded-lg cursor-pointer transition-colors"
                       >
                         {copiedInvite ? 'Copied Link' : 'Copy Invite Link'}
                       </button>
@@ -673,7 +673,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
                   type="button"
                   disabled={paymentActionBusy}
                   onClick={() => void handleSaveCommercialTerms()}
-                  className="w-full px-3 py-1.5 text-xs font-semibold text-[#172B4D] bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer disabled:opacity-50"
+                  className="w-full px-3 py-1.5 text-xs font-semibold text-[#172B4D] bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer disabled:control-muted"
                 >
                   Update Fee &amp; Hold Policy
                 </button>
@@ -697,7 +697,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
                       type="button"
                       disabled={paymentActionBusy}
                       onClick={() => void handleTogglePaymentSuspension(false)}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer disabled:opacity-50"
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer disabled:control-inverse-muted"
                     >
                       <ShieldCheck className="w-3.5 h-3.5" />
                       Restore Online Payment Access
@@ -707,7 +707,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
                       type="button"
                       disabled={paymentActionBusy}
                       onClick={() => void handleTogglePaymentSuspension(true)}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-red-600 bg-white hover:bg-red-600 hover:text-white border border-red-200 hover:border-red-600 rounded-lg cursor-pointer disabled:opacity-50 transition-colors"
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-red-600 bg-white hover:bg-red-50 hover:text-red-800 border border-red-200 hover:border-red-600 rounded-lg cursor-pointer disabled:control-muted transition-colors"
                     >
                       <ShieldAlert className="w-3.5 h-3.5" />
                       Suspend Online Payment

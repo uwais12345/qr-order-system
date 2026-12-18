@@ -5,11 +5,11 @@
  * Safe, versioned caching strategy:
  * - Never caches API requests (/api/*), Socket.IO (/socket.io/*), health checks, or non-GET methods.
  * - Only caches public app-shell assets and responses without private/no-store directives.
- * - Pre-caches minimal app shell + offline fallback.
+ * - Pre-caches the offline fallback and essential public assets.
  * - Activates updates only after the user requests them.
  */
 
-const SW_VERSION = 'v3';
+const SW_VERSION = 'v4';
 const SHELL_CACHE = `serveqr-shell-${SW_VERSION}`;
 const ASSET_CACHE = `serveqr-assets-${SW_VERSION}`;
 
@@ -122,7 +122,7 @@ self.addEventListener('fetch', (event) => {
   // Never cache private/authenticated API, Socket.IO, or health endpoints
   if (isBypassPath(url.pathname)) return;
 
-  // Navigation requests: Network-First with SPA shell fallback -> offline.html
+  // Navigation requests: network-first with a self-contained offline fallback.
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
@@ -138,8 +138,15 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(async () => {
+          // A first visit may not have cached the shell's entry assets yet.
           const cachedShell = await caches.match('/index.html');
-          if (cachedShell) return cachedShell;
+          if (cachedShell) {
+            const html = await cachedShell.clone().text();
+            const assets = [...html.matchAll(/(?:src|href)=["'](\/assets\/[^"']+)["']/g)]
+              .map((match) => match[1]);
+            const cachedAssets = await Promise.all(assets.map((asset) => caches.match(asset)));
+            if (assets.length && cachedAssets.every(Boolean)) return cachedShell;
+          }
           const offlineFallback = await caches.match('/offline.html');
           return (
             offlineFallback ||

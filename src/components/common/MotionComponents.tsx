@@ -58,9 +58,10 @@ export const AnimatedButton: React.FC<AnimatedButtonProps> = ({
     <motion.button
       whileHover={isInteractive && !reduced ? buttonPressProps.whileHover : undefined}
       whileTap={isInteractive && !reduced ? buttonPressProps.whileTap : undefined}
+      aria-busy={isLoading || undefined}
       disabled={disabled || isLoading}
       className={`transition-colors relative overflow-hidden select-none inline-flex items-center justify-center ${className} ${
-        disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer active:brightness-95'
+        isLoading ? 'cursor-wait' : disabled ? 'disabled:control-muted' : 'cursor-pointer active:brightness-95'
       }`}
       {...props}
     >

@@ -31,7 +31,7 @@ import {
   ADMIN_TEXTAREA,
 } from '../../components/restaurant/AdminUi';
 import { IosSelect } from '../../components/restaurant/IosSelect';
-import { getOptimizedMediaUrl, uploadRestaurantMedia } from '../../services/mediaUpload';
+import { responsiveMedia, uploadRestaurantMedia } from '../../services/mediaUpload';
 
 interface RestaurantProps {
   restaurant: Restaurant;
@@ -180,8 +180,9 @@ export const RestaurantReportsView: React.FC<RestaurantProps> = ({ restaurant })
           <div className="px-6 py-4 border-b border-slate-300">
             <h3 className="font-display text-base font-bold text-[#161412]">Popular Items</h3>
           </div>
-          <table className="w-full text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
-            <thead>
+          <div className="max-h-[360px] overflow-y-auto overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
+              <thead className="sticky top-0 z-10">
               <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#161412]">
                 <th className="py-3 px-6">Dish</th>
                 <th className="py-3 px-4 text-right">Qty Sold</th>
@@ -206,16 +207,18 @@ export const RestaurantReportsView: React.FC<RestaurantProps> = ({ restaurant })
                   </tr>
                 ))
               )}
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+          </div>
         </section>
 
         <section className="lg:col-span-6 bg-white border border-slate-500 rounded-xl overflow-hidden shadow-sm">
           <div className="px-6 py-4 border-b border-slate-300">
             <h3 className="font-display text-base font-bold text-[#161412]">Table Performance</h3>
           </div>
-          <table className="w-full text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
-            <thead>
+          <div className="max-h-[360px] overflow-y-auto overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
+              <thead className="sticky top-0 z-10">
               <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#161412]">
                 <th className="py-3 px-6">Table</th>
                 <th className="py-3 px-4">Section</th>
@@ -236,8 +239,9 @@ export const RestaurantReportsView: React.FC<RestaurantProps> = ({ restaurant })
                   </td>
                 </tr>
               ))}
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+          </div>
         </section>
       </div>
     </div>
@@ -445,7 +449,7 @@ export const RestaurantSettingsView: React.FC<RestaurantProps> = ({ restaurant }
             <div className="w-16 h-16 rounded-2xl overflow-hidden border border-slate-200 flex items-center justify-center bg-slate-50 shrink-0">
               {logoPreview ? (
                 <img
-                  src={getOptimizedMediaUrl(logoPreview, 'avatar')}
+                  {...responsiveMedia(logoPreview, 'avatar', '64px')} width={64} height={64} decoding="async"
                   alt={`${profile.name} logo preview`}
                   className="w-full h-full object-cover"
                 />

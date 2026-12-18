@@ -1,3 +1,4 @@
+import { toPublicPlan } from './publicPlan.js';
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
@@ -22,26 +23,14 @@ export async function listPublicPlansHandler(_req: Request, res: Response, next:
       select: { code: true, name: true, price: true, annualPrice: true, billingPeriod: true, featureConfig: true },
     });
     // Prices are edited live by the Super Admin; always revalidate so changes show immediately.
-    res.set('Cache-Control', 'no-cache');
+    res.set('Cache-Control', 'no-store');
     res.json({
       success: true,
       data: {
         trialDays: env.TRIAL_DURATION_DAYS,
         currency: 'INR',
         restaurantTypes: RESTAURANT_TYPES,
-        plans: plans.map((p) => {
-          const isAnnual = p.billingPeriod.toUpperCase() === 'ANNUAL';
-          const price = Number(p.price);
-          const monthlyPriceInr = isAnnual ? Math.round(price / 12) : price;
-          const annualPriceInr = p.annualPrice != null ? Number(p.annualPrice) : isAnnual ? price : price * 10;
-          return {
-            code: p.code,
-            name: p.name,
-            monthlyPriceInr,
-            annualPriceInr,
-            featureConfig: p.featureConfig ?? {},
-          };
-        }),
+        plans: plans.map(toPublicPlan).filter(plan => plan !== null),
       },
     });
   } catch (error) {

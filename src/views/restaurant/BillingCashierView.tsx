@@ -623,7 +623,7 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
                 type="button"
                 disabled={isSettling}
                 onClick={handleRecordPayment}
-                className="w-full py-3 px-4 text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 disabled:cursor-not-allowed rounded-lg transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-3 px-4 text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:control-inverse-muted rounded-lg transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Receipt className="w-4 h-4" />
                 {isSettling

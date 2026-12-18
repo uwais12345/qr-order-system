@@ -227,7 +227,7 @@ export const FoodCustomizationSheet: React.FC<FoodCustomizationSheetProps> = ({
 
               {/* Rounded Preview Thumbnail */}
               <div className="w-[88px] h-[88px] sm:w-[94px] sm:h-[94px] rounded-2xl overflow-hidden bg-slate-50 shadow-sm border border-slate-200/80 shrink-0">
-                <FoodImage
+                <FoodImage sizes="126px"
                   src={item.imageUrl}
                   alt={item.name}
                   priority

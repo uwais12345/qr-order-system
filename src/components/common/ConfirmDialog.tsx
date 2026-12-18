@@ -209,7 +209,7 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
                 <div className="mt-4 w-full bg-slate-50/90 border border-slate-200/80 rounded-2xl p-3 flex items-center gap-3 text-left">
                   {dialogState.options.preview.imageUrl && (
                     <div className="w-12 h-12 rounded-xl overflow-hidden bg-white border border-slate-200/60 shrink-0">
-                      <FoodImage
+                      <FoodImage sizes="64px"
                         src={dialogState.options.preview.imageUrl}
                         alt={dialogState.options.preview.title}
                         className="w-full h-full object-cover"
@@ -260,7 +260,7 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
                   type="button"
                   disabled={isProcessing || isSuccess}
                   onClick={() => handleClose(false)}
-                  className={`w-full min-h-[44px] py-2 px-3 text-[13px] font-semibold bg-slate-100 hover:bg-slate-200/80 active:scale-[0.98] rounded-xl transition-all cursor-pointer disabled:opacity-50 ${
+                  className={`w-full min-h-[44px] py-2 px-3 text-[13px] font-semibold bg-slate-100 hover:bg-slate-200/80 active:scale-[0.98] rounded-xl transition-all cursor-pointer disabled:control-muted ${
                     dialogState.options.colorScheme === 'restaurant'
                       ? 'text-[#161412]'
                       : 'text-[#172B4D]'
@@ -273,14 +273,14 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
                   type="button"
                   disabled={isProcessing || isSuccess}
                   onClick={handleConfirmAction}
-                  className={`w-full min-h-[44px] py-2 px-3 text-[13px] font-semibold rounded-xl transition-all active:scale-[0.98] cursor-pointer shadow-xs disabled:opacity-80 flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                  className={`w-full min-h-[44px] py-2 px-3 text-[13px] font-semibold rounded-xl transition-all active:scale-[0.98] cursor-pointer shadow-xs disabled:control-muted flex items-center justify-center gap-1.5 whitespace-nowrap ${
                     isSuccess
                       ? 'bg-[#087F5B] text-white'
                       : dialogState.options.confirmButtonClassName ||
                         (variant === 'destructive'
-                          ? 'bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1'
+                          ? 'bg-[#D9002B] hover:bg-[#B80024] active:bg-[#99001E] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1'
                           : variant === 'warning'
-                          ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                          ? 'bg-amber-700 hover:bg-amber-800 text-white'
                           : 'bg-[#087F5B] hover:bg-[#06674A] text-white')
                   }`}
                 >

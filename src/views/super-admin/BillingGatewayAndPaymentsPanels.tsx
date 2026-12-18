@@ -181,7 +181,7 @@ export const SuperAdminGatewayReceiverPanel: React.FC<SuperAdminGatewayReceiverP
             type="button"
             disabled={verifying || loading || !gateway?.configured}
             onClick={() => void handleVerifyConnection()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[42px] text-xs font-semibold text-white bg-[#172B4D] hover:bg-[#10203A] disabled:opacity-50 rounded-lg cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[42px] text-xs font-semibold text-white bg-[#172B4D] hover:bg-[#10203A] disabled:control-inverse-muted rounded-lg cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${verifying ? 'animate-spin' : ''}`} />
             {verifying ? 'Verifying with Razorpay...' : 'Test Razorpay Connection'}
@@ -384,7 +384,7 @@ export const SuperAdminGatewayReceiverPanel: React.FC<SuperAdminGatewayReceiverP
           <button
             type="submit"
             disabled={saving}
-            className="px-5 py-2.5 min-h-[42px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
+            className="px-5 py-2.5 min-h-[42px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:control-inverse-muted rounded-lg cursor-pointer"
           >
             {saving ? 'Saving Gateway Settings...' : 'Save Receiver Settings'}
           </button>
@@ -775,7 +775,7 @@ export const SuperAdminCreatePlanModal: React.FC<{
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
+            className="px-4 py-2 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:control-inverse-muted rounded-lg cursor-pointer"
           >
             {saving ? 'Creating...' : 'Create Plan'}
           </button>
@@ -985,7 +985,7 @@ export const SuperAdminRecordPaymentModal: React.FC<{
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
+            className="px-4 py-2 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:control-inverse-muted rounded-lg cursor-pointer"
           >
             {saving ? 'Recording...' : 'Save Ledger Record'}
           </button>

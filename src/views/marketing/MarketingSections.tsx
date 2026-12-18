@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Check,
@@ -12,8 +12,8 @@ import {
   QrCode,
   Sparkles,
 } from 'lucide-react';
-import { isBackendApiEnabled, serveqrApi, type PublicPlanDto } from '../../services/apiClient';
-import { useServeQR } from '../../store/ServeQRStore';
+import { PublicPlans, usePublicPlans } from './PublicPlans';
+import { useAssistant } from './MarketingAssistant';
 import {
   BENEFITS,
   CONTACT_DETAILS,
@@ -21,7 +21,6 @@ import {
   FEATURES,
   HOW_IT_WORKS,
   USE_CASES,
-  describePlanFeatures,
 } from './marketingContent';
 import { MarketingLink, PrimaryCta, type NavigateFn } from './MarketingLayout';
 
@@ -65,9 +64,7 @@ const SectionHeading: React.FC<{
   );
 };
 
-function formatInr(value: number): string {
-  return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(value);
-}
+
 
 // ---------------------------------------------------------------------------
 // Hero
@@ -280,8 +277,8 @@ export const FeaturesSection: React.FC<{ asPageHeading?: boolean }> = ({ asPageH
       <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
         {FEATURES.map((f, i) => (
           <Reveal key={f.title} delay={(i % 4) * 0.06}>
-            <article className="group h-full rounded-2xl border border-slate-200 bg-white p-6 transition-all duration-300 hover:-translate-y-1 hover:border-emerald-200 hover:shadow-[0_20px_40px_-24px_rgba(8,127,91,0.45)]">
-              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-[#087F5B] transition-colors group-hover:bg-[#087F5B] group-hover:text-white">
+            <article className="group h-full rounded-2xl border border-slate-200 bg-white p-6 transition-all duration-200 hover:border-emerald-200 hover:shadow-sm">
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-[#087F5B] transition-colors group-hover:bg-emerald-100 group-hover:text-[#06674A]">
                 <f.icon className="h-5 w-5" aria-hidden="true" />
               </span>
               <h3 className="mt-5 font-display text-lg font-bold text-[#121614]">{f.title}</h3>
@@ -337,30 +334,23 @@ export const HowItWorksSection: React.FC<{ asPageHeading?: boolean }> = ({ asPag
 // ---------------------------------------------------------------------------
 
 export const UseCasesSection: React.FC = () => (
-  <section className="py-20 sm:py-24" aria-labelledby="usecases-heading">
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-      <SectionHeading
-        id="usecases-heading"
-        eyebrow="Built for every format"
-        title="Made for the way your restaurant works"
-        description="Whether you run one buffet or a growing chain, Buffet QR adapts to your service style."
-      />
-      <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {USE_CASES.map((u, i) => (
-          <Reveal key={u.title} delay={(i % 3) * 0.06}>
-            <article className="flex h-full gap-4 rounded-2xl border border-slate-200 bg-[#FBFCFC] p-6">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-                <u.icon className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div>
-                <h3 className="font-display text-base font-bold text-[#121614]">{u.title}</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{u.description}</p>
-              </div>
-            </article>
-          </Reveal>
-        ))}
-      </div>
+  <section className="wrap restaurant-formats" aria-labelledby="usecases-heading">
+    <div data-marketing-reveal>
+      <small>Built for every format</small>
+      <h2 id="usecases-heading">Made for the way your restaurant works</h2>
+      <p>From a single café to a growing chain, see how BuffetQR fits your service style.</p>
     </div>
+    <ul>
+      {USE_CASES.map(({ icon: Icon, title, description }) => (
+        <li key={title} data-marketing-reveal>
+          <Icon size={23} strokeWidth={1.75} aria-hidden="true" />
+          <div>
+            <h3>{title}</h3>
+            <p>{description}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
   </section>
 );
 
@@ -368,89 +358,12 @@ export const UseCasesSection: React.FC = () => (
 // Pricing (configurable: loaded from the plan catalogue in the database)
 // ---------------------------------------------------------------------------
 
-interface MarketingPlan extends PublicPlanDto {
-  /** Explicit feature bullets (demo-mode catalogue); otherwise derived from featureConfig. */
-  features?: string[];
-}
-
-type PlansStatus = 'loading' | 'ready' | 'error';
-
-/**
- * Pricing always reflects the plans configured by the Super Admin — never hard-coded prices.
- * Backend mode: ACTIVE rows of `subscription_plans` via `/public/plans`.
- * Demo (no-backend) mode: the plan catalogue edited in Super Admin → Subscription Mgmt.
- */
-function usePublicPlans() {
-  const backendMode = isBackendApiEnabled();
-  const { state: storeState } = useServeQR();
-  const [remote, setRemote] = useState<{ plans: MarketingPlan[]; trialDays: number; status: PlansStatus }>({
-    plans: [],
-    trialDays: 30,
-    status: 'loading',
-  });
-  const [attempt, setAttempt] = useState(0);
-  const retry = useCallback(() => setAttempt((n) => n + 1), []);
-
-  useEffect(() => {
-    if (!backendMode) return;
-    let active = true;
-    setRemote((s) => ({ ...s, status: 'loading' }));
-    serveqrApi.saas
-      .getPublicPlans()
-      .then((data) => {
-        if (!active) return;
-        setRemote({ plans: data.plans, trialDays: data.trialDays || 30, status: 'ready' });
-      })
-      .catch(() => active && setRemote((s) => ({ ...s, status: 'error' })));
-    return () => {
-      active = false;
-    };
-  }, [backendMode, attempt]);
-
-  const localPlans = useMemo<MarketingPlan[]>(
-    () =>
-      backendMode
-        ? []
-        : [...storeState.planCatalog]
-            .sort((a, b) => a.monthlyPriceInr - b.monthlyPriceInr)
-            .map((p) => ({
-              code: p.name.toUpperCase(),
-              name: p.name,
-              monthlyPriceInr: p.monthlyPriceInr,
-              annualPriceInr: p.annualPriceInr,
-              featureConfig: { maxTables: p.maxTables, maxBranches: p.maxBranches },
-              features: [
-                `Up to ${p.maxTables} tables with QR codes`,
-                `Up to ${p.maxBranches} branch${p.maxBranches === 1 ? '' : 'es'}`,
-                ...p.features,
-              ],
-            })),
-    [backendMode, storeState.planCatalog]
-  );
-
-  if (!backendMode) return { plans: localPlans, trialDays: 30, status: 'ready' as PlansStatus, retry };
-  return { ...remote, retry };
-}
-
 export const PricingSection: React.FC<{ onNavigate: NavigateFn; asPageHeading?: boolean }> = ({
   onNavigate,
   asPageHeading = false,
 }) => {
-  const { plans, trialDays, status, retry } = usePublicPlans();
-  const loading = status === 'loading';
-  const [cycle, setCycle] = useState<'MONTHLY' | 'ANNUAL'>('MONTHLY');
-  const featuredIndex = useMemo(() => {
-    const pro = plans.findIndex((p) => p.code === 'PROFESSIONAL');
-    if (pro !== -1) return pro;
-    return plans.length >= 3 ? Math.floor(plans.length / 2) : -1;
-  }, [plans]);
-  const maxSavings = useMemo(() => {
-    const pct = plans.map((p) =>
-      p.monthlyPriceInr > 0 ? Math.round((1 - p.annualPriceInr / (p.monthlyPriceInr * 12)) * 100) : 0
-    );
-    return Math.max(0, ...pct);
-  }, [plans]);
-
+  const { trialDays } = usePublicPlans();
+  const open = useAssistant();
   return (
     <section className="bg-[#F7FAF9] py-20 sm:py-24" aria-labelledby="pricing-heading">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -459,129 +372,9 @@ export const PricingSection: React.FC<{ onNavigate: NavigateFn; asPageHeading?: 
           as={asPageHeading ? 'h1' : 'h2'}
           eyebrow="Pricing"
           title="Simple plans that grow with you"
-          description={`Start with a ${trialDays}-day free trial with full access. Choose a plan when you are ready — no setup fees.`}
+          description={trialDays ? `Start with a ${trialDays}-day free trial.` : 'Compare available subscription plans.'}
         />
-
-        <div className="mt-10 flex justify-center">
-          <div role="radiogroup" aria-label="Billing period" className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-1">
-            {(['MONTHLY', 'ANNUAL'] as const).map((c) => (
-              <button
-                key={c}
-                type="button"
-                role="radio"
-                aria-checked={cycle === c}
-                onClick={() => setCycle(c)}
-                className={`relative rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
-                  cycle === c ? 'bg-[#121614] text-white' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {c === 'MONTHLY' ? 'Monthly' : 'Yearly'}
-                {c === 'ANNUAL' && maxSavings > 0 && (
-                  <span className={`ml-2 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${cycle === c ? 'bg-emerald-400 text-[#121614]' : 'bg-emerald-50 text-emerald-700'}`}>
-                    Save up to {maxSavings}%
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {loading && (
-          <div className="mt-10 grid gap-6 lg:grid-cols-3" aria-busy="true" aria-label="Loading plans">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="h-[420px] animate-pulse rounded-3xl border border-slate-200 bg-white p-7">
-                <div className="h-5 w-28 rounded bg-slate-200" />
-                <div className="mt-6 h-9 w-40 rounded bg-slate-200" />
-                <div className="mt-8 space-y-3">
-                  {[0, 1, 2, 3, 4].map((j) => (
-                    <div key={j} className="h-4 w-full rounded bg-slate-100" />
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {status === 'error' && (
-          <div role="alert" className="mx-auto mt-10 max-w-xl rounded-2xl border border-slate-200 bg-white p-6 text-center">
-            <p className="font-semibold text-[#121614]">We couldn't load our current plans.</p>
-            <p className="mt-1 text-sm text-slate-600">Please try again, or book a free demo and we'll share pricing for your restaurant.</p>
-            <div className="mt-4 flex justify-center gap-3">
-              <button
-                type="button"
-                onClick={retry}
-                className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-              >
-                Retry
-              </button>
-              <MarketingLink
-                to="/book-demo"
-                onNavigate={onNavigate}
-                className="rounded-xl bg-[#087F5B] px-4 py-2 text-sm font-semibold text-white hover:bg-[#06674A]"
-              >
-                Book a Free Demo
-              </MarketingLink>
-            </div>
-          </div>
-        )}
-
-        {status === 'ready' && plans.length === 0 && (
-          <div className="mx-auto mt-10 max-w-xl rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600">
-            Plans are being updated. Book a free demo and we'll share pricing for your restaurant.
-          </div>
-        )}
-
-        {status === 'ready' && plans.length > 0 && (
-        <div className={`mt-10 grid gap-6 ${plans.length >= 3 ? 'lg:grid-cols-3' : 'md:grid-cols-2'}`}>
-          {plans.map((plan, i) => {
-            const featured = i === featuredIndex;
-            const price = cycle === 'MONTHLY' ? plan.monthlyPriceInr : plan.annualPriceInr;
-            return (
-              <Reveal key={plan.code} delay={i * 0.06}>
-                <article
-                  className={`relative flex h-full flex-col rounded-3xl border p-7 ${
-                    featured
-                      ? 'border-[#087F5B] bg-white shadow-[0_30px_60px_-30px_rgba(8,127,91,0.55)] ring-1 ring-[#087F5B]'
-                      : 'border-slate-200 bg-white'
-                  }`}
-                >
-                  {featured && (
-                    <span className="absolute -top-3 left-7 rounded-full bg-[#087F5B] px-3 py-1 text-xs font-bold text-white">
-                      Recommended
-                    </span>
-                  )}
-                  <h3 className="font-display text-xl font-bold text-[#121614]">{plan.name}</h3>
-                  <p className="mt-4 flex items-baseline gap-1">
-                    <span className="font-display text-4xl font-extrabold tracking-tight text-[#121614]">{formatInr(price)}</span>
-                    <span className="text-sm text-slate-500">/{cycle === 'MONTHLY' ? 'month' : 'year'}</span>
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {cycle === 'ANNUAL'
-                      ? `Equivalent to ${formatInr(Math.round(plan.annualPriceInr / 12))}/month, billed yearly`
-                      : 'Billed monthly · GST extra as applicable'}
-                  </p>
-                  <ul className="mt-6 flex-1 space-y-3 text-sm">
-                    {(plan.features ?? describePlanFeatures(plan.featureConfig)).map((feat) => (
-                      <li key={feat} className="flex gap-2.5 text-slate-700">
-                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#087F5B]" aria-hidden="true" /> {feat}
-                      </li>
-                    ))}
-                  </ul>
-                  <MarketingLink
-                    to="/book-demo"
-                    onNavigate={onNavigate}
-                    className={`mt-8 block rounded-xl px-4 py-3 text-center text-sm font-semibold transition-colors ${
-                      featured ? 'bg-[#087F5B] text-white hover:bg-[#06674A]' : 'border border-slate-300 text-slate-800 hover:bg-slate-50'
-                    }`}
-                  >
-                    Start {trialDays}-day free trial
-                  </MarketingLink>
-                </article>
-              </Reveal>
-            );
-          })}
-        </div>
-        )}
+        <PublicPlans onSelect={planCode => open('Book a demo', { planCode })} />
         <p className="mt-8 text-center text-sm text-slate-500">
           Already a customer?{' '}
           <MarketingLink to="/subscription" onNavigate={onNavigate} className="font-semibold text-[#087F5B] hover:underline">

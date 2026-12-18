@@ -516,7 +516,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
               type="button"
               disabled={paying}
               onClick={() => void handlePaySubscription()}
-              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-red-700 hover:bg-red-800 disabled:opacity-60 rounded-lg cursor-pointer shrink-0"
+              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-red-700 hover:bg-red-800 disabled:control-inverse-muted rounded-lg cursor-pointer shrink-0"
             >
               {paying ? 'Opening Checkout...' : `Pay ${formatCurrency(payableAmountInr)} Now`}
             </button>
@@ -544,7 +544,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
               type="button"
               disabled={paying}
               onClick={() => void handlePaySubscription()}
-              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 disabled:opacity-60 rounded-lg cursor-pointer shrink-0"
+              className="px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 disabled:control-inverse-muted rounded-lg cursor-pointer shrink-0"
             >
               {paying ? 'Retrying...' : 'Retry Payment'}
             </button>
@@ -699,7 +699,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
                     type="button"
                     disabled={paying || authorizingMandate || loadingBilling || !gatewayInfo?.onlinePaymentAvailable}
                     onClick={() => void handlePaySubscription()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-50 rounded-lg cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:control-inverse-muted rounded-lg cursor-pointer"
                   >
                     {paying ? (
                       <>
@@ -719,7 +719,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
                       type="button"
                       disabled={paying || authorizingMandate || loadingBilling || !gatewayInfo?.onlinePaymentAvailable}
                       onClick={() => void handleEnableAutoPayMandate()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[42px] text-xs font-semibold text-[#172B4D] bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-50 rounded-lg cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[42px] text-xs font-semibold text-[#172B4D] bg-white border border-slate-300 hover:bg-slate-100 disabled:control-muted rounded-lg cursor-pointer"
                     >
                       {authorizingMandate ? (
                         <>
@@ -740,7 +740,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
                       type="button"
                       disabled={syncingMandate}
                       onClick={() => void handleSyncMandateStatus()}
-                      className="inline-flex items-center gap-1.5 px-3 py-2.5 min-h-[42px] text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-50 rounded-lg cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2.5 min-h-[42px] text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 disabled:control-muted rounded-lg cursor-pointer"
                       title={`Razorpay Subscription: ${subInfo.providerSubscriptionId}`}
                     >
                       {syncingMandate ? (
@@ -774,7 +774,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
                     type="button"
                     disabled={cancelling}
                     onClick={() => void handleCancelOrResume('RESUME')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[42px] text-xs font-semibold text-[#087F5B] bg-white border border-emerald-300 hover:bg-emerald-50 rounded-lg cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[42px] text-xs font-semibold text-[#087F5B] bg-white border border-emerald-300 hover:bg-emerald-50 rounded-lg cursor-pointer disabled:control-muted"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     Resume Auto-Renew
@@ -784,7 +784,7 @@ export const RestaurantSubscriptionView: React.FC<RestaurantSubscriptionViewProp
                     type="button"
                     disabled={cancelling}
                     onClick={() => void handleCancelOrResume('CANCEL_AT_PERIOD_END')}
-                    className="px-3.5 py-2.5 min-h-[42px] text-xs font-semibold text-red-700 bg-white border border-red-200 hover:bg-red-50 rounded-lg cursor-pointer disabled:opacity-50"
+                    className="px-3.5 py-2.5 min-h-[42px] text-xs font-semibold text-red-700 bg-white border border-red-200 hover:bg-red-50 rounded-lg cursor-pointer disabled:control-muted"
                   >
                     Cancel Subscription
                   </button>

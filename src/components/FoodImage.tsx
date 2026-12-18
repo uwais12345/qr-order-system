@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { UtensilsCrossed } from 'lucide-react';
-import { getOptimizedMediaUrl, type MediaImagePreset } from '../services/mediaUpload';
+import { responsiveMedia, type MediaImagePreset } from '../services/mediaUpload';
 
 interface FoodImageProps {
   src?: string;
@@ -9,17 +9,20 @@ interface FoodImageProps {
   preset?: Exclude<MediaImagePreset, 'avatar'>;
   priority?: boolean;
   compact?: boolean;
+  sizes?: string;
 }
 
-export const FoodImage: React.FC<FoodImageProps> = ({
+export const FoodImage: React.FC<FoodImageProps> = React.memo(({
   src,
   alt,
   className = '',
   preset = 'card',
   priority = false,
   compact = false,
+  sizes = 'auto, (min-width: 1280px) 25vw, (min-width: 1024px) 50vw, 100vw',
 }) => {
-  const optimizedSrc = getOptimizedMediaUrl(src, preset);
+  const image = responsiveMedia(src, preset, sizes);
+  const optimizedSrc = image.src;
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -49,13 +52,13 @@ export const FoodImage: React.FC<FoodImageProps> = ({
 
   return (
     <img
-      src={optimizedSrc}
+      {...image}
       alt={alt}
       referrerPolicy="no-referrer"
       loading={priority ? 'eager' : 'lazy'}
-      decoding={priority ? 'sync' : 'async'}
+      decoding="async"
       onError={() => setFailed(true)}
       className={`object-cover ${className}`}
     />
   );
-};
+});

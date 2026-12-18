@@ -431,7 +431,7 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
                   disabled={!canEnableOnline || submitting}
                   checked={isOnlineEnabled}
                   onChange={(e) => void handleToggleOnlinePayment(e.target.checked)}
-                  className="mt-1 w-5 h-5 rounded border-slate-300 accent-[#087F5B] shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                  className="mt-1 w-5 h-5 rounded border-slate-300 accent-[#087F5B] shrink-0 cursor-pointer disabled:control-muted"
                 />
               ) : (
                 <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-[#087F5B]">
@@ -510,7 +510,7 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
                   type="button"
                   disabled={submitting}
                   onClick={handleDisconnect}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-600 bg-white hover:bg-red-600 hover:text-white border border-red-200 hover:border-red-600 rounded-lg cursor-pointer self-start transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-600 bg-white hover:bg-red-50 hover:text-red-800 border border-red-200 hover:border-red-600 rounded-lg cursor-pointer self-start transition-colors"
                 >
                   <Unlink className="w-3.5 h-3.5" />
                   Disconnect
@@ -772,7 +772,7 @@ export const PaymentSettingsSection: React.FC<PaymentSettingsSectionProps> = ({
               type="button"
               disabled={submitting}
               onClick={handleConnectSubmit}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:control-inverse-muted rounded-lg cursor-pointer"
             >
               {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               {submitting ? 'Submitting to Razorpay...' : 'Submit Onboarding to Razorpay'}

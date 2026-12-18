@@ -187,7 +187,6 @@ export const CustomerOrderTrackingView: React.FC<CustomerOrderTrackingViewProps>
               <motion.button
                 type="button"
                 onClick={onBrowseMenu}
-                whileHover={reducedMotion ? undefined : { scale: 1.03 }}
                 whileTap={reducedMotion ? undefined : { scale: 0.97 }}
                 transition={{ duration: 0.14 }}
                 className="inline-flex items-center gap-2 px-6 py-3 bg-[#087F5B] hover:bg-[#06674A] text-white text-[14px] font-semibold rounded-full shadow-md cursor-pointer transition-colors"
@@ -520,7 +519,7 @@ export const CustomerOrderTrackingView: React.FC<CustomerOrderTrackingViewProps>
                     type="button"
                     disabled={retryingOrderId === selectedOrder.id}
                     onClick={() => onRetryOnlinePayment(selectedOrder)}
-                    className="w-full sm:w-auto inline-flex items-center justify-center min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-xl cursor-pointer disabled:opacity-50 transition-colors"
+                    className="w-full sm:w-auto inline-flex items-center justify-center min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-xl cursor-pointer disabled:control-inverse-muted transition-colors"
                   >
                     {retryingOrderId === selectedOrder.id
                       ? 'Opening Razorpay...'

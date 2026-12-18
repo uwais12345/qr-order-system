@@ -170,17 +170,17 @@ export const toastVariants = {
 };
 
 export const cardHoverProps = {
-  whileHover: { y: -2, transition: { duration: MOTION_DURATIONS.fast, ease: [0.22, 1, 0.36, 1] as [number, number, number, number] } },
+  whileHover: { y: -1, transition: { duration: MOTION_DURATIONS.fast, ease: [0.22, 1, 0.36, 1] as [number, number, number, number] } },
   whileTap: { scale: 0.99, transition: { duration: MOTION_DURATIONS.instant } },
 };
 
 export const buttonPressProps = {
-  whileHover: { scale: 1.015, transition: { duration: MOTION_DURATIONS.fast } },
+  whileHover: { y: -1, transition: { duration: MOTION_DURATIONS.fast } },
   whileTap: { scale: 0.97, transition: { duration: MOTION_DURATIONS.instant } },
 };
 
 export const chipPressProps = {
-  whileHover: { scale: 1.04 },
+  whileHover: { y: -1, transition: { duration: MOTION_DURATIONS.fast } },
   whileTap: { scale: 0.95 },
   transition: { duration: MOTION_DURATIONS.fast, ease: [0.22, 1, 0.36, 1] as [number, number, number, number] },
 };
