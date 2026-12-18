@@ -64,11 +64,13 @@ router.post(
 );
 router.get(
   '/invite/:inviteToken',
+  loginLimiter,
   validateRequest({ params: inviteParamsSchema }),
   getInviteDetailsHandler
 );
 router.post(
   '/accept-invite',
+  loginLimiter,
   validateRequest({ body: acceptInviteSchema }),
   acceptInviteHandler
 );

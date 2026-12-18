@@ -64,3 +64,34 @@ test('portal path matching does not treat similarly prefixed customer paths as a
   assert.equal(isPortalRoutePath('/super-admin/dashboard', 'super-admin'), true);
   assert.equal(isPortalRoutePath('/super-administer', 'super-admin'), false);
 });
+
+test('public marketing and SaaS system routes resolve without conflicting with portals', async () => {
+  const { resolveAppRoute } = await import('./portalRoutes');
+  assert.deepEqual(resolveAppRoute('/'), { kind: 'marketing', page: 'home' });
+  assert.deepEqual(resolveAppRoute('/how-it-works/'), { kind: 'marketing', page: 'howItWorks' });
+  assert.deepEqual(resolveAppRoute('/pricing'), { kind: 'marketing', page: 'pricing' });
+  assert.deepEqual(resolveAppRoute('/book-demo'), { kind: 'book-demo' });
+  assert.deepEqual(resolveAppRoute('/book-demo/success'), { kind: 'book-demo-success' });
+  assert.deepEqual(resolveAppRoute('/login'), { kind: 'login' });
+  assert.deepEqual(resolveAppRoute('/activate-account'), { kind: 'activate-account' });
+  assert.deepEqual(resolveAppRoute('/subscription'), { kind: 'billing', view: 'subscription' });
+  assert.deepEqual(resolveAppRoute('/subscription-expired'), { kind: 'billing', view: 'expired' });
+  assert.deepEqual(resolveAppRoute('/payment-success'), { kind: 'billing', view: 'success' });
+  assert.deepEqual(resolveAppRoute('/payment-failed'), { kind: 'billing', view: 'failed' });
+  assert.deepEqual(resolveAppRoute('/restaurant/dashboard'), { kind: 'restaurant' });
+  assert.deepEqual(resolveAppRoute('/super-admin/demo-requests'), { kind: 'super-admin' });
+  assert.deepEqual(resolveAppRoute('/restaurants'), { kind: 'not-found' });
+  assert.deepEqual(resolveAppRoute('/does-not-exist'), { kind: 'not-found' });
+});
+
+test('super-admin demo request and payments sections resolve', () => {
+  assert.deepEqual(getSuperAdminRoute('/super-admin/demo-requests'), {
+    section: 'demoRequests',
+    restaurantId: null,
+  });
+  assert.deepEqual(getSuperAdminRoute('/super-admin/payments'), {
+    section: 'payments',
+    restaurantId: null,
+  });
+  assert.equal(getSuperAdminSectionPath('demoRequests'), '/super-admin/demo-requests');
+});

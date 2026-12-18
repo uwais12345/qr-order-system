@@ -1,13 +1,15 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'motion/react';
 import { parseTableQrRoute } from './domain/serveqrLogic';
-import { isPortalRoutePath } from './domain/portalRoutes';
+import { resolveAppRoute, type AppRoute } from './domain/portalRoutes';
 import { ServeQRProvider, useServeQR } from './store/ServeQRStore';
 import { ConfirmProvider } from './components/common/ConfirmDialog';
 import { NotificationProvider } from './components/common/NotificationProvider';
 import { AppErrorBoundary } from './components/common/AppErrorBoundary';
 import { PwaRuntimeProvider } from './components/pwa/PwaRuntime';
-import { PortalLanding } from './views/PortalLanding';
+import { MarketingSite } from './views/marketing/MarketingSite';
+import { BookDemoPage, BookDemoSuccessPage } from './views/marketing/BookDemoPage';
+import { NotFoundPage } from './views/marketing/NotFoundPage';
 import { adminPageTransitionVariants, customerPageTransitionVariants } from './components/common/motionTokens';
 import { AdminWorkspaceSkeleton, AuthLoginSkeleton, CustomerMenuSkeleton } from './components/common/PortalSkeletons';
 
@@ -18,7 +20,14 @@ const loadRestaurantOwnerModule = () =>
 const loadCustomerOrderApp = () =>
   import('./views/customer/CustomerOrderApp').then((m) => ({ default: m.CustomerOrderApp }));
 
+const loadActivateAccountPage = () =>
+  import('./views/saas/ActivateAccountPage').then((m) => ({ default: m.ActivateAccountPage }));
+const loadBillingPortal = () =>
+  import('./views/saas/BillingPortal').then((m) => ({ default: m.BillingPortal }));
+
 const SuperAdminModule = React.lazy(loadSuperAdminModule);
+const ActivateAccountPage = React.lazy(loadActivateAccountPage);
+const BillingPortal = React.lazy(loadBillingPortal);
 const RestaurantOwnerModule = React.lazy(loadRestaurantOwnerModule);
 const CustomerOrderApp = React.lazy(loadCustomerOrderApp);
 
@@ -91,31 +100,19 @@ const ServeQRRouter: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, []);
 
-  // Restore authenticated portal or enforce role-based entry when landing on shared root "/"
+  const qrRoute = parseTableQrRoute(loc.pathname, loc.search);
+  const appRoute: AppRoute | null = qrRoute ? null : resolveAppRoute(loc.pathname);
+
+  // `/login` is the public alias for the restaurant owner sign-in. `/` always shows the marketing
+  // site — signed-in users are never auto-redirected away from it.
   useEffect(() => {
-    if (loc.pathname !== '/' || authChecking) return;
-    if (auth.superAdminLoggedIn) {
-      navigate('/super-admin/dashboard', { replace: true });
-      return;
+    if (appRoute?.kind === 'login') {
+      navigate(auth.restaurantOwnerLoggedIn ? '/restaurant/dashboard' : '/restaurant/login', { replace: true });
     }
-    if (auth.restaurantOwnerLoggedIn) {
-      navigate('/restaurant/dashboard', { replace: true });
-      return;
-    }
-    let allowPortalLanding = false;
-    try {
-      allowPortalLanding = window.sessionStorage.getItem('serveqr_sa_portal_access') === '1';
-    } catch {
-      allowPortalLanding = false;
-    }
-    if (!allowPortalLanding) {
-      navigate('/restaurant/login', { replace: true });
-    }
-  }, [auth.restaurantOwnerLoggedIn, auth.superAdminLoggedIn, authChecking, loc.pathname, navigate]);
+  }, [appRoute?.kind, auth.restaurantOwnerLoggedIn, navigate]);
 
   const renderRoute = () => {
-    // 1. Customer QR Ordering route: /menu/:slug?table=T01
-    const qrRoute = parseTableQrRoute(loc.pathname, loc.search);
+    // 1. Customer QR Ordering route: /menu/:slug?table=T01 (unchanged, matched first)
     if (qrRoute) {
       const params = new URLSearchParams(loc.search);
       return (
@@ -130,65 +127,76 @@ const ServeQRRouter: React.FC = () => {
         </Suspense>
       );
     }
+    if (!appRoute) return null;
 
-    // 2. Super Admin workspace routes: /super-admin*
-    if (isPortalRoutePath(loc.pathname, 'super-admin')) {
-      const adminFallback =
-        !loc.pathname.includes('/login') && hasStaffSessionHint() ? (
-          <AdminWorkspaceSkeleton />
-        ) : (
-          <AuthLoginSkeleton />
+    switch (appRoute.kind) {
+      // 2. Super Admin workspace: /super-admin* (auth enforced inside the module + backend)
+      case 'super-admin': {
+        const adminFallback =
+          !loc.pathname.includes('/login') && hasStaffSessionHint() ? (
+            <AdminWorkspaceSkeleton />
+          ) : (
+            <AuthLoginSkeleton />
+          );
+        return (
+          <Suspense fallback={adminFallback}>
+            <SuperAdminModule pathname={loc.pathname} onNavigate={navigate} />
+          </Suspense>
         );
-      return (
-        <Suspense fallback={adminFallback}>
-          <SuperAdminModule pathname={loc.pathname} onNavigate={navigate} />
-        </Suspense>
-      );
-    }
+      }
 
-    // 3. Restaurant Owner workspace routes: /restaurant*
-    if (isPortalRoutePath(loc.pathname, 'restaurant')) {
-      const restaurantFallback =
-        !loc.pathname.includes('/login') && hasStaffSessionHint() ? (
-          <AdminWorkspaceSkeleton colorScheme="restaurant" />
-        ) : (
-          <AuthLoginSkeleton />
+      // 3. Restaurant workspace: /restaurant* (auth + subscription gate inside the module + backend)
+      case 'restaurant': {
+        const restaurantFallback =
+          !loc.pathname.includes('/login') && hasStaffSessionHint() ? (
+            <AdminWorkspaceSkeleton colorScheme="restaurant" />
+          ) : (
+            <AuthLoginSkeleton />
+          );
+        return (
+          <Suspense fallback={restaurantFallback}>
+            <RestaurantOwnerModule pathname={loc.pathname} onNavigate={navigate} />
+          </Suspense>
         );
-      return (
-        <Suspense fallback={restaurantFallback}>
-          <RestaurantOwnerModule pathname={loc.pathname} onNavigate={navigate} />
-        </Suspense>
-      );
-    }
+      }
 
-    // 4. Default ServeQR Portal Entry (only Super Admin post-logout may view PortalLanding; others redirect)
-    let allowPortalLanding = false;
-    try {
-      allowPortalLanding = window.sessionStorage.getItem('serveqr_sa_portal_access') === '1';
-    } catch {
-      allowPortalLanding = false;
-    }
-    if (authChecking || auth.superAdminLoggedIn || auth.restaurantOwnerLoggedIn || !allowPortalLanding) {
-      return (
-        <AdminWorkspaceSkeleton
-          colorScheme={auth.restaurantOwnerLoggedIn || !allowPortalLanding ? 'restaurant' : undefined}
-        />
-      );
-    }
+      // 4. Public marketing site
+      case 'marketing':
+        return <MarketingSite page={appRoute.page} pathname={loc.pathname} onNavigate={navigate} />;
+      case 'book-demo':
+        return <BookDemoPage pathname={loc.pathname} onNavigate={navigate} />;
+      case 'book-demo-success':
+        return <BookDemoSuccessPage pathname={loc.pathname} onNavigate={navigate} />;
 
-    return <PortalLanding onNavigate={navigate} />;
+      // 5. SaaS system routes
+      case 'login':
+        return <AuthLoginSkeleton />;
+      case 'activate-account':
+        return (
+          <Suspense fallback={<AuthLoginSkeleton />}>
+            <ActivateAccountPage onNavigate={navigate} />
+          </Suspense>
+        );
+      case 'billing':
+        return (
+          <Suspense fallback={<AdminWorkspaceSkeleton colorScheme="restaurant" />}>
+            <BillingPortal view={appRoute.view} search={loc.search} onNavigate={navigate} />
+          </Suspense>
+        );
+
+      default:
+        return <NotFoundPage pathname={loc.pathname} onNavigate={navigate} />;
+    }
   };
 
-  const routeKey = loc.pathname.startsWith('/menu')
+  const routeKey = qrRoute
     ? 'menu'
-    : isPortalRoutePath(loc.pathname, 'super-admin')
-    ? 'super-admin'
-    : isPortalRoutePath(loc.pathname, 'restaurant')
-    ? 'restaurant'
-    : 'portal';
+    : appRoute?.kind === 'billing'
+    ? `billing-${appRoute.view}`
+    : appRoute?.kind ?? 'unknown';
 
-  const isCustomerRoute = loc.pathname.startsWith('/menu');
-  const isSuperAdminRoute = isPortalRoutePath(loc.pathname, 'super-admin');
+  const isCustomerRoute = Boolean(qrRoute);
+  const isSuperAdminRoute = appRoute?.kind === 'super-admin';
   const routeVariants =
     reducedMotion || !isCustomerRoute
       ? adminPageTransitionVariants

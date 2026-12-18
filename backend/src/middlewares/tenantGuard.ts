@@ -8,6 +8,13 @@ interface RequireTenantOptions {
   allowedRoles?: RestaurantRole[];
   enforceActiveSubscription?: boolean;
   requireActiveRestaurant?: boolean;
+  /**
+   * SaaS lifecycle: by default every restaurant-scoped staff request requires a current
+   * subscription (FREE_TRIAL or ACTIVE within its validity window). Set this only on routes
+   * that must keep working after expiry — billing/subscription, restaurant profile (for the
+   * expired screen) and subscription access state. Super Admin always bypasses.
+   */
+  allowLapsedSubscription?: boolean;
 }
 
 export function requireTenant(options: RequireTenantOptions = {}) {
@@ -15,6 +22,7 @@ export function requireTenant(options: RequireTenantOptions = {}) {
     allowedRoles,
     enforceActiveSubscription = false,
     requireActiveRestaurant = false,
+    allowLapsedSubscription = false,
   } = options;
 
   return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
@@ -118,6 +126,19 @@ export function requireTenant(options: RequireTenantOptions = {}) {
       ) {
         throw new ForbiddenError(
           `Restaurant is ${String(restaurant.status).toLowerCase()}; operational actions are disabled.`
+        );
+      }
+
+      // 7a. Subscription lifecycle gate: expired/cancelled tenants keep their data but lose
+      // dashboard operations until a verified payment reactivates the subscription.
+      if (!allowLapsedSubscription && !isSubscriptionActive) {
+        throw new SubscriptionInactiveError(
+          'Your Buffet QR subscription is not active. Please renew your subscription to continue.',
+          {
+            code: 'SUBSCRIPTION_REQUIRED',
+            subscriptionStatus: activeSub?.status ?? null,
+            subscriptionEndsAt: activeSub?.endsAt ? new Date(activeSub.endsAt).toISOString() : null,
+          }
         );
       }
 

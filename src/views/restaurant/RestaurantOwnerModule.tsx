@@ -1,11 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Lock, ShieldCheck } from 'lucide-react';
+import { CalendarClock, Lock, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import {
   resolveAuthenticatedRestaurantWorkspace,
   scopeOrdersByRestaurant,
 } from '../../domain/serveqrLogic';
-import { getRestaurantSection, getRestaurantSectionPath } from '../../domain/portalRoutes';
+import {
+  getRestaurantSection,
+  getRestaurantSectionPath,
+  isRestaurantSectionAllowedWhenLapsed,
+  SAAS_ROUTE_PATHS,
+} from '../../domain/portalRoutes';
+import { formatAccessDate, useSubscriptionAccess } from '../../hooks/useSubscriptionAccess';
 import { useServeQR } from '../../store/ServeQRStore';
 import { ServeQRLogo } from '../../components/ServeQRLogo';
 import { adminPageTransitionVariants } from '../../components/common/motionTokens';
@@ -29,7 +35,7 @@ import { AUTH_FEEDBACK_DURATION_MS } from '../authFeedback';
 
 interface RestaurantOwnerModuleProps {
   pathname: string;
-  onNavigate: (path: string) => void;
+  onNavigate: (path: string, options?: { replace?: boolean }) => void;
 }
 
 export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
@@ -76,6 +82,18 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
       if (logoutTimerRef.current) clearTimeout(logoutTimerRef.current);
     };
   }, []);
+
+  // Subscription lifecycle (trial / active / expired). The backend enforces access with HTTP 402;
+  // this only routes lapsed tenants to the standalone billing portal and shows renewal reminders.
+  const { access: subscriptionAccess } = useSubscriptionAccess(
+    auth.restaurantOwnerLoggedIn && !loginPending ? auth.restaurantId : null
+  );
+  const subscriptionLapsed = Boolean(subscriptionAccess && !subscriptionAccess.accessAllowed);
+
+  useEffect(() => {
+    if (!subscriptionLapsed || isRestaurantSectionAllowedWhenLapsed(section)) return;
+    onNavigate(SAAS_ROUTE_PATHS.subscriptionExpired, { replace: true });
+  }, [onNavigate, section, subscriptionLapsed]);
 
   const restaurant = auth.restaurantOwnerLoggedIn
     ? resolveAuthenticatedRestaurantWorkspace(state.restaurants, auth.restaurantId, backendMode)
@@ -288,9 +306,17 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
       o.status === 'Ready'
   ).length;
 
+  if (subscriptionLapsed && !isRestaurantSectionAllowedWhenLapsed(section)) {
+    // Redirect to /subscription-expired is in flight; avoid flashing operational screens.
+    return <AdminWorkspaceSkeleton colorScheme="restaurant" />;
+  }
+
   const isKitchenStaff = auth.staffRole === 'KITCHEN';
   const effectiveSection: RestaurantSection =
     isKitchenStaff && !['kds', 'orders', 'menu'].includes(section) ? 'kds' : section;
+
+  const reminder =
+    subscriptionAccess?.accessAllowed && subscriptionAccess.showReminder ? subscriptionAccess : null;
 
   return (
     <RestaurantLayout
@@ -314,6 +340,35 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
       }}
       onGoHome={() => navigateToSection('dashboard')}
     >
+      {reminder && (
+        <div
+          role="status"
+          className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900"
+        >
+          <div className="flex items-center gap-2">
+            <CalendarClock className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+            <span>
+              {reminder.isTrial ? 'Your free trial' : 'Your subscription'}{' '}
+              {reminder.daysRemaining === 0
+                ? 'ends today'
+                : `ends in ${reminder.daysRemaining ?? '—'} day${reminder.daysRemaining === 1 ? '' : 's'}`}{' '}
+              ({formatAccessDate(reminder.endsAt ?? reminder.trialEndsAt)}).{' '}
+              {reminder.canManageBilling
+                ? 'Choose a plan to keep your workspace running without interruption.'
+                : 'Ask the restaurant owner to renew the subscription.'}
+            </span>
+          </div>
+          {reminder.canManageBilling && (
+            <button
+              type="button"
+              onClick={() => onNavigate(SAAS_ROUTE_PATHS.subscription)}
+              className="shrink-0 rounded-lg bg-[#161412] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0E0D0C] cursor-pointer"
+            >
+              {reminder.isTrial ? 'Choose a plan' : 'Renew now'}
+            </button>
+          )}
+        </div>
+      )}
       <motion.div
         key={effectiveSection}
         variants={adminPageTransitionVariants}

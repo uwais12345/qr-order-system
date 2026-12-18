@@ -8,7 +8,21 @@ import {
   getTokenExpiryDate,
   verifyRefreshToken,
 } from '../../utils/jwt.js';
-import { BadRequestError, NotFoundError, TooManyRequestsError, UnauthorizedError } from '../../utils/errors.js';
+import {
+  AppError,
+  BadRequestError,
+  NotFoundError,
+  TooManyRequestsError,
+  UnauthorizedError,
+} from '../../utils/errors.js';
+import {
+  appUrls,
+  isHashedActivationTokenFormat,
+  resolveStoredInviteToken,
+} from '../../utils/activationToken.js';
+import { logger } from '../../utils/logger.js';
+import { sendTransactionalEmail } from '../notifications/email.service.js';
+import { EMAIL_TYPES, welcomeActivatedEmail } from '../notifications/email.templates.js';
 import { recordAuditLog } from '../../utils/audit.js';
 import { realtimeEmitter } from '../../realtime/realtimeEmitter.js';
 import { otpService } from '../otp/otp.service.js';
@@ -24,6 +38,16 @@ import {
   ConfirmPasswordResetInput,
   LoginInput,
 } from './auth.schema.js';
+
+class ActivationLinkExpiredError extends AppError {
+  constructor() {
+    super(
+      'This activation link has expired. Please contact Buffet QR support or ask your account manager to send a new link.',
+      410,
+      { code: 'ACTIVATION_LINK_EXPIRED' }
+    );
+  }
+}
 
 export class AuthService {
   private async issueSessionTokens(user: {
@@ -509,7 +533,7 @@ export class AuthService {
 
   async getInviteDetails(inviteToken: string) {
     const restaurant = await prisma.restaurant.findUnique({
-      where: { inviteToken: inviteToken.trim() },
+      where: { inviteToken: resolveStoredInviteToken(inviteToken) },
       include: {
         memberships: {
           where: { role: RestaurantRole.OWNER, status: 'ACTIVE' },
@@ -524,6 +548,9 @@ export class AuthService {
     if (!restaurant || restaurant.inviteSetupCompleted || !ownerUser || ownerUser.status !== 'ACTIVE') {
       throw new NotFoundError('Onboarding invitation link is invalid or has already been completed.');
     }
+    if (restaurant.inviteTokenExpiresAt && restaurant.inviteTokenExpiresAt <= new Date()) {
+      throw new ActivationLinkExpiredError();
+    }
 
     return {
       restaurantId: restaurant.id,
@@ -531,12 +558,14 @@ export class AuthService {
       restaurantName: restaurant.name,
       ownerName: ownerUser.displayName,
       ownerEmail: ownerUser.email,
+      expiresAt: restaurant.inviteTokenExpiresAt?.toISOString() ?? null,
     };
   }
 
   async acceptInvite(input: AcceptInviteInput) {
+    const storedToken = resolveStoredInviteToken(input.inviteToken);
     const restaurant = await prisma.restaurant.findUnique({
-      where: { inviteToken: input.inviteToken.trim() },
+      where: { inviteToken: storedToken },
       include: {
         memberships: {
           where: { role: RestaurantRole.OWNER, status: 'ACTIVE' },
@@ -552,6 +581,10 @@ export class AuthService {
       },
     });
 
+    if (restaurant?.inviteTokenExpiresAt && restaurant.inviteTokenExpiresAt <= new Date()) {
+      throw new ActivationLinkExpiredError();
+    }
+
     const ownerMembership = restaurant?.memberships?.[0];
     const ownerUser = ownerMembership?.user;
     if (!restaurant || restaurant.inviteSetupCompleted || !ownerUser || ownerUser.status !== 'ACTIVE') {
@@ -560,8 +593,19 @@ export class AuthService {
 
     const passwordHash = await hashPassword(input.newPassword);
     const shouldActivateRestaurant = restaurant.accountStatus === 'SETUP_PENDING';
+    // Hashed activation links are single-use: the stored digest is cleared on success.
+    const isSingleUseActivationLink = isHashedActivationTokenFormat(input.inviteToken);
 
     await prisma.$transaction(async (tx) => {
+      // Conditional claim: a concurrent second submission of the same link cannot also succeed.
+      const claimed = await tx.restaurant.updateMany({
+        where: { id: restaurant.id, inviteToken: storedToken, inviteSetupCompleted: false },
+        data: { inviteSetupCompleted: true },
+      });
+      if (claimed.count !== 1) {
+        throw new NotFoundError('Onboarding invitation link is invalid or has already been completed.');
+      }
+
       await tx.user.update({
         where: { id: ownerUser.id },
         data: { passwordHash },
@@ -570,6 +614,7 @@ export class AuthService {
       await tx.restaurant.update({
         where: { id: restaurant.id },
         data: {
+          ...(isSingleUseActivationLink ? { inviteToken: null, inviteTokenExpiresAt: null } : {}),
           inviteSetupCompleted: true,
           mustChangePassword: false,
           ...(shouldActivateRestaurant
@@ -589,6 +634,21 @@ export class AuthService {
     });
 
     const tokens = await this.issueSessionTokens(ownerUser);
+
+    const latestSub = restaurant.subscriptions?.[0] ?? null;
+    void sendTransactionalEmail({
+      type: EMAIL_TYPES.WELCOME_ACTIVATED,
+      to: ownerUser.email,
+      email: welcomeActivatedEmail({
+        ownerName: ownerUser.displayName,
+        restaurantName: restaurant.name,
+        restaurantPublicId: restaurant.publicId ?? restaurant.id,
+        dashboardUrl: appUrls.restaurantDashboard(),
+        trialEndsAt: latestSub?.status === 'TRIAL' ? latestSub.endsAt : null,
+      }),
+      restaurantId: restaurant.id,
+      dedupeKey: `WELCOME_ACTIVATED:${restaurant.id}:${ownerUser.id}`,
+    }).catch((err) => logger.error({ err: err instanceof Error ? err.message : err }, 'Welcome email dispatch failed'));
 
     return {
       tokens,

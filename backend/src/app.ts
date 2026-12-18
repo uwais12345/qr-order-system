@@ -27,6 +27,7 @@ import {
   billingWebhookRouter,
   restaurantBillingRouter,
 } from './modules/billing/billing.routes.js';
+import { adminDemoRequestRouter, publicRouter } from './modules/demo/demo.routes.js';
 
 export function createApp() {
   const app = express();
@@ -133,6 +134,8 @@ export function createApp() {
 
   // 6. Mount API Routes
   app.use(`${env.API_PREFIX}/auth`, authLimiter, authRoutes);
+  app.use(`${env.API_PREFIX}/public`, publicRouter);
+  app.use(`${env.API_PREFIX}/super-admin/demo-requests`, adminDemoRequestRouter);
   app.use(`${env.API_PREFIX}/super-admin`, superAdminRoutes);
   app.use(`${env.API_PREFIX}/billing/admin`, adminBillingRouter);
   app.use(`${env.API_PREFIX}/restaurants/:restaurantId/billing`, restaurantBillingRouter);

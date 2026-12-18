@@ -5,6 +5,7 @@ import { createApp } from './app.js';
 import { logger } from './utils/logger.js';
 import { createProcessLifecycle } from './utils/processLifecycle.js';
 import { initRealtime } from './realtime/realtimeEmitter.js';
+import { startSubscriptionScheduler } from './modules/subscription-lifecycle/lifecycle.scheduler.js';
 
 assertSingleNodeRuntime(process.env);
 
@@ -16,6 +17,8 @@ server.listen(env.PORT, () => {
   logger.info(`🚀 ServeQR Backend + Socket.IO running on http://localhost:${env.PORT}${env.API_PREFIX}`);
 });
 
+const stopSubscriptionScheduler = startSubscriptionScheduler();
+
 const lifecycle = createProcessLifecycle({
   closeIo: () =>
     new Promise<void>((resolve) => {
@@ -23,6 +26,7 @@ const lifecycle = createProcessLifecycle({
     }),
   closeServer: () =>
     new Promise<void>((resolve, reject) => {
+      stopSubscriptionScheduler();
       server.close((err) => (err ? reject(err) : resolve()));
     }),
   disconnectDb: () => prisma.$disconnect(),

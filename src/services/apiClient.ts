@@ -104,6 +104,32 @@ function notifyStaffAuthInvalidated(): void {
   }
 }
 
+const SUBSCRIPTION_REQUIRED_EVENT = 'buffetqr:subscription-required';
+
+function notifySubscriptionRequired(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent(SUBSCRIPTION_REQUIRED_EVENT));
+  } catch {
+    // ignore environments without CustomEvent
+  }
+}
+
+/** Fires when the backend reports the tenant's subscription has lapsed (HTTP 402 SUBSCRIPTION_REQUIRED). */
+export function subscribeSubscriptionRequired(listener: () => void): () => void {
+  if (typeof window === 'undefined') return () => undefined;
+  window.addEventListener(SUBSCRIPTION_REQUIRED_EVENT, listener);
+  return () => window.removeEventListener(SUBSCRIPTION_REQUIRED_EVENT, listener);
+}
+
+export function isSubscriptionRequiredError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.statusCode === 402 &&
+    (error.details as { code?: string } | undefined)?.code === 'SUBSCRIPTION_REQUIRED'
+  );
+}
+
 export const tokenStore = {
   getStaffAccessToken: () =>
     getStorageItem(typeof window !== 'undefined' ? window.localStorage : undefined, STAFF_ACCESS_KEY),
@@ -284,6 +310,12 @@ async function requestJson<T>(
   }
 
   if (!response.ok || !envelope?.success) {
+    if (response.status === 402 && authMode === 'staff') {
+      const details = envelope?.error?.details as { code?: string } | undefined;
+      if (details?.code === 'SUBSCRIPTION_REQUIRED') {
+        notifySubscriptionRequired();
+      }
+    }
     throw new ApiError(
       getSafeClientErrorMessage(response.status, envelope),
       response.status,
@@ -361,6 +393,7 @@ export const serveqrApi = {
         restaurantName: string;
         ownerName: string;
         ownerEmail: string;
+        expiresAt?: string | null;
       }>(`/auth/invite/${encodeURIComponent(inviteToken)}`, { authMode: 'none' }),
     async acceptInvite(inviteToken: string, newPassword: string) {
       const data = await requestJson<{
@@ -1181,4 +1214,154 @@ export const serveqrApi = {
         `/restaurants/${encodeURIComponent(restaurantId)}/billing/invoices/${encodeURIComponent(invoiceNumber)}`
       ),
   },
+
+  saas: {
+    getPublicPlans: () =>
+      requestJson<PublicPlanCatalogDto>('/public/plans', { authMode: 'none' }),
+    submitDemoRequest: (payload: DemoRequestPayload) =>
+      requestJson<{ referenceCode: string; status: string; createdAt: string; duplicate?: boolean }>(
+        '/public/demo-requests',
+        { method: 'POST', authMode: 'none', body: JSON.stringify(payload) }
+      ),
+    getSubscriptionAccess: (restaurantId: string) =>
+      requestJson<SubscriptionAccessDto>(
+        `/restaurants/${encodeURIComponent(restaurantId)}/subscription-access`
+      ),
+    listDemoRequests: (query: { status?: DemoRequestStatus; search?: string; page?: number; pageSize?: number } = {}) => {
+      const params = new URLSearchParams();
+      if (query.status) params.set('status', query.status);
+      if (query.search) params.set('search', query.search);
+      if (query.page) params.set('page', String(query.page));
+      if (query.pageSize) params.set('pageSize', String(query.pageSize));
+      const q = params.toString();
+      return requestJson<DemoRequestListDto>(`/super-admin/demo-requests${q ? `?${q}` : ''}`);
+    },
+    getDemoRequest: (id: string) =>
+      requestJson<DemoRequestDto>(`/super-admin/demo-requests/${encodeURIComponent(id)}`),
+    updateDemoRequestNotes: (id: string, internalNotes: string) =>
+      requestJson<DemoRequestDto>(`/super-admin/demo-requests/${encodeURIComponent(id)}/notes`, {
+        method: 'PATCH',
+        body: JSON.stringify({ internalNotes }),
+      }),
+    approveDemoRequest: (
+      id: string,
+      payload: { restaurantName?: string; slug?: string; internalNotes?: string } = {}
+    ) =>
+      requestJson<DemoApprovalResultDto>(`/super-admin/demo-requests/${encodeURIComponent(id)}/approve`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    rejectDemoRequest: (id: string, payload: { reason?: string; notifyCustomer?: boolean; internalNotes?: string }) =>
+      requestJson<DemoRequestDto>(`/super-admin/demo-requests/${encodeURIComponent(id)}/reject`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    resendActivation: (id: string) =>
+      requestJson<ActivationDispatchDto>(
+        `/super-admin/demo-requests/${encodeURIComponent(id)}/resend-activation`,
+        { method: 'POST', body: JSON.stringify({}) }
+      ),
+  },
 };
+
+export type DemoRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface DemoRequestPayload {
+  businessName: string;
+  ownerName: string;
+  email: string;
+  phone: string;
+  branchCount: number;
+  restaurantType: string;
+  requirements?: string;
+  website?: string;
+}
+
+export interface PublicPlanDto {
+  code: string;
+  name: string;
+  monthlyPriceInr: number;
+  annualPriceInr: number;
+  featureConfig: Record<string, unknown>;
+}
+
+export interface PublicPlanCatalogDto {
+  trialDays: number;
+  currency: string;
+  restaurantTypes: string[];
+  plans: PublicPlanDto[];
+}
+
+export type LifecycleStatus =
+  | 'FREE_TRIAL'
+  | 'ACTIVE'
+  | 'PAST_DUE'
+  | 'EXPIRED'
+  | 'CANCELLED'
+  | 'SUSPENDED'
+  | 'NONE';
+
+export interface SubscriptionAccessDto {
+  restaurantId: string;
+  restaurantPublicId: string;
+  restaurantName: string;
+  status: LifecycleStatus;
+  rawStatus: string | null;
+  accessAllowed: boolean;
+  isTrial: boolean;
+  planCode: string | null;
+  planName: string | null;
+  billingCycle: string | null;
+  startsAt: string | null;
+  endsAt: string | null;
+  trialStartsAt: string | null;
+  trialEndsAt: string | null;
+  daysRemaining: number | null;
+  autoRenew: boolean;
+  showReminder: boolean;
+  trialDurationDays: number;
+  canManageBilling: boolean;
+}
+
+export interface DemoRequestDto {
+  id: string;
+  referenceCode: string;
+  businessName: string;
+  ownerName: string;
+  email: string;
+  phone: string;
+  branchCount: number;
+  restaurantType: string;
+  requirements: string | null;
+  status: DemoRequestStatus;
+  internalNotes: string | null;
+  decisionReason: string | null;
+  reviewedAt: string | null;
+  reviewedBy: { id: string; displayName: string; email: string } | null;
+  restaurant: { id: string; publicId: string; name: string; slug: string; activated: boolean } | null;
+  emails: { id: string; type: string; recipient: string; status: string; createdAt: string; sentAt: string | null }[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DemoRequestListDto {
+  items: DemoRequestDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+  counts: Record<DemoRequestStatus | 'ALL', number>;
+}
+
+export interface ActivationDispatchDto {
+  emailStatus: 'SENT' | 'FAILED' | 'SKIPPED' | 'DUPLICATE';
+  expiresAt: string;
+  activationUrl: string | null;
+}
+
+export interface DemoApprovalResultDto {
+  demoRequest: DemoRequestDto;
+  restaurant: { id: string; publicId: string; name: string; slug: string; branchId: string };
+  owner: { email: string; displayName: string };
+  trial: { status: string; planCode: string; startsAt: string; endsAt: string; days: number };
+  activation: ActivationDispatchDto;
+}
