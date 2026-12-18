@@ -40,3 +40,7 @@ test-results/
 
 # Local deployment files
 .vercel/
+
+# Local design reference
+/SaaSDesign/
+/.assistant-check/

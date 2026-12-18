@@ -242,7 +242,7 @@ export function MarketingAssistant({ children }: { children: ReactNode }) {
                     ariaLabel="Plan of interest (optional)"
                     value={selected?.code ?? ''}
                     options={[
-                      { value: '', label: 'Help me choose' },
+                      { value: '', label: 'No plan selected' },
                       ...plans.map(plan => ({ value: plan.code, label: plan.name })),
                     ]}
                     onChange={value => dispatch({
