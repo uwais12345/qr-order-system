@@ -1,0 +1,143 @@
+.saas-design-scope .about-page {
+  --about-line: #dbe3df;
+  --about-muted: #43514a;
+  color: #161412;
+  background: #fff;
+}
+
+.about-wrap {
+  width: min(89%, 1180px);
+  margin-inline: auto;
+}
+
+.saas-design-scope .about-page p {
+  margin: 0;
+  color: var(--about-muted);
+  font-size: clamp(16px, 1.5vw, 19px);
+  line-height: 1.65;
+}
+
+.saas-design-scope .about-hero {
+  padding: clamp(50px, 7vw, 96px) 0 clamp(46px, 6vw, 84px);
+}
+
+.about-hero > div { max-width: 760px; }
+
+.saas-design-scope .about-hero .about-eyebrow {
+  margin-bottom: 16px;
+  color: var(--color-brand-primary-hover);
+  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.saas-design-scope .about-hero h1 {
+  margin: 0 0 24px;
+  font-family: var(--font-display);
+  font-size: clamp(36px, 4.6vw, 64px);
+  font-weight: 600;
+  line-height: 1.09;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+.about-intro { max-width: 47ch; }
+
+.saas-design-scope .about-page h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(26px, 3vw, 38px);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  text-align: left;
+  text-wrap: balance;
+}
+
+.saas-design-scope .about-row,
+.saas-design-scope .about-purpose {
+  display: grid;
+  border-top: 1px solid var(--about-line);
+  padding-block: clamp(32px, 5.4vw, 72px);
+  gap: clamp(18px, 4vw, 55px);
+}
+
+.about-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); }
+.saas-design-scope .about-row p + p { margin-top: 14px; }
+.about-purpose { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.saas-design-scope .about-purpose section { padding: 0; }
+.saas-design-scope .about-purpose h2 { margin-bottom: 14px; }
+.about-purpose p { max-width: 44ch; }
+
+.about-values > div {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.2fr);
+  gap: 14px;
+  padding-block: 17px;
+}
+
+.about-values > div:first-child { padding-top: 0; }
+.about-values > div + div { border-top: 1px solid var(--about-line); }
+.about-values dt { font-size: 17px; font-weight: 650; }
+.about-values dd { color: var(--about-muted); line-height: 1.55; }
+
+.saas-design-scope .about-close {
+  background: #f3f7f5;
+  padding-block: clamp(40px, 6vw, 78px);
+  border-block: 1px solid var(--about-line);
+}
+
+.about-close .about-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+}
+
+.about-close h2 { max-width: 21ch; }
+.about-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.saas-design-scope .about-actions .btn { min-height: 48px; height: auto; padding: 12px 18px; }
+
+.saas-design-scope .features-editorial {
+  border-top: 1px solid var(--about-line);
+  padding-top: clamp(28px, 4.5vw, 56px);
+  padding-bottom: clamp(44px, 6vw, 80px);
+}
+
+.saas-design-scope .feature-text-block {
+  max-width: 720px;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.saas-design-scope .feature-text-block + .feature-text-block {
+  margin-top: clamp(28px, 4vw, 44px);
+}
+
+.saas-design-scope .feature-text-block h2 {
+  font-size: clamp(22px, 2.2vw, 28px);
+  letter-spacing: -0.03em;
+  margin-bottom: 10px;
+}
+
+.saas-design-scope .feature-text-block p {
+  font-size: clamp(16px, 1.4vw, 18px);
+  line-height: 1.65;
+  max-width: 58ch;
+}
+
+@media (max-width: 820px) {
+  .about-close .about-wrap { align-items: start; flex-direction: column; }
+}
+@media (max-width: 600px) {
+  .about-row, .about-purpose, .about-values > div { grid-template-columns: 1fr; }
+  .about-values > div { gap: 5px; }
+  .saas-design-scope .about-purpose section + section {
+    border-top: 1px solid var(--about-line);
+    padding-top: 18px;
+  }
+}

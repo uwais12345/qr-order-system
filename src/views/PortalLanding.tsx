@@ -315,7 +315,7 @@ export const PortalLanding: React.FC<PortalLandingProps> = ({ onNavigate }) => {
                           className={`px-2.5 py-1.5 text-xs font-mono font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                             isSelected
                               ? 'bg-[#087F5B] text-white'
-                              : 'text-[#172B4D] bg-slate-100 hover:bg-[#087F5B] hover:text-white'
+                              : 'text-[#172B4D] bg-slate-100 hover:bg-emerald-50 hover:text-[#06674A]'
                           }`}
                         >
                           {table.tableNumber}

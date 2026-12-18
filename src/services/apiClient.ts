@@ -7,10 +7,31 @@ import type {
 } from './subscriptionInvoice';
 
 const viteEnv = (import.meta as unknown as { env?: Record<string, string> }).env;
+function notifyPlanChange<T>(result: T): T {
+  if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
+    try {
+      const channel = new BroadcastChannel('buffetqr-public-plans');
+      channel.postMessage('refresh');
+      channel.close();
+    } catch {
+      // Public tabs also refresh on focus and on a timer.
+    }
+  }
+  return result;
+}
+
 const API_BASE_URL = viteEnv?.VITE_API_BASE_URL || '/api/v1';
 
+export function submitPublicEnquiry(payload: unknown) {
+  return requestJson<{ reference: string }>('/public/enquiries', {
+    method: 'POST', authMode: 'none', retryOn401: false,
+    body: JSON.stringify(payload), signal: AbortSignal.timeout(25000),
+  });
+}
+
 export function isBackendApiEnabled(): boolean {
-  return viteEnv?.VITE_USE_BACKEND_API === 'true';
+  // Production must never silently use the local demonstration store.
+  return String(viteEnv?.PROD) === 'true' || viteEnv?.VITE_USE_BACKEND_API === 'true';
 }
 
 const STAFF_ACCESS_KEY = 'serveqr_api_access_token';
@@ -445,7 +466,7 @@ export const serveqrApi = {
       requestJson<any>(`/super-admin/plans/${planId}`, {
         method: 'PATCH',
         body: JSON.stringify(payload),
-      }),
+      }).then(notifyPlanChange),
     assignSubscription: (restaurantId: string, payload: Record<string, unknown>) =>
       requestJson<any>(`/super-admin/restaurants/${restaurantId}/subscriptions`, {
         method: 'POST',
@@ -1037,7 +1058,7 @@ export const serveqrApi = {
       requestJson<any>('/billing/admin/plans', {
         method: 'POST',
         body: JSON.stringify(payload),
-      }),
+      }).then(notifyPlanChange),
     recordManualPayment: (payload: {
       restaurantId: string;
       planCode: string;
@@ -1217,7 +1238,7 @@ export const serveqrApi = {
 
   saas: {
     getPublicPlans: () =>
-      requestJson<PublicPlanCatalogDto>('/public/plans', { authMode: 'none' }),
+      requestJson<PublicPlanCatalogDto>('/public/plans', { authMode: 'none', cache: 'no-store', signal: AbortSignal.timeout(10000) }),
     submitDemoRequest: (payload: DemoRequestPayload) =>
       requestJson<{ referenceCode: string; status: string; createdAt: string; duplicate?: boolean }>(
         '/public/demo-requests',
@@ -1280,8 +1301,10 @@ export interface DemoRequestPayload {
 export interface PublicPlanDto {
   code: string;
   name: string;
-  monthlyPriceInr: number;
-  annualPriceInr: number;
+  monthlyPriceInr: number | null;
+  annualPriceInr: number | null;
+  description: string;
+  features: string[];
   featureConfig: Record<string, unknown>;
 }
 

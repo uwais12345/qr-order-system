@@ -122,7 +122,7 @@ export const DemoRequestsView: React.FC = () => {
           type="button"
           onClick={() => void load()}
           disabled={loading || !backendMode}
-          className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+          className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:control-muted cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           Refresh
@@ -269,7 +269,7 @@ export const DemoRequestsView: React.FC = () => {
                 type="button"
                 disabled={page <= 1 || loading}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-3 py-1.5 rounded-md border border-slate-200 bg-white disabled:opacity-50 cursor-pointer"
+                className="px-3 py-1.5 rounded-md border border-slate-200 bg-white disabled:control-muted cursor-pointer"
               >
                 Previous
               </button>
@@ -277,7 +277,7 @@ export const DemoRequestsView: React.FC = () => {
                 type="button"
                 disabled={page >= totalPages || loading}
                 onClick={() => setPage((p) => p + 1)}
-                className="px-3 py-1.5 rounded-md border border-slate-200 bg-white disabled:opacity-50 cursor-pointer"
+                className="px-3 py-1.5 rounded-md border border-slate-200 bg-white disabled:control-muted cursor-pointer"
               >
                 Next
               </button>
@@ -452,7 +452,7 @@ const DemoRequestDetailDialog: React.FC<{
           onClick={onClose}
           disabled={busy}
           aria-label="Close"
-          className="p-1.5 rounded-md text-slate-500 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
+          className="p-1.5 rounded-md text-slate-500 hover:bg-slate-100 cursor-pointer disabled:control-muted"
         >
           <X className="w-4 h-4" />
         </button>
@@ -561,7 +561,7 @@ const DemoRequestDetailDialog: React.FC<{
                   type="button"
                   onClick={() => void handleSaveNotes()}
                   disabled={busy || notes === (detail.internalNotes ?? '')}
-                  className="px-3 py-1.5 rounded-md border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                  className="px-3 py-1.5 rounded-md border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:control-muted cursor-pointer"
                 >
                   Save notes
                 </button>
@@ -626,7 +626,7 @@ const DemoRequestDetailDialog: React.FC<{
                     type="button"
                     onClick={() => setMode('none')}
                     disabled={busy}
-                    className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+                    className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer disabled:control-muted"
                   >
                     Cancel
                   </button>
@@ -634,7 +634,7 @@ const DemoRequestDetailDialog: React.FC<{
                     type="button"
                     onClick={() => void handleApprove()}
                     disabled={busy || !slugValid || restaurantName.trim().length < 2}
-                    className="px-3 py-2 rounded-lg bg-[#087F5B] text-white text-xs font-semibold hover:bg-[#066a4c] cursor-pointer disabled:opacity-50"
+                    className="px-3 py-2 rounded-lg bg-[#087F5B] text-white text-xs font-semibold hover:bg-[#066a4c] cursor-pointer disabled:control-inverse-muted"
                   >
                     {busy ? 'Approving…' : 'Approve & start trial'}
                   </button>
@@ -667,7 +667,7 @@ const DemoRequestDetailDialog: React.FC<{
                     type="button"
                     onClick={() => setMode('none')}
                     disabled={busy}
-                    className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+                    className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer disabled:control-muted"
                   >
                     Cancel
                   </button>
@@ -675,7 +675,7 @@ const DemoRequestDetailDialog: React.FC<{
                     type="button"
                     onClick={() => void handleReject()}
                     disabled={busy}
-                    className="px-3 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 cursor-pointer disabled:opacity-50"
+                    className="px-3 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 cursor-pointer disabled:control-inverse-muted"
                   >
                     {busy ? 'Rejecting…' : 'Reject request'}
                   </button>
@@ -713,7 +713,7 @@ const DemoRequestDetailDialog: React.FC<{
               type="button"
               onClick={() => void handleResend()}
               disabled={busy}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:control-muted"
             >
               <Mail className="w-3.5 h-3.5" />
               {busy ? 'Sending…' : 'Resend activation email'}

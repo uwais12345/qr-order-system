@@ -99,6 +99,7 @@ export const MARKETING_PAGE_PATHS = {
   howItWorks: '/how-it-works',
   pricing: '/pricing',
   contact: '/contact',
+  privacy: '/privacy',
 } as const;
 
 export type MarketingPage = keyof typeof MARKETING_PAGE_PATHS;

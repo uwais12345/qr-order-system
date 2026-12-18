@@ -452,7 +452,12 @@ export interface ParsedQrRoute {
 export function parseTableQrRoute(pathname: string, search: string): ParsedQrRoute | null {
   const match = pathname.match(/^\/menu\/([^/]+)\/?$/);
   if (!match) return null;
-  const restaurantSlug = decodeURIComponent(match[1]);
+  let restaurantSlug: string;
+  try {
+    restaurantSlug = decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
   const params = new URLSearchParams(search);
   const tableNumber = (params.get('table') || '').trim().toUpperCase();
   if (!tableNumber) return null;

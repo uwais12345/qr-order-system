@@ -1,0 +1,105 @@
+.public-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 20px;
+  margin-block: 32px;
+}
+.public-plan, .catalogue-state {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  padding: clamp(20px, 2vw, 32px);
+  border-radius: 18px;
+  background: white;
+  border: 1px solid #d9e3df;
+  text-align: left;
+  color: #374151;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.public-plan strong { font: 650 22px/1.25 var(--font-display); color: #161412; }
+.public-plan .plan-rate { font-size: 18px; font-weight: 600; color: var(--color-brand-primary-hover); }
+.public-plan li { display: flex; gap: 9px; margin-block: 9px; }
+.public-plan li svg { flex: none; margin-top: 4px; color: var(--color-brand-primary); }
+.public-plan button, .catalogue-state button {
+  margin-top: auto;
+  padding: 12px;
+  border-radius: 10px;
+  color: white;
+  background: #161412;
+  font-weight: 600;
+  cursor: pointer;
+}
+.catalogue-state { margin: 20px auto; align-items: center; text-align: center; }
+.public-plans.compact { grid-template-columns: 1fr; gap: 10px; margin: 12px 0 18px; }
+.compact .public-plan { font-size: 14px; padding: 14px; gap: 7px; border-radius: 14px; }
+.compact .public-plan strong { font-size: 17px; }
+.compact .public-plan .plan-rate { font-size: 15px; }
+.compact .public-plan summary { cursor: pointer; padding: 6px 0; }
+.compact .public-plan button { padding: 9px; color: #06563f; background: #edf6f2; }
+.public-plan[data-selected=true] { border-color: var(--color-brand-primary); }
+.public-plan[data-selected=true] button { background: var(--color-brand-primary-hover); color: white; }
+@media (hover: hover) {
+  .public-plan button:hover, .catalogue-state button:hover { color: white; background: var(--color-brand-primary-hover); }
+}
+.public-plan .plan-rate {
+  animation: buffet-rate-enter 220ms ease-out;
+}
+@keyframes buffet-rate-enter { from { opacity: 0.65; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .public-plan .plan-rate { animation: none; }
+}
+
+.public-plans:not(.compact) {
+  gap: 16px;
+  align-items: stretch;
+}
+.public-plans:not(.compact) .public-plan {
+  gap: 14px;
+  padding: clamp(20px, 2.2vw, 30px);
+  border: 1px solid #d9dfdc;
+  border-radius: 10px;
+  background: #fff;
+  color: #46514b;
+}
+.public-plans:not(.compact) .public-plan > strong {
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -.025em;
+}
+.public-plans:not(.compact) .plan-rate {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: #161412;
+}
+.public-plans:not(.compact) .rate-main {
+  font-size: 30px;
+  font-weight: 650;
+  letter-spacing: -.04em;
+  line-height: 1.2;
+}
+.public-plans:not(.compact) .plan-rate small,
+.public-plans:not(.compact) .rate-annual {
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: normal;
+  color: #526057;
+}
+.public-plans:not(.compact) .public-plan ul {
+  margin: 4px 0 12px;
+  padding: 14px 0 0;
+  border-top: 1px solid #e2e7e4;
+  list-style: none;
+}
+.public-plans:not(.compact) .public-plan li {
+  display: block;
+  margin: 0;
+  padding: 7px 0;
+  line-height: 1.45;
+}
+.public-plans:not(.compact) .public-plan button {
+  border-radius: 7px;
+  padding: 11px 16px;
+}

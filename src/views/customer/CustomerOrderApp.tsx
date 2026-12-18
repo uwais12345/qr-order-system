@@ -1,3 +1,4 @@
+import { diningImage } from '../../services/diningImage';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ClipboardList,
@@ -861,7 +862,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
       <div className="min-h-screen bg-[#F7F9FC] flex items-center justify-center p-4">
         <div className="w-full max-w-sm bg-white border border-slate-200 rounded-2xl overflow-hidden text-center">
           <div className="bg-[#172B4D] px-6 py-5 text-white flex flex-col items-center">
-            <RestaurantBrandAvatar restaurant={restaurant} size="lg" className="border-2 border-white/20" />
+            <RestaurantBrandAvatar priority restaurant={restaurant} size="lg" className="border-2 border-white/20" />
             <h1 className="font-display text-lg font-bold mt-2.5">{restaurant.name}</h1>
             <p className="text-xs text-emerald-300 mt-0.5">
               {branch?.name ?? restaurant.city} · Table {table.tableNumber}
@@ -1495,9 +1496,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     return (
       <div className="select-none-ui relative flex h-[100dvh] w-full items-center justify-center overflow-hidden overscroll-none touch-none bg-[#111216] px-5 py-6 font-sans antialiased">
         <img
-          src="https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1200&q=85"
-          srcSet="https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=800&q=85 800w, https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1200&q=85 1200w, https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1920&q=85 1920w"
-          sizes="100vw"
+          {...diningImage} sizes="100vw"
           alt=""
           onError={(e) => {
             e.currentTarget.style.display = 'none';
@@ -1525,7 +1524,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
           }`}
         >
           <div className="mx-auto mb-3.5 w-fit">
-            <RestaurantBrandAvatar
+            <RestaurantBrandAvatar priority
               restaurant={restaurant}
               size="md"
               className="rounded-2xl shadow-md ring-1 ring-black/10"
@@ -1563,10 +1562,9 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
             type="button"
             disabled={menuEntering}
             onClick={handleViewMenuClick}
-            whileHover={{ scale: 1.015 }}
             whileTap={{ scale: 0.97 }}
             transition={{ duration: 0.14 }}
-            className="mt-4 inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#161412] px-5 py-3 text-[15px] font-semibold text-white shadow-sm transition-colors hover:bg-[#0E0D0C] disabled:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#161412] focus-visible:ring-offset-2 focus-visible:ring-offset-white"
+            className="mt-4 inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#161412] px-5 py-3 text-[15px] font-semibold text-white shadow-sm transition-colors hover:bg-[#0E0D0C] disabled:control-inverse-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#161412] focus-visible:ring-offset-2 focus-visible:ring-offset-white"
           >
             <UtensilsCrossed className="h-4 w-4" />
             View Menu
@@ -1627,7 +1625,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
       <header className="sticky top-0 z-30 pt-[env(safe-area-inset-top,0px)] h-[calc(54px+env(safe-area-inset-top,0px))] bg-white/90 backdrop-blur-xl border-b border-slate-200/70 px-3.5 sm:px-4 select-none">
         <div className="max-w-5xl mx-auto h-[54px] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <RestaurantBrandAvatar
+            <RestaurantBrandAvatar priority
               restaurant={restaurant}
               size="sm"
               className="rounded-[10px] ring-1 ring-black/[0.06] shrink-0"
@@ -1782,7 +1780,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                           >
                             {catThumbUrl ? (
                               <FoodImage
-                                src={catThumbUrl}
+                                src={catThumbUrl} sizes="54px"
                                 alt={cat}
                                 className="w-full h-full object-cover"
                               />
@@ -1880,7 +1878,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                         </button>
                       </motion.div>
                     ) : (
-                      filteredMenuItems.map((item) => {
+                      filteredMenuItems.map((item, index) => {
                         const inCartQty = cart
                           .filter((ci) => ci.menuItemId === item.id)
                           .reduce((s, ci) => s + ci.quantity, 0);
@@ -1959,6 +1957,8 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                               >
                                 <FoodImage
                                   src={item.imageUrl}
+                                  sizes="(min-width: 640px) 123px, 112px"
+                                  priority={index < 3}
                                   alt={item.name}
                                   className="w-full h-full"
                                 />
@@ -2062,7 +2062,6 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                   <motion.button
                     type="button"
                     onClick={() => setActiveTab('menu')}
-                    whileHover={{ scale: 1.03 }}
                     whileTap={{ scale: 0.97 }}
                     transition={{ duration: 0.14 }}
                     className="inline-flex items-center gap-2 px-6 py-3 bg-[#087F5B] hover:bg-[#06674A] text-white text-[14px] font-semibold rounded-full shadow-md cursor-pointer transition-colors"
@@ -2089,7 +2088,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                         <div className="flex items-start gap-3">
                           {/* iOS Rounded Food Image Thumbnail */}
                           <div className="w-[68px] h-[68px] sm:w-[74px] sm:h-[74px] rounded-[18px] overflow-hidden bg-white shadow-xs border border-slate-200/50 shrink-0">
-                            <FoodImage src={ci.imageUrl} alt={ci.name} className="w-full h-full object-cover" />
+                            <FoodImage src={ci.imageUrl} sizes="100px" alt={ci.name} className="w-full h-full object-cover" />
                           </div>
 
                           <div className="min-w-0 flex-1 pt-0.5">
@@ -2320,7 +2319,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                           type="button"
                           disabled={otpSending}
                           onClick={handleSendOtp}
-                          className="px-3 min-h-[42px] text-xs font-semibold text-[#087F5B] bg-white border border-slate-300 rounded-xl hover:bg-slate-50 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                          className="px-3 min-h-[42px] text-xs font-semibold text-[#087F5B] bg-white border border-slate-300 rounded-xl hover:bg-slate-50 disabled:control-muted cursor-pointer whitespace-nowrap"
                         >
                           {otpSending ? 'Sending...' : otpSent ? 'Resend' : 'Send OTP'}
                         </button>
@@ -2365,7 +2364,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                           type="button"
                           disabled={otpVerifying || otpVerified}
                           onClick={handleVerifyOtp}
-                          className={`px-3 text-xs font-semibold text-white rounded-lg cursor-pointer disabled:opacity-75 ${
+                          className={`px-3 text-xs font-semibold text-white rounded-lg cursor-pointer disabled:control-inverse-muted ${
                             otpVerified ? 'bg-[#087F5B]' : 'bg-slate-900'
                           }`}
                         >
@@ -2553,7 +2552,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
                     needsPriceAcceptance ||
                     availablePaymentMethods.length === 0
                   }
-                  className="w-full min-h-[48px] px-5 text-sm font-bold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 disabled:cursor-not-allowed rounded-xl transition-colors cursor-pointer"
+                  className="w-full min-h-[48px] px-5 text-sm font-bold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:control-inverse-muted rounded-xl transition-colors cursor-pointer"
                 >
                   {!pwa.isOnline
                     ? 'Offline — Reconnect to Place Order'
@@ -2615,7 +2614,6 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
             <motion.button
               type="button"
               onClick={() => setActiveTab('cart')}
-              whileHover={{ scale: 1.012 }}
               whileTap={{ scale: 0.98 }}
               transition={{ duration: 0.12 }}
               aria-label={`View Cart, ${pricing.itemCount} ${

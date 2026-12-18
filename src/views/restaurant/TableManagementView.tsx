@@ -302,7 +302,7 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
                               }
                             }}
                             aria-label={`Delete table ${table.tableNumber}`}
-                            className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 rounded-lg shadow-xs cursor-pointer transition-all"
+                            className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-[#D9002B] hover:bg-[#B80024] active:bg-[#99001E] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 rounded-lg shadow-xs cursor-pointer transition-all"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             Delete
@@ -411,7 +411,7 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
                           deleteTable(table.id);
                         }
                       }}
-                      className="min-h-[42px] px-3.5 py-2 text-xs font-semibold text-white bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 rounded-lg shadow-xs inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                      className="min-h-[42px] px-3.5 py-2 text-xs font-semibold text-white bg-[#D9002B] hover:bg-[#B80024] active:bg-[#99001E] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 rounded-lg shadow-xs inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       Delete

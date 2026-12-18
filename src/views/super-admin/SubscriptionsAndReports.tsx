@@ -1,3 +1,4 @@
+import { PublicListingSettings } from './PublicListingSettings';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Bar,
@@ -582,6 +583,9 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                 </div>
               </article>
 
+              {backendMode && adminOverview && (
+                <PublicListingSettings plans={adminOverview.plans} reload={loadBillingOverview} />
+              )}
               {extraCatalogPlans.length > 0 && (
                 <div className="space-y-2">
                   {extraCatalogPlans.map((p: any) => (
@@ -790,7 +794,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                                 : void handleToggleSubscription(rest.id, 'INACTIVE')
                             }
                             aria-label={`Suspend ${rest.name}`}
-                            className="px-2.5 py-1.5 rounded-lg text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-lg text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 disabled:control-muted cursor-pointer"
                           >
                             Suspend
                           </button>
@@ -804,7 +808,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                                 : void handleToggleSubscription(rest.id, 'ACTIVE')
                             }
                             aria-label={`Reactivate ${rest.name}`}
-                            className="px-2.5 py-1.5 rounded-lg text-[#087F5B] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-lg text-[#087F5B] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:control-muted cursor-pointer"
                           >
                             Reactivate
                           </button>
@@ -880,7 +884,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                           : void handleToggleSubscription(rest.id, 'INACTIVE')
                       }
                       aria-label={`Suspend ${rest.name}`}
-                      className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-amber-700 bg-white border border-amber-300 hover:bg-amber-600 hover:text-white hover:border-amber-600 disabled:opacity-50 rounded-lg cursor-pointer transition-colors"
+                      className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-amber-700 bg-white border border-amber-300 hover:bg-amber-50 hover:text-amber-900 hover:border-amber-600 disabled:control-muted rounded-lg cursor-pointer transition-colors"
                     >
                       Suspend
                     </button>
@@ -894,7 +898,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                           : void handleToggleSubscription(rest.id, 'ACTIVE')
                       }
                       aria-label={`Reactivate ${rest.name}`}
-                      className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-[#087F5B] bg-white border border-[#087F5B]/30 hover:bg-[#087F5B] hover:text-white disabled:opacity-50 rounded-lg cursor-pointer transition-colors"
+                      className="px-3 py-1.5 min-h-[38px] text-xs font-semibold text-[#087F5B] bg-white border border-[#087F5B]/30 hover:bg-emerald-50 hover:text-[#06674A] disabled:control-muted rounded-lg cursor-pointer transition-colors"
                     >
                       Reactivate
                     </button>
@@ -995,14 +999,14 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                 type="button"
                 disabled={planSaving}
                 onClick={() => setEditingPlan(null)}
-                className="px-4 py-2 min-h-[44px] text-xs font-semibold text-slate-600 disabled:opacity-50 cursor-pointer"
+                className="px-4 py-2 min-h-[44px] text-xs font-semibold text-slate-600 disabled:control-muted cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={planSaving}
-                className="px-4 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
+                className="px-4 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:control-inverse-muted rounded-lg cursor-pointer"
               >
                 {planSaving ? 'Saving...' : 'Save Default Plan Price'}
               </button>
@@ -1291,14 +1295,14 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                     setEditingRest(null);
                     setBillingForm(null);
                   }}
-                  className="px-4 py-2 min-h-[44px] text-sm font-medium text-slate-600 hover:text-[#172B4D] disabled:opacity-50 cursor-pointer"
+                  className="px-4 py-2 min-h-[44px] text-sm font-medium text-slate-600 hover:text-[#172B4D] disabled:control-muted cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={billingSaving}
-                  className="px-5 py-2 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
+                  className="px-5 py-2 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:control-inverse-muted rounded-lg cursor-pointer"
                 >
                   {billingSaving ? 'Saving...' : 'Save Billing Changes'}
                 </button>
@@ -1611,7 +1615,7 @@ export const SuperAdminSettingsView: React.FC = () => {
           <button
             type="submit"
             disabled={saving}
-            className="px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer ml-auto"
+            className="px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:control-inverse-muted rounded-lg cursor-pointer ml-auto"
           >
             {saving ? 'Saving...' : 'Save Settings'}
           </button>

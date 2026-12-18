@@ -994,6 +994,21 @@ export class SuperAdminService {
     }
 
     const updated = await prisma.$transaction(async (tx) => {
+      if (input.publicListing || input.featureConfig) {
+        // Keep publication consent independent from entitlement replacements. A stale
+        // feature editor must never republish a tier that another admin has hidden.
+        const config = input.featureConfig
+          ? Prisma.sql`(${JSON.stringify(input.featureConfig)}::jsonb - 'publicListing')`
+          : Prisma.sql`CASE WHEN jsonb_typeof(feature_config) = 'object' THEN feature_config ELSE '{}'::jsonb END`;
+        const listing = input.publicListing
+          ? Prisma.sql`jsonb_build_object('publicListing', ${JSON.stringify(input.publicListing)}::jsonb)`
+          : Prisma.sql`CASE WHEN feature_config ? 'publicListing'
+              THEN jsonb_build_object('publicListing', feature_config->'publicListing') ELSE '{}'::jsonb END`;
+        await tx.$executeRaw`
+          UPDATE subscription_plans
+          SET feature_config = ${config} || ${listing}
+          WHERE id = ${existing.id}`;
+      }
       const nextPlan = await tx.subscriptionPlan.update({
         where: { id: existing.id },
         data: {
@@ -1001,7 +1016,6 @@ export class SuperAdminService {
           price: input.price,
           ...(input.annualPrice !== undefined ? { annualPrice: input.annualPrice } : {}),
           billingPeriod: input.billingPeriod,
-          featureConfig: input.featureConfig as Prisma.InputJsonValue | undefined,
           status: input.status,
         },
       });

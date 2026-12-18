@@ -7,11 +7,24 @@ export const MAX_INLINE_DATA_URI_LENGTH = 180_000;
 const SAFE_DATA_IMAGE_REGEX = /^data:image\/(png|jpeg|jpg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
 const IMAGE_EXTENSION_REGEX = /\.(png|jpe?g|webp|gif|svg|avif|bmp)$/i;
 
-const PRESET_TRANSFORMS: Record<MediaImagePreset, string> = {
-  avatar: 'f_auto,q_auto,w_256,h_256,c_fill',
-  card: 'f_auto,q_auto,w_480,h_360,c_fill',
-  sheet: 'f_auto,q_auto,w_900,c_limit',
-};
+const MEDIA_WIDTHS = {
+  avatar: [32, 48, 64, 96, 128, 192, 256],
+  card: [64, 96, 128, 160, 224, 320, 480, 640, 960],
+  sheet: [320, 480, 640, 900, 1280],
+} as const;
+
+function transformation(preset: MediaImagePreset, width: number) {
+  const base = 'f_auto,q_auto,w_' + width;
+  if (preset === 'sheet') return base + ',c_limit';
+  return base + ',h_' + (preset === 'avatar' ? width : width * 0.75) + ',c_fill';
+}
+
+// Only rewrite plain public uploads. Never mutate signatures, auth tokens,
+// existing transformation chains or private/authenticated delivery URLs.
+function publicUpload(src?: string) {
+  if (!src || !src.includes('res.cloudinary.com/')) return;
+  return /^(https?:\/\/res\.cloudinary\.com\/[\w-]+\/image\/upload\/)((?:v\d+\/|serveqr\/|(?=[^/?#]+$))[^?#\s,]+)$/.exec(src);
+}
 
 /**
  * Validates that a user-selected File is an image within the allowed size limit.
@@ -53,30 +66,21 @@ export function isValidInlineImageUri(dataUri: string, maxLength = MAX_INLINE_DA
   return true;
 }
 
-/**
- * Injects Cloudinary automatic format/quality and responsive sizing transformations
- * into res.cloudinary.com URLs while returning local/non-Cloudinary sources unchanged.
- */
-export function getOptimizedMediaUrl(
-  src?: string,
-  preset: MediaImagePreset = 'card'
-): string | undefined {
-  if (!src) return src;
-  if (!src.startsWith('https://res.cloudinary.com/') && !src.startsWith('http://res.cloudinary.com/')) {
-    return src;
-  }
+export function getOptimizedMediaUrl(src?: string, preset: MediaImagePreset = 'card') {
+  const match = publicUpload(src);
+  const width = { avatar: 256, card: 480, sheet: 900 }[preset];
+  return match ? match[1] + transformation(preset, width) + '/' + match[2] : src;
+}
 
-  const marker = '/image/upload/';
-  const idx = src.indexOf(marker);
-  if (idx === -1) return src;
-
-  const afterMarker = src.slice(idx + marker.length);
-  if (afterMarker.startsWith('f_auto,')) {
-    return src;
-  }
-
-  const transform = PRESET_TRANSFORMS[preset];
-  return `${src.slice(0, idx + marker.length)}${transform}/${afterMarker}`;
+export function responsiveMedia(src: string | undefined, preset: MediaImagePreset, sizes: string) {
+  const match = publicUpload(src);
+  if (!match) return { src };
+  const url = (width: number) => match[1] + transformation(preset, width) + '/' + match[2];
+  return {
+    src: url(preset === 'avatar' ? 128 : preset === 'sheet' ? 900 : 320),
+    srcSet: MEDIA_WIDTHS[preset].map(width => url(width) + ' ' + width + 'w').join(', '),
+    sizes,
+  };
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {

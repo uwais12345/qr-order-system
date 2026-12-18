@@ -50,7 +50,7 @@ export function usePageMeta(options: {
   const jsonLdKey = jsonLd ? JSON.stringify(jsonLd) : '';
 
   useEffect(() => {
-    const fullTitle = title.includes(SITE_NAME) ? title : `${title} | ${SITE_NAME}`;
+    const fullTitle = (title.includes(SITE_NAME) || title.endsWith(" | BuffetQR")) ? title : `${title} | ${SITE_NAME}`;
     document.title = fullTitle;
     upsertMeta('name', 'description', description);
     upsertMeta('property', 'og:title', fullTitle);

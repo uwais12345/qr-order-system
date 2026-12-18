@@ -1,31 +1,37 @@
+import { PublicPlansProvider } from './PublicPlans';
+import { MarketingAssistant, useAssistant } from './MarketingAssistant';
 import React from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { MarketingPage } from '../../domain/portalRoutes';
+import { getPageTransition } from './marketingMotion';
+import { MarketingMotionScope } from './MarketingMotionScope';
 import { MarketingLayout, type NavigateFn } from './MarketingLayout';
 import {
-  AboutSection,
   ContactSection,
   FAQ_JSON_LD,
   FaqSection,
   FeaturesSection,
   FinalCtaSection,
-  HeroSection,
   HowItWorksSection,
-  IntroSection,
   PricingSection,
-  UseCasesSection,
 } from './MarketingSections';
 import { usePageMeta } from './usePageMeta';
+import { AboutPage } from './AboutPage';
+import { FeaturesPage } from './FeaturesPage';
+import { PricingPage } from './PricingPage';
+import { PrivacyPage } from './PrivacyPage';
+import { App as SaasDesignLanding, LandingShell } from './SaasDesignLanding';
 
 const PAGE_META: Record<MarketingPage, { title: string; description: string; path: string }> = {
   home: {
     title: 'Buffet QR — QR Code Ordering System for Restaurants',
     description:
-      'Buffet QR lets restaurant guests scan a table QR code and order from their phone. Live menu, kitchen display, billing and reports. Start a 30-day free trial.',
+      'BuffetQR connects table QR ordering, digital menus, kitchen displays, billing and restaurant reports.',
     path: '/',
   },
   about: {
-    title: 'About Us',
-    description: 'Learn about Buffet QR, the digital dine-in ordering platform built with and for restaurants.',
+    title: 'About Us | BuffetQR',
+    description: 'Meet BuffetQR, the restaurant technology platform connecting digital menus, QR ordering, kitchen operations and billing.',
     path: '/about',
   },
   features: {
@@ -41,13 +47,18 @@ const PAGE_META: Record<MarketingPage, { title: string; description: string; pat
   },
   pricing: {
     title: 'Pricing',
-    description: 'Simple monthly and yearly plans for restaurants of every size, with a 30-day free trial.',
+    description: 'Explore available BuffetQR subscription plans for your restaurant.',
     path: '/pricing',
   },
   contact: {
     title: 'Contact Us',
     description: 'Talk to the Buffet QR team and book a free demo for your restaurant.',
     path: '/contact',
+  },
+  privacy: {
+    title: 'Privacy Policy | BuffetQR',
+    description: 'Learn how BuffetQR uses browser storage and external services on its public website.',
+    path: '/privacy',
   },
 };
 
@@ -58,7 +69,6 @@ const ORGANIZATION_JSON_LD = {
   applicationCategory: 'BusinessApplication',
   operatingSystem: 'Web',
   description: PAGE_META.home.description,
-  offers: { '@type': 'Offer', price: '0', priceCurrency: 'INR', description: '30-day free trial' },
 };
 
 interface MarketingSiteProps {
@@ -67,63 +77,60 @@ interface MarketingSiteProps {
   onNavigate: NavigateFn;
 }
 
-export const MarketingSite: React.FC<MarketingSiteProps> = ({ page, pathname, onNavigate }) => {
+export const MarketingSite: React.FC<MarketingSiteProps> = props => (
+  <PublicPlansProvider><MarketingAssistant><MarketingPages {...props} /></MarketingAssistant></PublicPlansProvider>
+);
+
+const MarketingPages: React.FC<MarketingSiteProps> = ({ page, pathname, onNavigate: navigate }) => {
+  const open = useAssistant();
+  const onNavigate: NavigateFn = (to, options) => {
+    if (to === '/book-demo') open('Book a demo');
+    else navigate(to, options);
+  };
   const meta = PAGE_META[page];
   usePageMeta({
     ...meta,
     jsonLd: page === 'home' ? ORGANIZATION_JSON_LD : page === 'pricing' || page === 'howItWorks' ? FAQ_JSON_LD : undefined,
   });
 
+  const reduced = useReducedMotion();
+  const pageMotion = getPageTransition(reduced);
+
+  const content =
+    page === 'home' ? (
+      <SaasDesignLanding page="/" onNavigate={onNavigate} />
+    ) : page === 'about' ? (
+      <LandingShell page="/about" onNavigate={onNavigate}><AboutPage /></LandingShell>
+    ) : page === 'features' ? (
+      <LandingShell page="/features" onNavigate={onNavigate}><FeaturesPage /></LandingShell>
+    ) : page === 'pricing' ? (
+      <LandingShell page="/pricing" onNavigate={onNavigate}><PricingPage /></LandingShell>
+    ) : page === 'privacy' ? (
+      <LandingShell page="/privacy" onNavigate={onNavigate}><PrivacyPage /></LandingShell>
+    ) : (
+      <MarketingLayout pathname={pathname} onNavigate={onNavigate}>
+        {page === 'howItWorks' && (
+          <>
+            <HowItWorksSection asPageHeading />
+            <FaqSection />
+            <FinalCtaSection onNavigate={onNavigate} />
+          </>
+        )}
+        {page === 'contact' && (
+          <>
+            <ContactSection onNavigate={onNavigate} asPageHeading />
+            <FaqSection />
+          </>
+        )}
+      </MarketingLayout>
+    );
+
   return (
-    <MarketingLayout pathname={pathname} onNavigate={onNavigate}>
-      {page === 'home' && (
-        <>
-          <HeroSection onNavigate={onNavigate} />
-          <IntroSection />
-          <FeaturesSection />
-          <HowItWorksSection />
-          <UseCasesSection />
-          <PricingSection onNavigate={onNavigate} />
-          <FaqSection />
-          <ContactSection onNavigate={onNavigate} />
-          <FinalCtaSection onNavigate={onNavigate} />
-        </>
-      )}
-      {page === 'about' && (
-        <>
-          <AboutSection />
-          <HowItWorksSection />
-          <FinalCtaSection onNavigate={onNavigate} />
-        </>
-      )}
-      {page === 'features' && (
-        <>
-          <FeaturesSection asPageHeading />
-          <UseCasesSection />
-          <FinalCtaSection onNavigate={onNavigate} />
-        </>
-      )}
-      {page === 'howItWorks' && (
-        <>
-          <HowItWorksSection asPageHeading />
-          <FaqSection />
-          <FinalCtaSection onNavigate={onNavigate} />
-        </>
-      )}
-      {page === 'pricing' && (
-        <>
-          <PricingSection onNavigate={onNavigate} asPageHeading />
-          <FaqSection />
-          <FinalCtaSection onNavigate={onNavigate} />
-        </>
-      )}
-      {page === 'contact' && (
-        <>
-          <ContactSection onNavigate={onNavigate} asPageHeading />
-          <FaqSection />
-        </>
-      )}
-    </MarketingLayout>
+    <AnimatePresence mode="wait">
+      <motion.div key={page} {...pageMotion}>
+        <MarketingMotionScope>{content}</MarketingMotionScope>
+      </motion.div>
+    </AnimatePresence>
   );
 };
 

@@ -1,3 +1,4 @@
+import { loginImage } from '../services/diningImage';
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, Lock, Mail } from 'lucide-react';
@@ -323,9 +324,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
             className="absolute inset-x-0 top-0 z-0 h-full w-full overflow-hidden md:overflow-visible md:bottom-0"
           >
             <img
-              src="https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1200&q=85"
-              srcSet="https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=800&q=85 800w, https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1200&q=85 1200w, https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1920&q=85 1920w"
-              sizes="(max-width: 767px) 100vw, 400px"
+              {...loginImage}
               alt="A table filled with freshly prepared dishes"
               onError={(e) => {
                 e.currentTarget.style.display = 'none';
@@ -487,7 +486,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                     <button
                       type="submit"
                       disabled={inviteSubmitting}
-                      className={`min-h-10 w-full rounded-xl px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors disabled:opacity-60 ${brandBackgroundClass}`}
+                      className={`min-h-10 w-full rounded-xl px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors disabled:control-inverse-muted ${brandBackgroundClass}`}
                     >
                       {inviteSubmitting ? 'Activating Workspace...' : 'Set Password & Sign In'}
                     </button>
@@ -608,7 +607,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                     type="submit"
                     disabled={submitting || loginSuccess}
                     className={`inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 sm:min-h-11 ${brandBackgroundClass
-                      } ${submitting ? 'disabled:opacity-60' : ''} ${loginSuccess ? 'pointer-events-none' : ''
+                      } ${submitting ? 'disabled:control-inverse-muted' : ''} ${loginSuccess ? 'pointer-events-none' : ''
                       } focus-visible:ring-[#161412]`}
                   >
                     {submitting ? (
@@ -758,7 +757,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                           type="button"
                           disabled={resetLoading}
                           onClick={handleResendResetOtp}
-                          className="text-xs font-semibold text-[#087F5B] hover:text-[#06674A] disabled:opacity-60 cursor-pointer"
+                          className="text-xs font-semibold text-[#087F5B] hover:text-[#06674A] disabled:control-muted cursor-pointer"
                         >
                           Resend OTP
                         </button>
@@ -808,7 +807,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                   <button
                     type="submit"
                     disabled={resetLoading}
-                    className={`min-h-[44px] cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-60 ${brandBackgroundClass}`}
+                    className={`min-h-[44px] cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:control-inverse-muted ${brandBackgroundClass}`}
                   >
                     {resetLoading
                       ? 'Please wait...'

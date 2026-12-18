@@ -1,3 +1,4 @@
+import { listingSchema } from '../demo/publicPlan.js';
 import { z } from 'zod';
 import { RestaurantStatus, SubscriptionStatus } from '@prisma/client';
 import { safeMediaUrlSchema } from '../../utils/validation.js';
@@ -108,6 +109,7 @@ export const createPlanSchema = z.object({
 });
 
 export const updatePlanSchema = z.object({
+  publicListing: listingSchema.optional(),
   name: z.string().min(2).max(60).optional(),
   price: z.number().nonnegative('Price cannot be negative').optional(),
   annualPrice: z.number().nonnegative('Annual price cannot be negative').optional(),

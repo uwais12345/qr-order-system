@@ -1,4 +1,6 @@
-import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import { preconnect, preload } from 'react-dom';
+import { loginImage } from './services/diningImage';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'motion/react';
 import { parseTableQrRoute } from './domain/serveqrLogic';
 import { resolveAppRoute, type AppRoute } from './domain/portalRoutes';
@@ -12,6 +14,8 @@ import { BookDemoPage, BookDemoSuccessPage } from './views/marketing/BookDemoPag
 import { NotFoundPage } from './views/marketing/NotFoundPage';
 import { adminPageTransitionVariants, customerPageTransitionVariants } from './components/common/motionTokens';
 import { AdminWorkspaceSkeleton, AuthLoginSkeleton, CustomerMenuSkeleton } from './components/common/PortalSkeletons';
+import { isAnalyticsPublicPath, pauseMarketingAnalytics } from './services/marketingAnalytics';
+import { MarketingAnalytics } from './views/marketing/MarketingAnalytics';
 
 const loadSuperAdminModule = () =>
   import('./views/super-admin/SuperAdminModule').then((m) => ({ default: m.SuperAdminModule }));
@@ -55,13 +59,19 @@ function getCurrentLocationState() {
 
 const ServeQRRouter: React.FC = () => {
   const [loc, setLoc] = useState(getCurrentLocationState);
+  const currentPath = useRef(loc.pathname);
   const { auth, authChecking } = useServeQR();
   const reducedMotion = useReducedMotion();
 
   useEffect(() => {
-    const handlePopState = () => setLoc(getCurrentLocationState());
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    const handlePopState = () => {
+      const next = getCurrentLocationState();
+      if (next.pathname !== currentPath.current) pauseMarketingAnalytics();
+      currentPath.current = next.pathname;
+      setLoc(next);
+    };
+    window.addEventListener('popstate', handlePopState, true);
+    return () => window.removeEventListener('popstate', handlePopState, true);
   }, []);
 
   // Preload lazy portal chunks in the background after initial paint for faster route switches
@@ -91,6 +101,8 @@ const ServeQRRouter: React.FC = () => {
 
   const navigate = useCallback((to: string, options?: { replace?: boolean }) => {
     const url = new URL(to, window.location.origin);
+    if (url.pathname !== currentPath.current) pauseMarketingAnalytics();
+    currentPath.current = url.pathname;
     if (options?.replace) {
       window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
     } else {
@@ -110,6 +122,15 @@ const ServeQRRouter: React.FC = () => {
       navigate(auth.restaurantOwnerLoggedIn ? '/restaurant/dashboard' : '/restaurant/login', { replace: true });
     }
   }, [appRoute?.kind, auth.restaurantOwnerLoggedIn, navigate]);
+
+  const loginRoute = /^\/(?:restaurant\/|super-admin\/)?login\/?$/.test(loc.pathname);
+  if (loginRoute && !hasStaffSessionHint()) {
+    preload(loginImage.src, {
+      as: 'image', imageSrcSet: loginImage.srcSet, imageSizes: loginImage.sizes, fetchPriority: 'high',
+    });
+  } else if (qrRoute || appRoute?.kind === 'restaurant' || appRoute?.kind === 'super-admin') {
+    preconnect('https://res.cloudinary.com');
+  }
 
   const renderRoute = () => {
     // 1. Customer QR Ordering route: /menu/:slug?table=T01 (unchanged, matched first)
@@ -204,6 +225,7 @@ const ServeQRRouter: React.FC = () => {
 
   return (
     <NotificationProvider enabled={!isSuperAdminRoute}>
+      {isAnalyticsPublicPath(loc.pathname) && <MarketingAnalytics pathname={loc.pathname} />}
       <AnimatePresence mode="wait">
         <motion.div
           key={routeKey}

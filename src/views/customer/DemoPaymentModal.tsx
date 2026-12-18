@@ -181,7 +181,7 @@ export const DemoPaymentModal: React.FC<DemoPaymentModalProps> = ({
               type="button"
               disabled={status === 'processing'}
               onClick={handleSimulateSuccess}
-              className="w-full min-h-[46px] px-4 text-sm font-bold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              className="w-full min-h-[46px] px-4 text-sm font-bold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:control-inverse-muted rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
               <CheckCircle2 className="w-4 h-4" />
               {status === 'processing'
@@ -195,7 +195,7 @@ export const DemoPaymentModal: React.FC<DemoPaymentModalProps> = ({
               type="button"
               disabled={status === 'processing'}
               onClick={handleSimulateFailure}
-              className="w-full min-h-[44px] px-4 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 disabled:opacity-60 rounded-xl cursor-pointer transition-colors"
+              className="w-full min-h-[44px] px-4 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 disabled:control-muted rounded-xl cursor-pointer transition-colors"
             >
               Simulate Payment Failure
             </button>

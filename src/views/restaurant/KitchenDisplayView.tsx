@@ -48,7 +48,7 @@ const KDS_COLUMNS: KdsColumn[] = [
     headerText: 'text-amber-900',
     badgeBg: 'bg-amber-500 text-white',
     dotColor: 'bg-amber-500',
-    primaryBtn: 'bg-amber-600 hover:bg-amber-700 active:bg-amber-800 text-white',
+    primaryBtn: 'bg-amber-700 hover:bg-amber-800 active:bg-amber-900 text-white',
   },
   {
     status: 'Accepted',
@@ -316,7 +316,7 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
               <button
                 type="button"
                 onClick={() => setRejectTargetOrder(order)}
-                className="w-full min-h-[44px] px-3 py-2 text-xs font-semibold rounded-lg text-red-600 bg-white hover:bg-red-600 hover:text-white border border-red-200 hover:border-red-600 cursor-pointer transition-colors"
+                className="w-full min-h-[44px] px-3 py-2 text-xs font-semibold rounded-lg text-red-600 bg-white hover:bg-red-50 hover:text-red-800 border border-red-200 hover:border-red-600 cursor-pointer transition-colors"
               >
                 Reject
               </button>

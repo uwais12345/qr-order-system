@@ -1,0 +1,104 @@
+.privacy-footer-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+
+.privacy-footer-links a,
+.privacy-footer-links button,
+.privacy-page a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.privacy-footer-links button {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.privacy-manage {
+  color: #087f5b;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+  border: 0;
+  padding: 4px 0 8px;
+  cursor: pointer;
+}
+
+.privacy-footer-links a:focus-visible,
+.privacy-footer-links button:focus-visible,
+.privacy-page a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
+
+.saas-design-scope .privacy-page {
+  background: #fff;
+  color: #161412;
+  padding: clamp(48px, 7vw, 96px) 0;
+}
+
+.saas-design-scope .privacy-page .privacy-content {
+  width: min(89%, 760px);
+  margin-inline: auto;
+  text-align: left;
+}
+
+.saas-design-scope .privacy-page .privacy-content .privacy-eyebrow {
+  color: var(--color-brand-primary-hover, #087f5b);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.saas-design-scope .privacy-page .privacy-content h1 {
+  margin: 12px 0 18px;
+  font-size: clamp(36px, 4.6vw, 60px);
+  font-weight: 600;
+  letter-spacing: -.04em;
+  line-height: 1.12;
+  text-align: left;
+}
+
+.saas-design-scope .privacy-page .privacy-content section {
+  border-top: 1px solid #dbe3df;
+  margin-top: 24px;
+  padding: 20px 0 0;
+}
+
+.saas-design-scope .privacy-page .privacy-content h2 {
+  margin: 0 0 10px;
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -.025em;
+  text-align: left;
+  scroll-margin-top: 95px;
+}
+
+.saas-design-scope .privacy-page .privacy-content p {
+  color: #43514a;
+  font-size: 17px;
+  line-height: 1.6;
+  margin: 0 0 10px;
+  text-align: left;
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 600px) {
+  .saas-design-scope .privacy-page {
+    padding: 36px 0 48px;
+  }
+
+  .saas-design-scope .privacy-page .privacy-content h1 {
+    font-size: 36px;
+  }
+
+  .saas-design-scope .privacy-page .privacy-content p {
+    font-size: 16px;
+  }
+}

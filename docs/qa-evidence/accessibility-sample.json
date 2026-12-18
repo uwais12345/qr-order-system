@@ -1,0 +1,62 @@
+[
+  {
+    "path": "/",
+    "controls": 48,
+    "unnamed": [],
+    "headings": [
+      "Better ordering.Smoother service."
+    ],
+    "firstTab": {
+      "tag": "BUTTON",
+      "outline": "none"
+    }
+  },
+  {
+    "path": "/features",
+    "controls": 26,
+    "unnamed": [],
+    "headings": [
+      "Everything you need to run your restaurant."
+    ],
+    "firstTab": {
+      "tag": "BUTTON",
+      "outline": "none"
+    }
+  },
+  {
+    "path": "/pricing",
+    "controls": 27,
+    "unnamed": [],
+    "headings": [
+      "Plans and pricing."
+    ],
+    "firstTab": {
+      "tag": "BUTTON",
+      "outline": "none"
+    }
+  },
+  {
+    "path": "/about",
+    "controls": 26,
+    "unnamed": [],
+    "headings": [
+      "Building a better way to run restaurants."
+    ],
+    "firstTab": {
+      "tag": "BUTTON",
+      "outline": "none"
+    }
+  },
+  {
+    "path": "/book-demo",
+    "controls": 29,
+    "unnamed": [],
+    "headings": [
+      "See Buffet QR in action for your restaurant"
+    ],
+    "firstTab": {
+      "tag": "BUTTON",
+      "outline": "none"
+    }
+  }
+]

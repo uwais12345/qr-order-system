@@ -279,7 +279,7 @@ export const RestaurantOwnerModule: React.FC<RestaurantOwnerModuleProps> = ({
             <button
               type="submit"
               disabled={isUpdatingPassword}
-              className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer transition-colors"
+              className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:control-inverse-muted rounded-lg cursor-pointer transition-colors"
             >
               {isUpdatingPassword ? 'Updating Password...' : 'Update Password & Enter Workspace'}
             </button>

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   getOptimizedMediaUrl,
+  responsiveMedia,
   isValidInlineImageUri,
   MAX_INLINE_DATA_URI_LENGTH,
   validateImageFile,
@@ -72,4 +73,22 @@ test('isValidInlineImageUri enforces safe base64 image types, sanitizes SVGs, an
 
   const oversized = `data:image/jpeg;base64,${'A'.repeat(MAX_INLINE_DATA_URI_LENGTH)}`;
   assert.equal(isValidInlineImageUri(oversized), false);
+});
+
+test('responsive images only transform plain public Cloudinary uploads', () => {
+  const base = 'https://res.cloudinary.com/serveqr/image/upload/';
+  const path = 'v123/serveqr/restaurants/r1/menu/meal.jpg';
+  const image = responsiveMedia(base + path, 'card', '96px');
+  assert.equal(image.sizes, '96px');
+  assert.ok(image.srcSet?.includes(base + 'f_auto,q_auto,w_96,h_72,c_fill/' + path + ' 96w'));
+  assert.ok(responsiveMedia(base + path, 'avatar', '32px').srcSet?.includes('w_64,h_64,c_fill/'));
+  for (const src of [
+    base + 's--abcd1234--/' + path, base + path + '?__cld_token__=test',
+    base + 'c_crop,w_200/' + path, base + 't_custom/' + path,
+    base.replace('/upload/', '/authenticated/') + path,
+    base.replace('/upload/', '/private/') + path, '/photo.png', 'data:image/png;base64,AAA',
+  ]) {
+    assert.deepEqual(responsiveMedia(src, 'card', '96px'), { src });
+    assert.equal(getOptimizedMediaUrl(src), src);
+  }
 });

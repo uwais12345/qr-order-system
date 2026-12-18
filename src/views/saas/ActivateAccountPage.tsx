@@ -265,7 +265,7 @@ export const ActivateAccountPage: React.FC<{ onNavigate: NavigateFn }> = ({ onNa
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#087F5B] px-5 py-3 text-sm font-semibold text-white hover:bg-[#06674A] disabled:opacity-70"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#087F5B] px-5 py-3 text-sm font-semibold text-white hover:bg-[#06674A] disabled:control-inverse-muted"
               >
                 {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                 Activate account & open dashboard

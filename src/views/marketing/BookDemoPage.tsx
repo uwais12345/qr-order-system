@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { CalendarCheck2, CheckCircle2, Loader2, Mail, ShieldCheck, Sparkles } from 'lucide-react';
 import { ApiError, isBackendApiEnabled, serveqrApi } from '../../services/apiClient';
+import { reportMarketingLead } from '../../services/marketingAnalytics';
 import { MarketingLayout, MarketingLink, type NavigateFn } from './MarketingLayout';
 import { RESTAURANT_TYPES } from './marketingContent';
 import { usePageMeta } from './usePageMeta';
@@ -101,7 +102,7 @@ const Field: React.FC<{
 export const BookDemoPage: React.FC<{ pathname: string; onNavigate: NavigateFn }> = ({ pathname, onNavigate }) => {
   usePageMeta({
     title: 'Book a Free Demo',
-    description: 'Request a free Buffet QR demo for your restaurant and start a 30-day free trial.',
+    description: 'Request a BuffetQR demo for your restaurant and discuss onboarding with our team.',
     path: '/book-demo',
   });
 
@@ -146,6 +147,7 @@ export const BookDemoPage: React.FC<{ pathname: string; onNavigate: NavigateFn }
         requirements: form.requirements.trim() || undefined,
         website: form.website || undefined,
       });
+      reportMarketingLead();
       try {
         window.sessionStorage.setItem(
           SUBMISSION_KEY,
@@ -192,15 +194,14 @@ export const BookDemoPage: React.FC<{ pathname: string; onNavigate: NavigateFn }
               See Buffet QR in action for your restaurant
             </h1>
             <p className="mt-4 text-lg leading-relaxed text-slate-600">
-              Tell us a little about your business. Our team will review your request and set up your workspace with a
-              30-day free trial.
+              Tell us a little about your business. Our team will review your request and explain the next steps.
             </p>
             <ol className="mt-8 space-y-5">
               {[
-                { icon: CalendarCheck2, title: 'Submit your request', body: 'Takes less than a minute.' },
-                { icon: Mail, title: 'We review & approve', body: 'Usually within one business day.' },
+                { icon: CalendarCheck2, title: 'Submit your request', body: 'Share your restaurant details with our team.' },
+                { icon: Mail, title: 'We review & approve', body: 'Our team reviews your request.' },
                 { icon: ShieldCheck, title: 'Activate securely', body: 'You get a one-time link to set your own password.' },
-                { icon: Sparkles, title: 'Start your free trial', body: '30 days of full access, no card required.' },
+                { icon: Sparkles, title: 'Get started', body: 'Explore your workspace after activation.' },
               ].map((s, i) => (
                 <li key={s.title} className="flex gap-4">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#087F5B] ring-1 ring-slate-200">
@@ -360,7 +361,7 @@ export const BookDemoPage: React.FC<{ pathname: string; onNavigate: NavigateFn }
               <button
                 type="submit"
                 disabled={submitting}
-                className="mt-7 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#087F5B] px-5 py-3.5 text-base font-semibold text-white transition-colors hover:bg-[#06674A] disabled:cursor-not-allowed disabled:opacity-70"
+                className="mt-7 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#087F5B] px-5 py-3.5 text-base font-semibold text-white transition-colors hover:bg-[#06674A] disabled:control-inverse-muted"
               >
                 {submitting ? (
                   <>
@@ -435,9 +436,9 @@ export const BookDemoSuccessPage: React.FC<{ pathname: string; onNavigate: Navig
           <div className="mt-6 rounded-xl bg-slate-50 p-4 text-left text-sm text-slate-600">
             <p className="font-semibold text-slate-800">What happens next?</p>
             <ol className="mt-2 list-decimal space-y-1 pl-5">
-              <li>Our team reviews your request (usually within one business day).</li>
+              <li>Our team reviews your request.</li>
               <li>Once approved, you receive an email with a secure activation link.</li>
-              <li>Set your password and start your 30-day free trial.</li>
+              <li>Set your password and activate your workspace.</li>
             </ol>
           </div>
           <MarketingLink

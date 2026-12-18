@@ -45,6 +45,7 @@ function createServiceWorkerHarness(cacheKeys: string[] = []) {
   let fetchHandler: () => Promise<Response> = async () => response;
   let cachedShell: Response | null = null;
   let cachedOfflinePage: Response | null = null;
+  const cachedAssets = new Map<string, Response>();
 
   const cache = {
     addAll: async (urls: string[]) => {
@@ -65,7 +66,7 @@ function createServiceWorkerHarness(cacheKeys: string[] = []) {
     match: async (request: string) => {
       if (request === '/index.html') return cachedShell;
       if (request === '/offline.html') return cachedOfflinePage;
-      return null;
+      return cachedAssets.get(request) ?? null;
     },
   };
   const self = {
@@ -103,6 +104,7 @@ function createServiceWorkerHarness(cacheKeys: string[] = []) {
     setFetchHandler: (handler: () => Promise<Response>) => { fetchHandler = handler; },
     setCachedShell: (shell: Response | null) => { cachedShell = shell; },
     setCachedOfflinePage: (page: Response | null) => { cachedOfflinePage = page; },
+    setCachedAsset: (url: string, asset: Response) => { cachedAssets.set(url, asset); },
     getSkipWaitingCalls: () => skipWaitingCalls,
     getClaimCalls: () => claimCalls,
   };
@@ -249,8 +251,10 @@ test('service worker activates only on request and deletes only obsolete ServeQR
   assert.deepEqual(harness.deletedCaches.sort(), [
     'serveqr-assets-v1',
     'serveqr-assets-v2',
+    'serveqr-assets-v3',
     'serveqr-shell-v1',
     'serveqr-shell-v2',
+    'serveqr-shell-v3',
   ]);
   assert.equal(harness.getClaimCalls(), 1);
 });
@@ -313,7 +317,7 @@ test('service worker caches only public successful assets without private/no-sto
   assert.equal(harness.putCalls[0], 'https://serveqr.test/assets/app.js');
 });
 
-test('service worker serves the cached SPA shell or offline page when navigation is offline', async () => {
+test('service worker serves the recovery page instead of a potentially incomplete shell offline', async () => {
   const harness = createServiceWorkerHarness();
   const handleFetch = harness.getHandler('fetch');
   assert.ok(handleFetch);
@@ -321,6 +325,7 @@ test('service worker serves the cached SPA shell or offline page when navigation
     throw new Error('Network unavailable');
   });
   harness.setCachedShell(new Response('cached app shell', { status: 200 }));
+  harness.setCachedOfflinePage(new Response('offline recovery', { status: 200 }));
 
   const waits: Promise<unknown>[] = [];
   let responsePromise: Promise<unknown> | null = null;
@@ -336,7 +341,23 @@ test('service worker serves the cached SPA shell or offline page when navigation
   });
   assert.ok(responsePromise);
   const shellResponse = await responsePromise as Response;
-  assert.equal(await shellResponse.text(), 'cached app shell');
+  assert.equal(await shellResponse.text(), 'offline recovery');
+
+  harness.setCachedShell(new Response('<script src="/assets/app.js"></script>', { status: 200 }));
+  harness.setCachedAsset('/assets/app.js', new Response('cached script', { status: 200 }));
+  responsePromise = null;
+  handleFetch({
+    request: {
+      method: 'GET',
+      url: 'https://serveqr.test/restaurant/dashboard',
+      mode: 'navigate',
+      headers: new Headers(),
+    },
+    waitUntil: (promise) => waits.push(promise),
+    respondWith: (promise) => { responsePromise = promise; },
+  });
+  assert.ok(responsePromise);
+  assert.match(await (await responsePromise as Response).text(), /assets\/app\.js/);
 
   harness.setCachedShell(null);
   harness.setCachedOfflinePage(new Response('offline fallback', { status: 200 }));

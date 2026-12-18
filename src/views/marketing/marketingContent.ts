@@ -3,7 +3,6 @@ import {
   BellRing,
   ChefHat,
   Coffee,
-  CreditCard,
   Hotel,
   Layers,
   type LucideIcon,
@@ -12,7 +11,6 @@ import {
   ShieldCheck,
   Smartphone,
   Store,
-  Truck,
   UtensilsCrossed,
   Wine,
 } from 'lucide-react';
@@ -138,45 +136,46 @@ export const USE_CASES: UseCaseItem[] = [
   {
     icon: UtensilsCrossed,
     title: 'Buffet restaurants',
-    description: 'Let guests order live counters, beverages and à-la-carte add-ons from the table while the buffet keeps flowing.',
+    description: 'Guests can order drinks and made-to-order dishes from their table while they enjoy the buffet.',
   },
   {
     icon: Wine,
     title: 'Fine & casual dining',
-    description: 'Reduce wait times between courses and free your servers to focus on hospitality, not order-taking.',
+    description: 'Guests can add a course or leave a note for the kitchen without waiting for a server.',
   },
   {
     icon: Coffee,
     title: 'Cafés & quick service',
-    description: 'Handle rush hours with self-ordering, fewer queues at the counter and faster table turnover.',
+    description: 'Let guests scan, choose extras and send their order to the kitchen during the rush.',
   },
   {
     icon: Hotel,
     title: 'Hotel restaurants',
-    description: 'Serve multiple outlets and dining areas with separate QR codes and one central dashboard.',
+    description: 'Give each table its own QR code so staff can see where to serve each order.',
   },
   {
-    icon: Truck,
+    icon: ChefHat,
     title: 'Food courts & cloud kitchens',
-    description: 'Run several brands or counters with isolated menus and a shared kitchen display.',
+    description: 'Use the kitchen display to track incoming orders and mark dishes ready for pickup.',
   },
   {
-    icon: CreditCard,
+    icon: Store,
     title: 'Multi-branch chains',
-    description: 'Standardise menus and pricing, then monitor every branch from one place as you scale.',
+    description: 'Manage branches in one workspace, with separate tables and QR codes for each location.',
   },
 ];
 
-export const FAQS: { question: string; answer: string }[] = [
+export const FAQS: { question: string; answer: string; showOnHomepage?: boolean }[] = [
   {
+    showOnHomepage: true,
     question: 'Do my guests need to download an app?',
     answer:
       'No. Guests simply scan the QR code on their table with their phone camera and the menu opens in the browser.',
   },
   {
-    question: 'How does the 30-day free trial work?',
+    question: 'How does the free trial work?',
     answer:
-      'Book a free demo. Once our team approves your request, you receive a secure activation link by email. You set your own password and get full access for 30 days — no payment details required to start.',
+      'Request a demo to discuss onboarding. After approval, use your secure activation link to set your password. Trial availability and duration depend on your workspace configuration.',
   },
   {
     question: 'What happens when my trial ends?',
@@ -184,14 +183,16 @@ export const FAQS: { question: string; answer: string }[] = [
       'Your dashboard and QR ordering are paused until you choose a plan, but nothing is deleted. Your menus, tables, orders and settings stay safe and are restored the moment your subscription is active.',
   },
   {
+    showOnHomepage: true,
     question: 'Can I change dishes, prices or availability anytime?',
     answer:
-      'Yes. Menu changes are live instantly. You can add photos, customisation options and mark items sold out with a single tap.',
+      'Yes. In Menu Management, you can edit dishes, update prices and mark items as sold out without reprinting your table QR codes.',
   },
   {
+    showOnHomepage: true,
     question: 'How do payments for my subscription work?',
     answer:
-      'Subscriptions are paid securely online via Razorpay (UPI, cards and net banking). Your plan is activated only after the payment is verified on our servers, and a GST-ready invoice is available in your dashboard.',
+      'Choose a plan in your restaurant dashboard. When online payment is available, you can pay through Razorpay. Your plan activates once the payment is verified.',
   },
   {
     question: 'Is my restaurant data secure?',
@@ -199,9 +200,10 @@ export const FAQS: { question: string; answer: string }[] = [
       'Every restaurant workspace is fully isolated. Passwords are hashed, QR codes are cryptographically signed and we never send passwords by email.',
   },
   {
+    showOnHomepage: true,
     question: 'Does it work for multiple branches?',
     answer:
-      'Yes. Buffet QR supports multiple branches, each with its own tables and QR codes, managed from one workspace.',
+      'Yes. You can manage multiple branches from one BuffetQR workspace, with separate tables and QR codes for each branch.',
   },
 ];
 
@@ -219,20 +221,20 @@ export const RESTAURANT_TYPES = [
 ];
 
 /** Turns a plan's feature_config JSON into human-readable bullet points. */
-export function describePlanFeatures(config: Record<string, unknown> | null | undefined): string[] {
+export function describePlanFeatures(config: Record<string, unknown> | null | undefined, publicOnly = false): string[] {
   const c = config ?? {};
   const out: string[] = [];
   if (typeof c.maxTables === 'number') out.push(`Up to ${c.maxTables} tables with QR codes`);
-  out.push('Live digital menu & QR ordering');
+  if (!publicOnly || c.digitalMenu) out.push('Live digital menu & QR ordering');
   if (c.kdsAccess) out.push('Kitchen display system');
-  out.push('Real-time order tracking');
-  out.push('Billing with GST-ready taxes');
+  if (!publicOnly || c.orderTracking) out.push('Real-time order tracking');
+  if (!publicOnly || c.billing) out.push('Billing with GST-ready taxes');
   if (typeof c.analytics === 'string') {
     out.push(`${c.analytics.charAt(0).toUpperCase()}${c.analytics.slice(1)} reports & analytics`);
   }
   if (c.customBranding) out.push('Custom restaurant branding');
   if (c.multiBranch) out.push('Multi-branch management');
-  if (typeof c.maxBranches === 'number') out.push(`Up to ${c.maxBranches} branches`);
+  if (typeof c.maxBranches === 'number') out.push(`Up to ${c.maxBranches} branch${c.maxBranches === 1 ? '' : 'es'}`);
   return out;
 }
 
@@ -255,3 +257,24 @@ export const SOCIAL_LINKS: { label: string; href: string }[] = [
   { label: 'X (Twitter)', href: viteEnv.VITE_SOCIAL_X?.trim() || '' },
   { label: 'YouTube', href: viteEnv.VITE_SOCIAL_YOUTUBE?.trim() || '' },
 ].filter((s) => /^https:\/\//.test(s.href));
+
+
+export const LANDING_FAQ = [
+  [
+    "What devices do I need to use BuffetQR?",
+    "Staff can use a phone, tablet or computer with a modern browser. Guests need a phone that can scan a QR code.",
+  ],
+  [
+    "How does BuffetQR pricing work?",
+    "BuffetQR offers subscription plans. Visit Pricing to see the current plans, available billing cycles and included features. Contact sales for questions about your requirements.",
+  ],
+  [
+    "What happens if the internet connection drops?",
+    "Some previously loaded screens may remain available, but placing orders and verifying payments require a connection. Reconnect and check the order or payment status before retrying.",
+  ],
+  [
+    "How do I get my restaurant set up?",
+    "Request a demo and have your menu and table list ready. After your restaurant account is provisioned and activated, add menu items and prices, configure tables, generate table QR codes and test an order.",
+  ],
+  ...FAQS.filter(faq => faq.showOnHomepage).map(({ question, answer }) => [question, answer]),
+];

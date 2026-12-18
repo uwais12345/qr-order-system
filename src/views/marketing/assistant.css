@@ -1,0 +1,228 @@
+.bq-launch {
+  position: fixed;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  z-index: 35;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  background: white;
+  border: 1px solid #d0ddd8;
+  border-radius: 50%;
+  box-shadow: 0 4px 18px #15282024;
+  cursor: pointer;
+}
+.bq-launch:active { background: #e4f2eb; }
+.bq-launch[aria-expanded=true] { visibility: hidden; }
+html:has(.bq-assistant[open]), body:has(.bq-assistant[open]) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.bq-assistant {
+  position: fixed;
+  inset: auto 22px 22px auto;
+  margin: 0;
+  padding: 0;
+  width: 408px;
+  height: min(710px, calc(100dvh - 44px));
+  max-height: none;
+  max-width: none;
+  overflow: hidden;
+  border: 1px solid #dae3df;
+  border-radius: 22px;
+  box-shadow: 0 12px 50px #14272125;
+  background: white;
+  color: #161412;
+  font: 400 15px/1.5 var(--font-sans);
+}
+.bq-assistant::backdrop { background: transparent; }
+.bq-assistant[open][data-visible="true"] { animation: bq-dialog-open 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.bq-assistant[open][data-visible="false"] { animation: bq-dialog-close 200ms ease both; }
+@keyframes bq-dialog-open { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes bq-dialog-close { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(12px); } }
+@media (prefers-reduced-motion: reduce) {
+  .bq-assistant[open][data-visible] { animation-duration: 1ms; }
+}
+.bq-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+}
+.bq-assistant button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-weight: 550;
+}
+.bq-heading {
+  display: grid;
+  grid-template-columns: 40px 1fr 40px;
+  align-items: center;
+  padding: calc(12px + env(safe-area-inset-top)) 15px 12px;
+  border-bottom: 1px solid #e6e9e7;
+}
+.bq-heading h2 {
+  text-align: center;
+  font: 650 16px/1.3 var(--font-display);
+  letter-spacing: -0.025em;
+}
+.bq-heading button {
+  height: 40px;
+  border-radius: 50%;
+}
+.bq-heading button:first-child { background: #f2f4f3; }
+.bq-history {
+  position: relative;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 26px 22px 18px;
+  font-size: 16px;
+  line-height: 1.52;
+  letter-spacing: -0.012em;
+}
+.bq-history p { margin-bottom: 16px; }
+.bq-history .bq-question {
+  width: fit-content;
+  max-width: 88%;
+  margin: 20px 0 22px auto;
+  padding: 10px 16px;
+  border-radius: 20px 20px 4px 20px;
+  background: #f0f2f1;
+  white-space: pre-wrap;
+}
+.bq-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.bq-actions button {
+  min-height: 40px;
+  padding: 8px 15px;
+  border: 1px solid #a7b2ad;
+  border-radius: 999px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.bq-current a, .bq-back {
+  margin-top: 10px;
+  font-size: 14px;
+  padding-block: 10px;
+  color: var(--color-brand-primary-hover);
+}
+.bq-current a { display: inline-block; margin-right: 24px; text-decoration: underline; }
+.bq-current form { display: grid; gap: 12px; }
+.bq-step, .bq-current small { font-size: 13px; color: #56645e; }
+.bq-step { font-weight: 550; }
+.bq-current :is(input,textarea) {
+  width: 100%;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #a7b2ad;
+  font-size: 16px;
+  scroll-margin-block: 10px;
+}
+.bq-current textarea { resize: vertical; }
+.bq-current [aria-invalid=true] { border-color: #aa2727; }
+.bq-current [role=alert] { color: #aa2727; }
+.bq-primary {
+  width: 100%;
+  height: 48px;
+  background: #161412;
+  color: white;
+  border-radius: 12px;
+  font-size: 15px;
+}
+.bq-primary[aria-busy="true"]::before {
+  content: "";
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  margin-right: 9px;
+  border: 2px solid #ffffff70;
+  border-top-color: white;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bq-primary[aria-busy="true"]::before { animation: bq-send-spin 700ms linear infinite; }
+}
+@keyframes bq-send-spin { to { transform: rotate(360deg); } }
+.bq-compose {
+  display: flex;
+  align-items: flex-end;
+  padding: 6px 6px 6px 17px;
+  margin: 10px 16px calc(16px + env(safe-area-inset-bottom));
+  border: 1px solid #ccd4d0;
+  border-radius: 999px;
+}
+.bq-compose:focus-within { border-color: var(--color-brand-primary); }
+.bq-compose textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  max-height: 112px;
+  padding: 7px 0;
+  border: 0;
+  resize: none;
+  overflow-y: auto;
+  line-height: 24px;
+  background: transparent;
+  font-size: 16px;
+  outline: none;
+}
+.bq-compose textarea::placeholder { color: #626c67; }
+.bq-compose button {
+  flex: none;
+  border-radius: 50%;
+  width: 38px;
+  height: 38px;
+  color: white;
+  background: #161412;
+}
+.bq-answer-actions { margin: 0 0 18px; }
+.bq-compose button:disabled {
+  cursor: default;
+  color: #65716c;
+  background: #e9edeb;
+}
+@media (hover:hover) {
+  .bq-launch:hover, .bq-heading button:hover, .bq-actions button:hover {
+    background: #eff6f2;
+    border-color: var(--color-brand-primary);
+  }
+  .bq-primary:hover, .bq-compose button:enabled:hover { background: var(--color-brand-primary-hover); }
+}
+@media (max-width: 700px) {
+  .bq-assistant {
+    inset: var(--bq-top, 0px) 0 auto;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    height: min(100dvh, var(--bq-height, 100dvh));
+    border: none;
+    border-radius: 0;
+  }
+  .bq-shell { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+  .bq-launch { width: 50px; height: 50px; }
+  .bq-heading h2 { font-size: 15px; }
+  .bq-history { padding-inline: 18px; }
+  .bq-actions button { min-height: 44px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bq-current, .bq-question { animation: bq-reply 180ms ease-out; }
+}
+@keyframes bq-reply {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+
+.bq-plan { display: grid; gap: 6px; margin: 12px 0; font-size: 14px; }
+.bq-plan select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #a7b2ad;
+  border-radius: 12px;
+  background: white;
+  padding: 12px;
+  font-size: 16px;
+}

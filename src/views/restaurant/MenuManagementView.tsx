@@ -644,7 +644,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                 >
                   <div className="p-3 flex items-start gap-3">
                     <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-lg overflow-hidden bg-slate-100 shrink-0 border border-slate-300">
-                      <FoodImage src={item.imageUrl} alt={item.name} className="w-full h-full" />
+                      <FoodImage sizes="(min-width: 640px) 107px, 86px" src={item.imageUrl} alt={item.name} className="w-full h-full" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
@@ -714,7 +714,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                           }
                         }}
                         aria-label={`Delete ${item.name}`}
-                        className="inline-flex items-center justify-center gap-1 h-7 px-2.5 text-xs font-semibold text-white bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 rounded-lg shadow-xs cursor-pointer transition-all"
+                        className="inline-flex items-center justify-center gap-1 h-7 px-2.5 text-xs font-semibold text-white bg-[#D9002B] hover:bg-[#B80024] active:bg-[#99001E] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 rounded-lg shadow-xs cursor-pointer transition-all"
                       >
                         <Trash2 className="w-3 h-3" />
                         Delete
@@ -873,7 +873,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                   </label>
                   <div className="flex items-start gap-3">
                     <div className="w-16 h-16 rounded-lg overflow-hidden border border-slate-200 bg-slate-50 shrink-0">
-                      <FoodImage
+                      <FoodImage sizes="86px"
                         src={form.imageUrl}
                         alt={form.name || 'Dish preview'}
                         className="w-full h-full object-cover"
@@ -912,7 +912,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                           disabled={imageUploading}
                           onChange={handleImageUpload}
                           aria-label="Upload custom food photo"
-                          className="w-full text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border file:border-slate-300 file:bg-slate-50 file:text-xs file:font-semibold disabled:opacity-60"
+                          className="w-full text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border file:border-slate-300 file:bg-slate-50 file:text-xs file:font-semibold disabled:control-muted"
                         />
                         {imageUploading && (
                           <p className="text-xs text-[#087F5B] font-medium">
@@ -1178,7 +1178,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                   <button
                     type="submit"
                     disabled={imageUploading}
-                    className="px-4 py-2 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:opacity-60 rounded-lg cursor-pointer"
+                    className="px-4 py-2 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:control-inverse-muted rounded-lg cursor-pointer"
                   >
                     {imageUploading ? 'Uploading...' : editingItem ? 'Save Item' : 'Add Item'}
                   </button>
@@ -1361,7 +1361,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                             className={`p-2 sm:px-3 sm:py-1.5 min-h-[36px] text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 ${
                               categories.length <= 1
                                 ? 'bg-[#FF0033]/45 text-white cursor-not-allowed'
-                                : 'text-white bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] active:scale-[0.98] shadow-xs cursor-pointer'
+                                : 'text-white bg-[#D9002B] hover:bg-[#B80024] active:bg-[#99001E] active:scale-[0.98] shadow-xs cursor-pointer'
                             }`}
                             aria-label={`Delete category ${cat}`}
                             title={
@@ -1491,7 +1491,7 @@ export const MenuManagementView: React.FC<MenuManagementViewProps> = ({ restaura
                     <button
                       type="button"
                       onClick={handleConfirmDelete}
-                      className="px-4 py-2.5 min-h-[42px] text-xs font-semibold text-white bg-[#FF0033] hover:bg-[#D9002B] active:bg-[#B80024] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 rounded-lg cursor-pointer shadow-xs inline-flex items-center gap-1.5 transition-all"
+                      className="px-4 py-2.5 min-h-[42px] text-xs font-semibold text-white bg-[#D9002B] hover:bg-[#B80024] active:bg-[#99001E] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF0033]/40 focus-visible:ring-offset-1 rounded-lg cursor-pointer shadow-xs inline-flex items-center gap-1.5 transition-all"
                     >
                       <Trash2 className="w-4 h-4" />
                       {affectedDishes.length > 0 ? 'Reassign & Delete' : 'Confirm Delete'}

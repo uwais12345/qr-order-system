@@ -78,6 +78,7 @@ test('QR route building and parsing round-trips restaurant slug, table, branch, 
   const fullUrl = buildTableQrUrl('https://serveqr.demo/', 'abc-restaurant', 'T05');
   assert.equal(fullUrl, 'https://serveqr.demo/menu/abc-restaurant?table=T05');
   assert.equal(parseTableQrRoute('/restaurant/dashboard', ''), null);
+  assert.equal(parseTableQrRoute('/menu/%E0%A4%A', '?table=T01'), null);
 });
 
 test('cart pricing and order totals include customization add-ons and configured tax', () => {

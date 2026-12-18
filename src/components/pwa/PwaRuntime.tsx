@@ -287,9 +287,15 @@ const PwaRuntimeNotice: React.FC = () => {
     dismissServiceWorkerMessage,
   } = usePwaRuntime();
 
+  const isPublicMarketingRoute =
+    typeof window !== 'undefined' &&
+    ['/', '/about', '/features', '/how-it-works', '/pricing', '/privacy', '/contact', '/book-demo', '/book-demo/success'].includes(
+      window.location.pathname
+    );
+
   return (
-    <div className="pointer-events-none fixed inset-x-4 top-4 z-[80] flex flex-col items-center gap-2">
-      {connectionStatus !== 'online' && (
+    <div className={`pointer-events-none fixed inset-x-4 top-[calc(5rem+env(safe-area-inset-top))] z-[80] flex flex-col items-center gap-2 ${isPublicMarketingRoute ? 'min-[991px]:top-24' : 'min-[991px]:top-4'}`}>
+      {!isPublicMarketingRoute && connectionStatus !== 'online' && (
         <div
           role="status"
           aria-live="polite"

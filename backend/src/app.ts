@@ -28,6 +28,7 @@ import {
   restaurantBillingRouter,
 } from './modules/billing/billing.routes.js';
 import { adminDemoRequestRouter, publicRouter } from './modules/demo/demo.routes.js';
+import { enquiryRouter } from './modules/enquiries/enquiry.routes.js';
 
 export function createApp() {
   const app = express();
@@ -86,6 +87,7 @@ export function createApp() {
   app.use(`${env.API_PREFIX}/billing/webhooks`, billingWebhookRouter);
 
   // 3. Body Parser & Request Correlation Logger
+  app.use(`${env.API_PREFIX}/public/enquiries`, express.json({ limit: '8kb' }));
   app.use(express.json({ limit: '1mb' }));
   app.use(requestLogger);
 
@@ -134,6 +136,7 @@ export function createApp() {
 
   // 6. Mount API Routes
   app.use(`${env.API_PREFIX}/auth`, authLimiter, authRoutes);
+  app.use(`${env.API_PREFIX}/public/enquiries`, enquiryRouter);
   app.use(`${env.API_PREFIX}/public`, publicRouter);
   app.use(`${env.API_PREFIX}/super-admin/demo-requests`, adminDemoRequestRouter);
   app.use(`${env.API_PREFIX}/super-admin`, superAdminRoutes);

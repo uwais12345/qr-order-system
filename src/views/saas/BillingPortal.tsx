@@ -384,7 +384,7 @@ const SubscriptionPlansView: React.FC<{
           )}
         </div>
       ) : (
-        <section aria-labelledby="choose-plan-heading" className={loadingSummary ? 'opacity-60' : ''} aria-busy={loadingSummary}>
+        <section aria-labelledby="choose-plan-heading" aria-busy={loadingSummary}>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <h2 id="choose-plan-heading" className="font-display text-xl font-bold text-[#121614]">
               Choose your plan
@@ -469,7 +469,7 @@ const SubscriptionPlansView: React.FC<{
                 type="button"
                 onClick={() => void handleSubscribe()}
                 disabled={!selectedPlan || paying || !canManage}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#087F5B] px-6 py-3 text-sm font-semibold text-white hover:bg-[#06674A] disabled:opacity-60"
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#087F5B] px-6 py-3 text-sm font-semibold text-white hover:bg-[#06674A] disabled:control-inverse-muted"
               >
                 {paying && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                 {paying ? 'Processing…' : 'Subscribe Now'}
@@ -583,7 +583,7 @@ const PaymentSuccessView: React.FC<{
           type="button"
           disabled={!active}
           onClick={() => onNavigate('/restaurant/dashboard', { replace: true })}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#087F5B] px-6 py-3 text-sm font-semibold text-white hover:bg-[#06674A] disabled:opacity-60"
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#087F5B] px-6 py-3 text-sm font-semibold text-white hover:bg-[#06674A] disabled:control-inverse-muted"
         >
           {!active && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
           Go to dashboard
