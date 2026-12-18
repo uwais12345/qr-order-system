@@ -8,6 +8,8 @@ Customers scan a dining table QR code to access a restaurant's digital menu with
 
 ---
 
+> **SaaS workflow** (marketing site, demo booking, Super Admin approval, 30-day trial, subscription payments, routes, env vars, email, Razorpay, background jobs): see [docs/SAAS_WORKFLOW.md](./docs/SAAS_WORKFLOW.md).
+
 ## 1. Core Portals & Workspaces
 
 The application serves three distinct user roles:

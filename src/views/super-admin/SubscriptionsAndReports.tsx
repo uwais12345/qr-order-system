@@ -56,7 +56,9 @@ const PRO_PLAN_FEATURES = [
   'Custom restaurant logo & QR branding',
 ];
 
-export const SuperAdminSubscriptionsView: React.FC = () => {
+export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | 'payments' | 'gateway' }> = ({
+  initialTab = 'overview',
+}) => {
   const {
     state,
     refreshFromBackend,
@@ -66,7 +68,7 @@ export const SuperAdminSubscriptionsView: React.FC = () => {
   } = useServeQR();
   const backendMode = isBackendApiEnabled();
   const [billingView, setBillingView] = useState<BillingCycle>('Monthly');
-  const [activeTab, setActiveTab] = useState<'overview' | 'payments' | 'gateway'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'payments' | 'gateway'>(initialTab);
   const [paymentStatusFilter, setPaymentStatusFilter] = useState<
     'ALL' | 'SUCCEEDED' | 'FAILED' | 'PENDING'
   >('ALL');

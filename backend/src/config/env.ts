@@ -60,6 +60,28 @@ export function parseDemoQrSlugs(rawSlugs: string): string[] {
   );
 }
 
+export function parseEmailList(raw: string): string[] {
+  return Array.from(
+    new Set(
+      raw
+        .split(',')
+        .map((e) => e.trim().toLowerCase())
+        .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))
+    )
+  );
+}
+
+export function parseDayList(raw: string): number[] {
+  return Array.from(
+    new Set(
+      raw
+        .split(',')
+        .map((d) => parseInt(d.trim(), 10))
+        .filter((d) => Number.isInteger(d) && d > 0 && d <= 60)
+    )
+  ).sort((a, b) => b - a);
+}
+
 const envSchema = z
   .object({
     PORT: z
@@ -103,6 +125,33 @@ const envSchema = z
     ENABLE_PUBLIC_DEMO_QRS: z.enum(['true', 'false']).optional().default('false'),
     DEMO_QR_SLUGS: z.string().trim().optional().default('abc-restaurant'),
     ENABLE_CUSTOMER_ONLINE_PAYMENTS: z.enum(['true', 'false']).optional().default('false'),
+
+    // SaaS onboarding, transactional email & subscription lifecycle
+    APP_PUBLIC_URL: z.string().trim().optional().default(''),
+    EMAIL_FROM: z.string().trim().optional().default(''),
+    EMAIL_REPLY_TO: z.string().trim().optional().default(''),
+    SUPER_ADMIN_NOTIFICATION_EMAILS: z.string().trim().optional().default(''),
+    TRIAL_DURATION_DAYS: z
+      .string()
+      .optional()
+      .default('30')
+      .transform((v) => parseInt(v, 10))
+      .pipe(z.number().int().min(1).max(365)),
+    ACTIVATION_LINK_TTL_HOURS: z
+      .string()
+      .optional()
+      .default('72')
+      .transform((v) => parseInt(v, 10))
+      .pipe(z.number().int().min(1).max(24 * 30)),
+    TRIAL_REMINDER_DAYS: z.string().trim().optional().default('7,3,1'),
+    RENEWAL_REMINDER_DAYS: z.string().trim().optional().default('7,1'),
+    SUBSCRIPTION_JOB_INTERVAL_MINUTES: z
+      .string()
+      .optional()
+      .default('60')
+      .transform((v) => parseInt(v, 10))
+      .pipe(z.number().int().min(1).max(24 * 60)),
+    ENABLE_SUBSCRIPTION_JOBS: z.enum(['true', 'false']).optional(),
   })
   .transform((data) => ({
     ...data,
@@ -122,6 +171,16 @@ const envSchema = z
       data.TWILIO_ACCOUNT_SID && data.TWILIO_AUTH_TOKEN && data.TWILIO_FROM_NUMBER
     ),
     IS_EMAIL_OTP_CONFIGURED: Boolean(data.RESEND_API_KEY && data.OTP_EMAIL_FROM),
+    EFFECTIVE_APP_PUBLIC_URL: (data.APP_PUBLIC_URL || parseAllowedOrigins(data.CLIENT_ORIGIN)[0] || 'http://localhost:3000').replace(/\/+$/, ''),
+    EFFECTIVE_EMAIL_FROM: data.EMAIL_FROM || data.OTP_EMAIL_FROM,
+    IS_TRANSACTIONAL_EMAIL_CONFIGURED: Boolean(data.RESEND_API_KEY && (data.EMAIL_FROM || data.OTP_EMAIL_FROM)),
+    SUPER_ADMIN_NOTIFICATION_EMAIL_LIST: parseEmailList(data.SUPER_ADMIN_NOTIFICATION_EMAILS),
+    TRIAL_REMINDER_DAY_LIST: parseDayList(data.TRIAL_REMINDER_DAYS),
+    RENEWAL_REMINDER_DAY_LIST: parseDayList(data.RENEWAL_REMINDER_DAYS),
+    ARE_SUBSCRIPTION_JOBS_ENABLED:
+      data.ENABLE_SUBSCRIPTION_JOBS !== undefined
+        ? data.ENABLE_SUBSCRIPTION_JOBS === 'true'
+        : data.NODE_ENV !== 'test',
   }))
   .superRefine((data, ctx) => {
     // CORS origin hygiene applies across all environments
@@ -220,6 +279,26 @@ const envSchema = z
         message:
           'RAZORPAY_SUBSCRIPTION_KEY_ID and RAZORPAY_SUBSCRIPTION_KEY_SECRET must both be set together',
       });
+    }
+
+    if (data.APP_PUBLIC_URL) {
+      try {
+        const parsed = new URL(data.APP_PUBLIC_URL);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('protocol');
+        if (data.NODE_ENV === 'production' && parsed.protocol !== 'https:') {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['APP_PUBLIC_URL'],
+            message: 'APP_PUBLIC_URL must use https:// in production',
+          });
+        }
+      } catch {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['APP_PUBLIC_URL'],
+          message: 'APP_PUBLIC_URL must be a valid http(s) URL',
+        });
+      }
     }
 
     if (data.NODE_ENV !== 'production') return;

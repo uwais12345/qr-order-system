@@ -49,7 +49,10 @@ export class TooManyRequestsError extends AppError {
 }
 
 export class SubscriptionInactiveError extends AppError {
-  constructor(message = 'Restaurant subscription is inactive or expired. Ordering is restricted.') {
-    super(message, 402);
+  constructor(
+    message = 'Restaurant subscription is inactive or expired. Ordering is restricted.',
+    details?: unknown
+  ) {
+    super(message, 402, details);
   }
 }

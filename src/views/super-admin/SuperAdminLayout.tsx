@@ -4,10 +4,12 @@ import {
   BarChart3,
   Building2,
   CreditCard,
+  Inbox,
   LayoutDashboard,
   LogOut,
   Menu,
   Plus,
+  Receipt,
   RefreshCw,
   Settings,
   X,
@@ -36,7 +38,9 @@ interface SuperAdminLayoutProps {
 const NAV_ITEMS: Array<{ id: SuperAdminSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'restaurants', label: 'Restaurants', icon: Building2 },
+  { id: 'demoRequests', label: 'Demo Requests', icon: Inbox },
   { id: 'subscriptions', label: 'Subscription Mgmt', icon: CreditCard },
+  { id: 'payments', label: 'Payments', icon: Receipt },
   { id: 'reports', label: 'Platform Reports', icon: BarChart3 },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];

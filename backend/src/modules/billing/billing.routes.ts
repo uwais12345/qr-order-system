@@ -132,58 +132,58 @@ restaurantBillingRouter.use(requireAuth);
 
 restaurantBillingRouter.get(
   '/',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], allowLapsedSubscription: true }),
   getTenantBillingSummaryHandler
 );
 restaurantBillingRouter.post(
   '/create-order',
   billingCheckoutLimiter,
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], allowLapsedSubscription: true }),
   validateRequest({ body: createSubscriptionCheckoutSchema }),
   createTenantSubscriptionOrderHandler
 );
 restaurantBillingRouter.post(
   '/verify',
   billingCheckoutLimiter,
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], allowLapsedSubscription: true }),
   validateRequest({ body: verifySubscriptionCheckoutSchema }),
   verifyTenantSubscriptionPaymentHandler
 );
 restaurantBillingRouter.post(
   '/payment-failed',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], allowLapsedSubscription: true }),
   validateRequest({ body: recordSubscriptionFailureSchema }),
   recordTenantSubscriptionFailureHandler
 );
 restaurantBillingRouter.post(
   '/cancel',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], allowLapsedSubscription: true }),
   validateRequest({ body: cancelRestaurantSubscriptionSchema }),
   cancelOrResumeTenantSubscriptionHandler
 );
 restaurantBillingRouter.get(
   '/invoices/:invoiceNumber',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], allowLapsedSubscription: true }),
   validateRequest({ params: tenantInvoiceParams }),
   getTenantInvoiceHandler
 );
 restaurantBillingRouter.post(
   '/subscriptions/create',
   billingCheckoutLimiter,
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], allowLapsedSubscription: true }),
   validateRequest({ body: createSubscriptionCheckoutSchema }),
   createTenantRecurringSubscriptionHandler
 );
 restaurantBillingRouter.post(
   '/subscriptions/verify',
   billingCheckoutLimiter,
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], allowLapsedSubscription: true }),
   validateRequest({ body: verifySubscriptionMandateSchema }),
   verifyTenantSubscriptionMandateHandler
 );
 restaurantBillingRouter.get(
   '/subscriptions/:subscriptionId/status',
-  requireTenant({ allowedRoles: [RestaurantRole.OWNER] }),
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], allowLapsedSubscription: true }),
   validateRequest({ params: subscriptionIdentifierParamsSchema }),
   getTenantSubscriptionStatusHandler
 );

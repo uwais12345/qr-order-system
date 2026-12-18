@@ -20,6 +20,7 @@ import {
   SuperAdminSubscriptionsView,
 } from './SubscriptionsAndReports';
 import { SuperAdminErrorBoundary } from './SuperAdminErrorBoundary';
+import { DemoRequestsView } from './DemoRequestsView';
 import { adminPageTransitionVariants } from '../../components/common/motionTokens';
 
 interface SuperAdminModuleProps {
@@ -97,6 +98,10 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({ pathname, on
     ? 'Dashboard'
     : section === 'restaurants'
     ? 'Restaurants'
+    : section === 'demoRequests'
+    ? 'Demo Requests'
+    : section === 'payments'
+    ? 'Payments'
     : section === 'subscriptions'
     ? 'Subscription Management'
     : section === 'reports'
@@ -164,8 +169,12 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({ pathname, on
                     onOpenAddRestaurant={() => setShowAddWizard(true)}
                     onInspectRestaurant={(r) => onNavigate(getSuperAdminRestaurantPath(r.id))}
                   />
+                ) : section === 'demoRequests' ? (
+                  <DemoRequestsView />
+                ) : section === 'payments' ? (
+                  <SuperAdminSubscriptionsView key="payments" initialTab="payments" />
                 ) : section === 'subscriptions' ? (
-                  <SuperAdminSubscriptionsView />
+                  <SuperAdminSubscriptionsView key="subscriptions" />
                 ) : section === 'reports' ? (
                   <SuperAdminReportsView />
                 ) : (

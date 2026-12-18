@@ -21,6 +21,7 @@ import {
   updateProfileHandler,
   updateStaffHandler,
 } from './restaurant.controller.js';
+import { getSubscriptionAccessHandler } from '../subscription-lifecycle/lifecycle.controller.js';
 
 const router = Router({ mergeParams: true });
 const branchParams = z.object({ restaurantId: z.string().min(1), branchId: z.string().uuid() });
@@ -28,7 +29,22 @@ const staffParams = z.object({ restaurantId: z.string().min(1), membershipId: z.
 
 router.use(requireAuth);
 
-router.get('/', requireTenant({ allowedRoles: [RestaurantRole.OWNER, RestaurantRole.KITCHEN] }), getProfileHandler);
+router.get(
+  '/',
+  requireTenant({
+    allowedRoles: [RestaurantRole.OWNER, RestaurantRole.KITCHEN],
+    allowLapsedSubscription: true,
+  }),
+  getProfileHandler
+);
+router.get(
+  '/subscription-access',
+  requireTenant({
+    allowedRoles: [RestaurantRole.OWNER, RestaurantRole.KITCHEN],
+    allowLapsedSubscription: true,
+  }),
+  getSubscriptionAccessHandler
+);
 router.patch(
   '/',
   requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),

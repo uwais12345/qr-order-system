@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { createInitialSeedState, DEFAULT_CATEGORIES } from '../domain/seedData';
 import {
   isBackendApiEnabled,
+  isSubscriptionRequiredError,
   refreshStaffSessionTokens,
   serveqrApi,
   subscribeStaffAuthInvalidated,
@@ -951,11 +952,19 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       if (auth.restaurantOwnerLoggedIn && auth.restaurantId) {
         const rstId = auth.restaurantId;
+        // A lapsed subscription (HTTP 402) blocks operational data but must not break hydration:
+        // the profile still loads so the owner can reach the subscription/payment pages.
+        const whenLapsed =
+          <T,>(fallback: T) =>
+          (err: unknown): T => {
+            if (isSubscriptionRequiredError(err)) return fallback;
+            throw err;
+          };
         const [profileDto, menuDto, tablesDto, ordersDto] = await Promise.all([
           serveqrApi.restaurant.getProfile(rstId),
-          serveqrApi.restaurant.getMenu(rstId),
-          serveqrApi.restaurant.listTables(rstId),
-          serveqrApi.restaurant.listOrders(rstId, false),
+          serveqrApi.restaurant.getMenu(rstId).catch(whenLapsed<any>({ categories: [], taxRules: [] })),
+          serveqrApi.restaurant.listTables(rstId).catch(whenLapsed<any[]>([])),
+          serveqrApi.restaurant.listOrders(rstId, false).catch(whenLapsed<any>({ items: [] })),
         ]);
 
         const mappedMenu = mapBackendMenuToUi(rstId, menuDto);

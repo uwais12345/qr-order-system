@@ -140,6 +140,19 @@ enum OtpPurpose {
   AUTH_PASSWORD_RESET
 }
 
+enum DemoRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum EmailDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
 enum OtpStatus {
   PENDING
   VERIFIED
@@ -180,6 +193,7 @@ model Restaurant {
   currencyCode           String           @default("INR") @map("currency_code")
   currencySymbol         String           @default("₹") @map("currency_symbol")
   inviteToken            String?          @unique @map("invite_token")
+  inviteTokenExpiresAt   DateTime?        @map("invite_token_expires_at")
   inviteSetupCompleted   Boolean          @default(true) @map("invite_setup_completed")
   mustChangePassword     Boolean          @default(false) @map("must_change_password")
   payAtRestaurantEnabled Boolean          @default(true) @map("pay_at_restaurant_enabled")
@@ -201,6 +215,8 @@ model Restaurant {
   paymentAudits      PaymentAuditLog[]
   idempotencyRecords PaymentIdempotencyRecord[]
   auditLogs          AuditLog[]
+  demoRequest        DemoRequest?
+  emailNotifications EmailNotification[]
 
   @@index([tenantId])
   @@map("restaurants")
@@ -250,6 +266,7 @@ model User {
   paymentAudits   PaymentAuditLog[]
   statusUpdates   OrderStatusHistory[]
   otpChallenges   OtpChallenge[]
+  reviewedDemoRequests DemoRequest[]
 
   @@map("users")
 }
@@ -966,4 +983,60 @@ model PlatformSettings {
   updatedAt                         DateTime  @updatedAt @map("updated_at")
 
   @@map("platform_settings")
+}
+
+// ----------------------------------------------------
+// SAAS ONBOARDING: DEMO REQUESTS & EMAIL NOTIFICATIONS
+// ----------------------------------------------------
+
+model DemoRequest {
+  id               String            @id @default(uuid())
+  referenceCode    String            @unique @default(dbgenerated("('DR'::text || lpad((nextval('demo_request_reference_seq'::regclass))::text, 5, '0'))")) @map("reference_code")
+  businessName     String            @map("business_name")
+  ownerName        String            @map("owner_name")
+  email            String
+  phone            String
+  branchCount      Int               @default(1) @map("branch_count")
+  restaurantType   String            @map("restaurant_type")
+  requirements     String?
+  status           DemoRequestStatus @default(PENDING)
+  internalNotes    String?           @map("internal_notes")
+  decisionReason   String?           @map("decision_reason")
+  reviewedByUserId String?           @map("reviewed_by_user_id")
+  reviewedAt       DateTime?         @map("reviewed_at")
+  restaurantId     String?           @unique @map("restaurant_id")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+
+  reviewedBy         User?               @relation(fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  restaurant         Restaurant?         @relation(fields: [restaurantId], references: [id], onDelete: SetNull)
+  emailNotifications EmailNotification[]
+
+  @@index([status, createdAt])
+  @@index([email])
+  @@map("demo_requests")
+}
+
+model EmailNotification {
+  id                String              @id @default(uuid())
+  type              String
+  recipient         String
+  subject           String
+  status            EmailDeliveryStatus @default(PENDING)
+  provider          String?
+  providerMessageId String?             @map("provider_message_id")
+  errorMessage      String?             @map("error_message")
+  dedupeKey         String?             @unique @map("dedupe_key")
+  restaurantId      String?             @map("restaurant_id")
+  demoRequestId     String?             @map("demo_request_id")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  sentAt            DateTime?           @map("sent_at")
+
+  restaurant  Restaurant?  @relation(fields: [restaurantId], references: [id], onDelete: SetNull)
+  demoRequest DemoRequest? @relation(fields: [demoRequestId], references: [id], onDelete: SetNull)
+
+  @@index([type, createdAt])
+  @@index([restaurantId])
+  @@index([demoRequestId])
+  @@map("email_notifications")
 }

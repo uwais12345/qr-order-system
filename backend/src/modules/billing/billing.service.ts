@@ -20,6 +20,7 @@ import { recordAuditLog } from '../../utils/audit.js';
 import { encryptSecret } from '../../utils/secretVault.js';
 import { invalidateGuestMenuCache } from '../guest/guestSession.service.js';
 import { realtimeEmitter } from '../../realtime/realtimeEmitter.js';
+import { subscriptionLifecycleService } from '../subscription-lifecycle/lifecycle.service.js';
 import { PUBLIC_RESTAURANT_ID_REGEX } from '../super-admin/superAdmin.schema.js';
 import { serializeSuperAdminPlan } from '../super-admin/superAdmin.serializer.js';
 import {
@@ -275,6 +276,31 @@ export class BillingService {
       allowRestaurantSelfCancel: true,
       allowRestaurantOnlinePay: true,
     };
+  }
+
+  /**
+   * Resolves the plan a restaurant may self-purchase. Only ACTIVE catalogue plans are payable;
+   * internal plans (e.g. FREE_TRIAL) are rejected, and a restaurant currently on an internal
+   * plan defaults to the cheapest ACTIVE plan when no plan code is supplied.
+   */
+  private async resolveSelfServicePlan(
+    requestedPlanCode: string | undefined,
+    currentPlan: ({ status?: string } & Record<string, any>) | null
+  ) {
+    if (requestedPlanCode) {
+      const requested = await prisma.subscriptionPlan.findUnique({ where: { code: requestedPlanCode } });
+      if (requested && (requested.status ?? 'ACTIVE') !== 'ACTIVE') {
+        throw new BadRequestError('This plan is not available for self-service purchase.');
+      }
+      return requested;
+    }
+    if (currentPlan && (currentPlan.status ?? 'ACTIVE') === 'ACTIVE') {
+      return currentPlan as Awaited<ReturnType<typeof prisma.subscriptionPlan.findFirst>>;
+    }
+    return prisma.subscriptionPlan.findFirst({
+      where: { status: 'ACTIVE' },
+      orderBy: { price: 'asc' },
+    });
   }
 
   private async applyVerifiedPaymentTx(
@@ -1136,13 +1162,7 @@ export class BillingService {
 
     const currentSub = restaurant.subscriptions[0] ?? null;
     const requestedPlanCode = input.planCode?.trim().toUpperCase();
-    const plan = requestedPlanCode
-      ? await prisma.subscriptionPlan.findUnique({ where: { code: requestedPlanCode } })
-      : currentSub?.plan ??
-        (await prisma.subscriptionPlan.findFirst({
-          where: { status: 'ACTIVE' },
-          orderBy: { price: 'asc' },
-        }));
+    const plan = await this.resolveSelfServicePlan(requestedPlanCode, currentSub?.plan ?? null);
 
     if (!plan) {
       throw new NotFoundError('Subscription plan not found');
@@ -1368,6 +1388,9 @@ export class BillingService {
     });
 
     invalidateGuestMenuCache(restaurantId);
+    if (!verifiedResult.idempotentReplay) {
+      subscriptionLifecycleService.notifyPaymentVerified(restaurantId);
+    }
     realtimeEmitter.emitRestaurantUpdated(restaurantId, {
       action: 'SUBSCRIPTION_PAYMENT_VERIFIED',
       status: verifiedResult.subscription?.status ?? SubscriptionStatus.ACTIVE,
@@ -1440,13 +1463,7 @@ export class BillingService {
 
     const currentSub = restaurant.subscriptions[0] ?? null;
     const requestedPlanCode = input.planCode?.trim().toUpperCase();
-    const plan = requestedPlanCode
-      ? await prisma.subscriptionPlan.findUnique({ where: { code: requestedPlanCode } })
-      : currentSub?.plan ??
-        (await prisma.subscriptionPlan.findFirst({
-          where: { status: 'ACTIVE' },
-          orderBy: { price: 'asc' },
-        }));
+    const plan = await this.resolveSelfServicePlan(requestedPlanCode, currentSub?.plan ?? null);
 
     if (!plan) {
       throw new NotFoundError('Subscription plan not found');
@@ -1849,6 +1866,9 @@ export class BillingService {
     });
 
     invalidateGuestMenuCache(restaurantId);
+    if (!verifiedResult.idempotentReplay) {
+      subscriptionLifecycleService.notifyPaymentVerified(restaurantId);
+    }
     realtimeEmitter.emitRestaurantUpdated(restaurantId, {
       action: 'SUBSCRIPTION_MANDATE_ACTIVATED',
       status: verifiedResult.subscription?.status ?? SubscriptionStatus.ACTIVE,
@@ -2596,6 +2616,7 @@ export class BillingService {
 
     if (result.restaurantId) {
       invalidateGuestMenuCache(result.restaurantId);
+      subscriptionLifecycleService.notifyPaymentVerified(result.restaurantId);
       realtimeEmitter.emitRestaurantUpdated(result.restaurantId, {
         action: 'SUBSCRIPTION_WEBHOOK_PROCESSED',
         eventType: result.eventType,
