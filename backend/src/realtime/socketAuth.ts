@@ -5,6 +5,7 @@ import { verifyAccessToken } from '../utils/jwt.js';
 import { hashGuestToken } from '../utils/token.js';
 import { logger } from '../utils/logger.js';
 import { RealtimeRooms } from './rooms.js';
+import { canRestaurantReceiveOrders } from '../utils/subscription.js';
 
 export type SocketActor =
   | {
@@ -95,7 +96,7 @@ export async function authenticateSocketConnection(
           select: { id: true, userId: true, revokedAt: true, expiresAt: true },
         });
         if (
-          boundSession &&
+          !boundSession ||
           (boundSession.userId !== user.id ||
             boundSession.revokedAt !== null ||
             (boundSession.expiresAt && new Date(boundSession.expiresAt) <= new Date()))
@@ -163,7 +164,10 @@ export async function authenticateSocketConnection(
           diningTable: {
             include: {
               branch: {
-                select: { id: true, restaurantId: true },
+                select: {
+                  id: true, restaurantId: true,
+                  restaurant: { select: { status: true, accountStatus: true, subscriptions: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true, endsAt: true } } } },
+                },
               },
             },
           },
@@ -172,6 +176,11 @@ export async function authenticateSocketConnection(
 
       if (!session || session.status !== GuestSessionStatus.ACTIVE || session.expiresAt <= new Date()) {
         next(new Error('Unauthorized: invalid or expired guest session'));
+        return;
+      }
+      const restaurant = session.diningTable.branch.restaurant;
+      if (restaurant.accountStatus !== 'ACTIVE' || !canRestaurantReceiveOrders(restaurant.status, restaurant.subscriptions[0] ?? null)) {
+        next(new Error('Unauthorized: restaurant is unavailable'));
         return;
       }
 

@@ -2,6 +2,7 @@ import { listingSchema } from '../demo/publicPlan.js';
 import { z } from 'zod';
 import { RestaurantStatus, SubscriptionStatus } from '@prisma/client';
 import { safeMediaUrlSchema } from '../../utils/validation.js';
+import { isRestaurantSubdomain } from '../../utils/tenantHostname.js';
 
 const accountStatusSchema = z.enum(['ACTIVE', 'INACTIVE', 'SETUP_PENDING', 'SUSPENDED']);
 const billingCycleSchema = z.enum(['MONTHLY', 'ANNUAL']);
@@ -33,7 +34,7 @@ export const createRestaurantSchema = z.object({
     .string()
     .min(2)
     .max(80)
-    .regex(/^[a-z0-9-]+$/, 'Slug must contain only lowercase letters, numbers, and hyphens')
+    .refine(isRestaurantSubdomain, 'Slug must be a valid, non-reserved subdomain')
     .optional(),
   tenantName: z.string().min(2).max(120).optional(),
   logoUrl: safeMediaUrlSchema('logo URL').optional().nullable(),

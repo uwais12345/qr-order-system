@@ -106,7 +106,7 @@ describe('Live Socket.IO Real-Time Sync & Tenant Isolation', () => {
           status: GuestSessionStatus.ACTIVE,
           expiresAt: new Date(Date.now() + 60_000),
           qrToken: { status: 'ACTIVE', revokedAt: null, expiresAt: null },
-          diningTable: { branch: { id: branchA, restaurantId: rstA } },
+          diningTable: { branch: { id: branchA, restaurantId: rstA, restaurant: { status: 'ACTIVE', accountStatus: 'ACTIVE', subscriptions: [{ status: 'ACTIVE', endsAt: null }] } } },
         };
       }
       if (where.accessTokenHash === hashGuestToken(guestTokenB)) {
@@ -115,7 +115,7 @@ describe('Live Socket.IO Real-Time Sync & Tenant Isolation', () => {
           status: GuestSessionStatus.ACTIVE,
           expiresAt: new Date(Date.now() + 60_000),
           qrToken: { status: 'ACTIVE', revokedAt: null, expiresAt: null },
-          diningTable: { branch: { id: branchB, restaurantId: rstB } },
+          diningTable: { branch: { id: branchB, restaurantId: rstB, restaurant: { status: 'ACTIVE', accountStatus: 'ACTIVE', subscriptions: [{ status: 'ACTIVE', endsAt: null }] } } },
         };
       }
       return null;

@@ -80,6 +80,7 @@ describe('E2E Acceptance: QR Scan -> Cart -> Order -> Socket.IO KDS -> Razorpay 
     slug: 'abc-restaurant',
     logoUrl: null,
     status: RestaurantStatus.ACTIVE,
+    accountStatus: 'ACTIVE',
     payAtRestaurantEnabled: false,
     paymentConfig: {
       id: 'cfg-e2e-1',

@@ -11,6 +11,7 @@ import {
   TaxCalculationType,
 } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
+import { isRestaurantSubdomain } from '../../utils/tenantHostname.js';
 import { hashPassword } from '../../utils/password.js';
 import { ConflictError, NotFoundError } from '../../utils/errors.js';
 import { recordAuditLog } from '../../utils/audit.js';
@@ -524,6 +525,7 @@ export class SuperAdminService {
 
   async createRestaurant(input: CreateRestaurantInput, actorUserId: string) {
     const slug = input.slug || slugify(input.name);
+    if (!isRestaurantSubdomain(slug)) throw new ConflictError('Choose a valid, non-reserved restaurant subdomain');
     const normalizedEmail = input.ownerEmail.toLowerCase().trim();
 
     const [existingSlug, existingUser, plan, platformSettings] = await Promise.all([

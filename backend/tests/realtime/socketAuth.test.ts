@@ -89,7 +89,7 @@ describe('Socket.IO Authentication & Room Authorization (FR-RT-02)', () => {
       status: GuestSessionStatus.ACTIVE,
       expiresAt: new Date(Date.now() + 60_000),
       diningTable: {
-        branch: { id: 'br-1', restaurantId: 'rst-abc' },
+        branch: { id: 'br-1', restaurantId: 'rst-abc', restaurant: { status: 'ACTIVE', accountStatus: 'ACTIVE', subscriptions: [{ status: 'ACTIVE', endsAt: null }] } },
       },
     });
 

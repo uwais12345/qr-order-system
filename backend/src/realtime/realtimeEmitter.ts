@@ -3,7 +3,7 @@ import { Server as SocketIOServer } from 'socket.io';
 import { OrderStatus, PaymentMethod, PaymentStatus } from '@prisma/client';
 import { env } from '../config/env.js';
 import { logger } from '../utils/logger.js';
-import { isAllowedCorsOrigin } from '../utils/networkOrigin.js';
+import { isAllowedTenantOrigin } from '../utils/tenantCors.js';
 import { mapOrderStatusToCustomerStage } from '../utils/orderHelpers.js';
 import { RealtimeRooms } from './rooms.js';
 import { authenticateSocketConnection, registerSocketHandlers } from './socketAuth.js';
@@ -38,13 +38,14 @@ let ioInstance: SocketIOServer | null = null;
 
 export function initRealtime(httpServer: http.Server): SocketIOServer {
   const io = new SocketIOServer(httpServer, {
+    allowRequest(req, callback) {
+      void isAllowedTenantOrigin(req.headers.origin, env.ALLOWED_ORIGINS, env.NODE_ENV)
+        .then((allowed) => callback(null, allowed), () => callback(null, false));
+    },
     cors: {
       origin(requestOrigin, callback) {
-        if (isAllowedCorsOrigin(requestOrigin, env.ALLOWED_ORIGINS, env.NODE_ENV)) {
-          callback(null, true);
-          return;
-        }
-        callback(new Error('Origin not allowed by CORS'));
+        void isAllowedTenantOrigin(requestOrigin, env.ALLOWED_ORIGINS, env.NODE_ENV)
+          .then((allowed) => callback(allowed ? null : new Error('Origin not allowed by CORS'), allowed), () => callback(new Error('Origin not allowed by CORS'), false));
       },
       credentials: true,
     },
@@ -361,6 +362,7 @@ class RealtimeEmitter {
     const rooms = [
       RealtimeRooms.restaurantKitchen(restaurantId),
       RealtimeRooms.restaurantAdmin(restaurantId),
+      RealtimeRooms.restaurantGuests(restaurantId),
     ];
     const visited = new Set<string>();
     for (const roomName of rooms) {
@@ -371,7 +373,7 @@ class RealtimeEmitter {
         const actor = sock.data?.actor as
           | { type?: string; platformRole?: string }
           | undefined;
-        if (!actor || actor.type !== 'STAFF' || actor.platformRole === 'SUPER_ADMIN') {
+        if (!actor || (actor.type !== 'STAFF' && actor.type !== 'GUEST') || actor.platformRole === 'SUPER_ADMIN') {
           continue;
         }
         sock.emit('auth:revoked', { reason, restaurantId });
