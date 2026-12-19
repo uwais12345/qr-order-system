@@ -122,7 +122,7 @@ test('Product wording, synonyms, typos and contextual replies', () => {
     ['What is BuffetQR?', /connects/],
     ['How do I set up my restaurant?', /menu and table list/],
     ['What can the cashier do?', /cashier settlement/],
-    ['How do payments for my subscription work?', /Razorpay/],
+    ['How do payments for my subscription work?', /manually/],
     ['How do I request a demo?', /does not schedule/],
     ['Where can I get help from customer support?', /existing customer/],
     ['How can I edit my digital menu?', /sold out/],

@@ -25,7 +25,7 @@ const FEATURES_LIST = [
   {
     title: 'Billing & GST-ready taxes',
     description:
-      'Automatic CGST/SGST calculation, cashier settlement, combined table billing and itemised bills. Accept Pay at Counter or online payments.',
+      'Automatic CGST/SGST calculation, cashier settlement, combined table billing and itemised bills. Settle bills at the counter.',
   },
   {
     title: 'Reports & insights',
@@ -40,7 +40,7 @@ const FEATURES_LIST = [
   {
     title: 'Secure by design',
     description:
-      'Strict tenant isolation, Argon2-hashed credentials, signed QR tokens and verified payment flows protect your restaurant and guests.',
+      'Strict tenant isolation, Argon2-hashed credentials, signed QR tokens and controlled access protect your restaurant and guests.',
   },
 ];
 

@@ -64,7 +64,7 @@ export const FEATURES: FeatureItem[] = [
     icon: ReceiptText,
     title: 'Billing & GST-ready taxes',
     description:
-      'Automatic CGST/SGST calculation, cashier settlement and itemised bills. Pay at the counter or accept online payments.',
+      'Automatic CGST/SGST calculation, cashier settlement and itemised bills. Settle bills at the counter.',
   },
   {
     icon: BarChart3,
@@ -82,7 +82,7 @@ export const FEATURES: FeatureItem[] = [
     icon: ShieldCheck,
     title: 'Secure by design',
     description:
-      'Tenant-isolated data, hashed credentials, signed QR tokens and verified payments keep your restaurant and guests safe.',
+      'Tenant-isolated data, hashed credentials, signed QR tokens and access controls keep your restaurant and guests safe.',
   },
 ];
 
@@ -192,7 +192,7 @@ export const FAQS: { question: string; answer: string; showOnHomepage?: boolean 
     showOnHomepage: true,
     question: 'How do payments for my subscription work?',
     answer:
-      'Choose a plan in your restaurant dashboard. When online payment is available, you can pay through Razorpay. Your plan activates once the payment is verified.',
+      'Subscription billing is handled manually. Contact sales for help with your plan and invoice.',
   },
   {
     question: 'Is my restaurant data secure?',

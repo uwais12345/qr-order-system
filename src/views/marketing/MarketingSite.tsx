@@ -1,3 +1,4 @@
+import { SEO_PAGES } from './seo';
 import { marketingOnly } from '../../config/frontendMode';
 import { PublicPlansProvider } from './PublicPlans';
 import { MarketingAssistant, useAssistant } from './MarketingAssistant';
@@ -23,45 +24,7 @@ import { PricingPage } from './PricingPage';
 import { PrivacyPage } from './PrivacyPage';
 import { App as SaasDesignLanding, LandingShell } from './SaasDesignLanding';
 
-const PAGE_META: Record<MarketingPage, { title: string; description: string; path: string }> = {
-  home: {
-    title: 'Buffet QR — QR Code Ordering System for Restaurants',
-    description:
-      'BuffetQR connects table QR ordering, digital menus, kitchen displays, billing and restaurant reports.',
-    path: '/',
-  },
-  about: {
-    title: 'About Us | BuffetQR',
-    description: 'Meet BuffetQR, the restaurant technology platform connecting digital menus, QR ordering, kitchen operations and billing.',
-    path: '/about',
-  },
-  features: {
-    title: 'Features — QR Ordering, Kitchen Display & Billing',
-    description:
-      'Secure table QR ordering, live digital menus, kitchen display, real-time order tracking, GST-ready billing, reports and multi-branch management.',
-    path: '/features',
-  },
-  howItWorks: {
-    title: 'How It Works',
-    description: 'Go from free demo to your first QR order in four simple steps — no hardware and no app for guests.',
-    path: '/how-it-works',
-  },
-  pricing: {
-    title: 'Pricing',
-    description: 'Explore available BuffetQR subscription plans for your restaurant.',
-    path: '/pricing',
-  },
-  contact: {
-    title: 'Contact Us',
-    description: 'Talk to the Buffet QR team and book a free demo for your restaurant.',
-    path: '/contact',
-  },
-  privacy: {
-    title: 'Privacy Policy | BuffetQR',
-    description: 'Learn how BuffetQR uses browser storage and external services on its public website.',
-    path: '/privacy',
-  },
-};
+const PAGE_META = SEO_PAGES;
 
 const ORGANIZATION_JSON_LD = {
   '@context': 'https://schema.org',

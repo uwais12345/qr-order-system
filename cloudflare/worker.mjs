@@ -1,20 +1,28 @@
-// Marketing deployment only. Tenant and application hosts require a separate release.
 const marketingHosts = new Set(['buffetqr.in', 'www.buffetqr.in']);
 const preflightPattern = /^buffetqr\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/;
-const privatePath = /^\/(?:api|restaurant|super-admin|login|activate-account|subscription|subscription-expired|payment-success|payment-failed|billing|menu|table)(?:\/|$)/;
+const pages = new Set(['/', '/features', '/how-it-works', '/pricing', '/about', '/contact', '/privacy']);
+const resources = new Set(['/robots.txt', '/sitemap.xml', '/favicon.ico', '/mark.svg', '/mark-light.svg', '/index.html', '/social-preview.png', '/manifest.webmanifest', '/sw.js', '/offline.html']);
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const host = url.hostname.toLowerCase();
-    const configuredHost = typeof env.PREFLIGHT_HOST === 'string'
-      ? env.PREFLIGHT_HOST.trim().toLowerCase() : '';
+    const configuredHost = typeof env.PREFLIGHT_HOST === 'string' ? env.PREFLIGHT_HOST.trim().toLowerCase() : '';
     const preflight = preflightPattern.test(configuredHost) && host === configuredHost;
     if (!marketingHosts.has(host) && !preflight) return new Response('Not found', { status: 404 });
-    if (request.method !== 'GET' && request.method !== 'HEAD') {
-      return new Response('Method not allowed', { status: 405 });
+    if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405 });
+    const path = url.pathname;
+    const normalized = path === '/' ? '/' : path.replace(/\/$/, '');
+    const asset = resources.has(path) || /^\/(?:assets|src\/assets|icons|images|img)\//.test(path) || /^\/(?:workbox-[\w-]+\.js)$/.test(path);
+    if (!pages.has(normalized) && !asset) return new Response('Not found', { status: 404, headers: { 'X-Robots-Tag': 'noindex' } });
+    if (host === 'www.buffetqr.in' || (pages.has(normalized) && path !== normalized)) {
+      url.hostname = preflight ? host : 'buffetqr.in';
+      url.pathname = normalized;
+      return Response.redirect(url.toString(), 301);
     }
-    if (privatePath.test(url.pathname)) return new Response('Not found', { status: 404 });
-    return env.ASSETS.fetch(request);
+    const response = await env.ASSETS.fetch(request);
+    const headers = new Headers(response.headers);
+    if (preflight) headers.set('X-Robots-Tag', 'noindex, nofollow');
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
 };
