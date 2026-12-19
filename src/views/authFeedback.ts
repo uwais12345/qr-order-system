@@ -1,0 +1,1 @@
+export const AUTH_FEEDBACK_DURATION_MS = 1300;

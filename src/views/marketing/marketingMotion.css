@@ -1,0 +1,8 @@
+@media (prefers-reduced-motion: no-preference) {
+  .marketing-motion-scope [data-motion-state] {
+    transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1), translate 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .marketing-motion-scope [data-motion-state="pending"] { opacity: 0; translate: 0 20px; }
+  .marketing-motion-scope [data-motion-state="entered"],
+  .marketing-motion-scope [data-motion-state="pending"]:focus-within { opacity: 1; translate: 0 0; }
+}

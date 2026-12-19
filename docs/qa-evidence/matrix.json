@@ -1,0 +1,1369 @@
+{
+  "phase": "matrix",
+  "browser": "158.0.8127.108",
+  "engines": {
+    "firefox": false,
+    "webkit": false
+  },
+  "routes": [
+    {
+      "viewport": 320,
+      "route": "/",
+      "width": 320,
+      "scrollWidth": 320,
+      "text": 2959,
+      "title": "Buffet QR — QR Code Ordering System for Restaurants",
+      "errors": []
+    },
+    {
+      "viewport": 320,
+      "route": "/features",
+      "width": 320,
+      "scrollWidth": 320,
+      "text": 1745,
+      "title": "Features — QR Ordering, Kitchen Display & Billing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 320,
+      "route": "/how-it-works",
+      "width": 320,
+      "scrollWidth": 320,
+      "text": 1629,
+      "title": "How It Works | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 320,
+      "route": "/pricing",
+      "width": 320,
+      "scrollWidth": 320,
+      "text": 566,
+      "title": "Pricing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 320,
+      "route": "/about",
+      "width": 320,
+      "scrollWidth": 320,
+      "text": 1505,
+      "title": "About Us | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 320,
+      "route": "/contact",
+      "width": 320,
+      "scrollWidth": 320,
+      "text": 1178,
+      "title": "Contact Us | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 320,
+      "route": "/privacy",
+      "width": 320,
+      "scrollWidth": 320,
+      "text": 1668,
+      "title": "Privacy Policy | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 320,
+      "route": "/book-demo",
+      "width": 320,
+      "scrollWidth": 320,
+      "text": 1384,
+      "title": "Book a Free Demo | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 320,
+      "route": "/login",
+      "width": 320,
+      "scrollWidth": 320,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 320,
+      "route": "/restaurant/login",
+      "width": 320,
+      "scrollWidth": 320,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 320,
+      "route": "/menu/invalid?table=01",
+      "width": 320,
+      "scrollWidth": 320,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 360,
+      "route": "/",
+      "width": 360,
+      "scrollWidth": 360,
+      "text": 2991,
+      "title": "Buffet QR — QR Code Ordering System for Restaurants",
+      "errors": []
+    },
+    {
+      "viewport": 360,
+      "route": "/features",
+      "width": 360,
+      "scrollWidth": 360,
+      "text": 1745,
+      "title": "Features — QR Ordering, Kitchen Display & Billing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 360,
+      "route": "/how-it-works",
+      "width": 360,
+      "scrollWidth": 360,
+      "text": 1629,
+      "title": "How It Works | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 360,
+      "route": "/pricing",
+      "width": 360,
+      "scrollWidth": 360,
+      "text": 566,
+      "title": "Pricing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 360,
+      "route": "/about",
+      "width": 360,
+      "scrollWidth": 360,
+      "text": 1505,
+      "title": "About Us | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 360,
+      "route": "/contact",
+      "width": 360,
+      "scrollWidth": 360,
+      "text": 1178,
+      "title": "Contact Us | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 360,
+      "route": "/privacy",
+      "width": 360,
+      "scrollWidth": 360,
+      "text": 1668,
+      "title": "Privacy Policy | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 360,
+      "route": "/book-demo",
+      "width": 360,
+      "scrollWidth": 360,
+      "text": 1384,
+      "title": "Book a Free Demo | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 360,
+      "route": "/login",
+      "width": 360,
+      "scrollWidth": 360,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 360,
+      "route": "/restaurant/login",
+      "width": 360,
+      "scrollWidth": 360,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 360,
+      "route": "/menu/invalid?table=01",
+      "width": 360,
+      "scrollWidth": 360,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 375,
+      "route": "/",
+      "width": 375,
+      "scrollWidth": 375,
+      "text": 2991,
+      "title": "Buffet QR — QR Code Ordering System for Restaurants",
+      "errors": []
+    },
+    {
+      "viewport": 375,
+      "route": "/features",
+      "width": 375,
+      "scrollWidth": 375,
+      "text": 1745,
+      "title": "Features — QR Ordering, Kitchen Display & Billing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 375,
+      "route": "/how-it-works",
+      "width": 375,
+      "scrollWidth": 375,
+      "text": 1629,
+      "title": "How It Works | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 375,
+      "route": "/pricing",
+      "width": 375,
+      "scrollWidth": 375,
+      "text": 566,
+      "title": "Pricing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 375,
+      "route": "/about",
+      "width": 375,
+      "scrollWidth": 375,
+      "text": 1505,
+      "title": "About Us | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 375,
+      "route": "/contact",
+      "width": 375,
+      "scrollWidth": 375,
+      "text": 1178,
+      "title": "Contact Us | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 375,
+      "route": "/privacy",
+      "width": 375,
+      "scrollWidth": 375,
+      "text": 1668,
+      "title": "Privacy Policy | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 375,
+      "route": "/book-demo",
+      "width": 375,
+      "scrollWidth": 375,
+      "text": 1384,
+      "title": "Book a Free Demo | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 375,
+      "route": "/login",
+      "width": 375,
+      "scrollWidth": 375,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 375,
+      "route": "/restaurant/login",
+      "width": 375,
+      "scrollWidth": 375,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 375,
+      "route": "/menu/invalid?table=01",
+      "width": 375,
+      "scrollWidth": 375,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 390,
+      "route": "/",
+      "width": 390,
+      "scrollWidth": 390,
+      "text": 2959,
+      "title": "Buffet QR — QR Code Ordering System for Restaurants",
+      "errors": []
+    },
+    {
+      "viewport": 390,
+      "route": "/features",
+      "width": 390,
+      "scrollWidth": 390,
+      "text": 1745,
+      "title": "Features — QR Ordering, Kitchen Display & Billing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 390,
+      "route": "/how-it-works",
+      "width": 390,
+      "scrollWidth": 390,
+      "text": 1629,
+      "title": "How It Works | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 390,
+      "route": "/pricing",
+      "width": 390,
+      "scrollWidth": 390,
+      "text": 566,
+      "title": "Pricing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 390,
+      "route": "/about",
+      "width": 390,
+      "scrollWidth": 390,
+      "text": 1505,
+      "title": "About Us | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 390,
+      "route": "/contact",
+      "width": 390,
+      "scrollWidth": 390,
+      "text": 1178,
+      "title": "Contact Us | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 390,
+      "route": "/privacy",
+      "width": 390,
+      "scrollWidth": 390,
+      "text": 1668,
+      "title": "Privacy Policy | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 390,
+      "route": "/book-demo",
+      "width": 390,
+      "scrollWidth": 390,
+      "text": 1384,
+      "title": "Book a Free Demo | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 390,
+      "route": "/login",
+      "width": 390,
+      "scrollWidth": 390,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 390,
+      "route": "/restaurant/login",
+      "width": 390,
+      "scrollWidth": 390,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 390,
+      "route": "/menu/invalid?table=01",
+      "width": 390,
+      "scrollWidth": 390,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 393,
+      "route": "/",
+      "width": 393,
+      "scrollWidth": 393,
+      "text": 2959,
+      "title": "Buffet QR — QR Code Ordering System for Restaurants",
+      "errors": []
+    },
+    {
+      "viewport": 393,
+      "route": "/features",
+      "width": 393,
+      "scrollWidth": 393,
+      "text": 1745,
+      "title": "Features — QR Ordering, Kitchen Display & Billing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 393,
+      "route": "/how-it-works",
+      "width": 393,
+      "scrollWidth": 393,
+      "text": 1629,
+      "title": "How It Works | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 393,
+      "route": "/pricing",
+      "width": 393,
+      "scrollWidth": 393,
+      "text": 566,
+      "title": "Pricing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 393,
+      "route": "/about",
+      "width": 393,
+      "scrollWidth": 393,
+      "text": 1505,
+      "title": "About Us | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 393,
+      "route": "/contact",
+      "width": 393,
+      "scrollWidth": 393,
+      "text": 1178,
+      "title": "Contact Us | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 393,
+      "route": "/privacy",
+      "width": 393,
+      "scrollWidth": 393,
+      "text": 1668,
+      "title": "Privacy Policy | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 393,
+      "route": "/book-demo",
+      "width": 393,
+      "scrollWidth": 393,
+      "text": 1384,
+      "title": "Book a Free Demo | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 393,
+      "route": "/login",
+      "width": 393,
+      "scrollWidth": 393,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 393,
+      "route": "/restaurant/login",
+      "width": 393,
+      "scrollWidth": 393,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 393,
+      "route": "/menu/invalid?table=01",
+      "width": 393,
+      "scrollWidth": 393,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 430,
+      "route": "/",
+      "width": 430,
+      "scrollWidth": 430,
+      "text": 2959,
+      "title": "Buffet QR — QR Code Ordering System for Restaurants",
+      "errors": []
+    },
+    {
+      "viewport": 430,
+      "route": "/features",
+      "width": 430,
+      "scrollWidth": 430,
+      "text": 1745,
+      "title": "Features — QR Ordering, Kitchen Display & Billing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 430,
+      "route": "/how-it-works",
+      "width": 430,
+      "scrollWidth": 430,
+      "text": 1629,
+      "title": "How It Works | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 430,
+      "route": "/pricing",
+      "width": 430,
+      "scrollWidth": 430,
+      "text": 566,
+      "title": "Pricing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 430,
+      "route": "/about",
+      "width": 430,
+      "scrollWidth": 430,
+      "text": 1505,
+      "title": "About Us | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 430,
+      "route": "/contact",
+      "width": 430,
+      "scrollWidth": 430,
+      "text": 1178,
+      "title": "Contact Us | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 430,
+      "route": "/privacy",
+      "width": 430,
+      "scrollWidth": 430,
+      "text": 1668,
+      "title": "Privacy Policy | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 430,
+      "route": "/book-demo",
+      "width": 430,
+      "scrollWidth": 430,
+      "text": 1384,
+      "title": "Book a Free Demo | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 430,
+      "route": "/login",
+      "width": 430,
+      "scrollWidth": 430,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 430,
+      "route": "/restaurant/login",
+      "width": 430,
+      "scrollWidth": 430,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 430,
+      "route": "/menu/invalid?table=01",
+      "width": 430,
+      "scrollWidth": 430,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 768,
+      "route": "/",
+      "width": 768,
+      "scrollWidth": 768,
+      "text": 2954,
+      "title": "Buffet QR — QR Code Ordering System for Restaurants",
+      "errors": []
+    },
+    {
+      "viewport": 768,
+      "route": "/features",
+      "width": 768,
+      "scrollWidth": 768,
+      "text": 1745,
+      "title": "Features — QR Ordering, Kitchen Display & Billing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 768,
+      "route": "/how-it-works",
+      "width": 768,
+      "scrollWidth": 768,
+      "text": 1629,
+      "title": "How It Works | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 768,
+      "route": "/pricing",
+      "width": 768,
+      "scrollWidth": 768,
+      "text": 566,
+      "title": "Pricing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 768,
+      "route": "/about",
+      "width": 768,
+      "scrollWidth": 768,
+      "text": 1505,
+      "title": "About Us | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 768,
+      "route": "/contact",
+      "width": 768,
+      "scrollWidth": 768,
+      "text": 1178,
+      "title": "Contact Us | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 768,
+      "route": "/privacy",
+      "width": 768,
+      "scrollWidth": 768,
+      "text": 1668,
+      "title": "Privacy Policy | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 768,
+      "route": "/book-demo",
+      "width": 768,
+      "scrollWidth": 768,
+      "text": 1384,
+      "title": "Book a Free Demo | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 768,
+      "route": "/login",
+      "width": 768,
+      "scrollWidth": 768,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 768,
+      "route": "/restaurant/login",
+      "width": 768,
+      "scrollWidth": 768,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 768,
+      "route": "/menu/invalid?table=01",
+      "width": 768,
+      "scrollWidth": 768,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 820,
+      "route": "/",
+      "width": 820,
+      "scrollWidth": 820,
+      "text": 2954,
+      "title": "Buffet QR — QR Code Ordering System for Restaurants",
+      "errors": []
+    },
+    {
+      "viewport": 820,
+      "route": "/features",
+      "width": 820,
+      "scrollWidth": 820,
+      "text": 1745,
+      "title": "Features — QR Ordering, Kitchen Display & Billing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 820,
+      "route": "/how-it-works",
+      "width": 820,
+      "scrollWidth": 820,
+      "text": 1629,
+      "title": "How It Works | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 820,
+      "route": "/pricing",
+      "width": 820,
+      "scrollWidth": 820,
+      "text": 566,
+      "title": "Pricing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 820,
+      "route": "/about",
+      "width": 820,
+      "scrollWidth": 820,
+      "text": 1505,
+      "title": "About Us | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 820,
+      "route": "/contact",
+      "width": 820,
+      "scrollWidth": 820,
+      "text": 1178,
+      "title": "Contact Us | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 820,
+      "route": "/privacy",
+      "width": 820,
+      "scrollWidth": 820,
+      "text": 1668,
+      "title": "Privacy Policy | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 820,
+      "route": "/book-demo",
+      "width": 820,
+      "scrollWidth": 820,
+      "text": 1384,
+      "title": "Book a Free Demo | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 820,
+      "route": "/login",
+      "width": 820,
+      "scrollWidth": 820,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 820,
+      "route": "/restaurant/login",
+      "width": 820,
+      "scrollWidth": 820,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 820,
+      "route": "/menu/invalid?table=01",
+      "width": 820,
+      "scrollWidth": 820,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1024,
+      "route": "/",
+      "width": 1024,
+      "scrollWidth": 1024,
+      "text": 3061,
+      "title": "Buffet QR — QR Code Ordering System for Restaurants",
+      "errors": []
+    },
+    {
+      "viewport": 1024,
+      "route": "/features",
+      "width": 1024,
+      "scrollWidth": 1024,
+      "text": 1820,
+      "title": "Features — QR Ordering, Kitchen Display & Billing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1024,
+      "route": "/how-it-works",
+      "width": 1024,
+      "scrollWidth": 1024,
+      "text": 1704,
+      "title": "How It Works | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1024,
+      "route": "/pricing",
+      "width": 1024,
+      "scrollWidth": 1024,
+      "text": 641,
+      "title": "Pricing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1024,
+      "route": "/about",
+      "width": 1024,
+      "scrollWidth": 1024,
+      "text": 1580,
+      "title": "About Us | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 1024,
+      "route": "/contact",
+      "width": 1024,
+      "scrollWidth": 1024,
+      "text": 1253,
+      "title": "Contact Us | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1024,
+      "route": "/privacy",
+      "width": 1024,
+      "scrollWidth": 1024,
+      "text": 1743,
+      "title": "Privacy Policy | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 1024,
+      "route": "/book-demo",
+      "width": 1024,
+      "scrollWidth": 1024,
+      "text": 1459,
+      "title": "Book a Free Demo | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1024,
+      "route": "/login",
+      "width": 1024,
+      "scrollWidth": 1024,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1024,
+      "route": "/restaurant/login",
+      "width": 1024,
+      "scrollWidth": 1024,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1024,
+      "route": "/menu/invalid?table=01",
+      "width": 1024,
+      "scrollWidth": 1024,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1280,
+      "route": "/",
+      "width": 1280,
+      "scrollWidth": 1280,
+      "text": 3029,
+      "title": "Buffet QR — QR Code Ordering System for Restaurants",
+      "errors": []
+    },
+    {
+      "viewport": 1280,
+      "route": "/features",
+      "width": 1280,
+      "scrollWidth": 1280,
+      "text": 1820,
+      "title": "Features — QR Ordering, Kitchen Display & Billing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1280,
+      "route": "/how-it-works",
+      "width": 1280,
+      "scrollWidth": 1280,
+      "text": 1704,
+      "title": "How It Works | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1280,
+      "route": "/pricing",
+      "width": 1280,
+      "scrollWidth": 1280,
+      "text": 641,
+      "title": "Pricing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1280,
+      "route": "/about",
+      "width": 1280,
+      "scrollWidth": 1280,
+      "text": 1580,
+      "title": "About Us | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 1280,
+      "route": "/contact",
+      "width": 1280,
+      "scrollWidth": 1280,
+      "text": 1253,
+      "title": "Contact Us | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1280,
+      "route": "/privacy",
+      "width": 1280,
+      "scrollWidth": 1280,
+      "text": 1743,
+      "title": "Privacy Policy | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 1280,
+      "route": "/book-demo",
+      "width": 1280,
+      "scrollWidth": 1280,
+      "text": 1459,
+      "title": "Book a Free Demo | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1280,
+      "route": "/login",
+      "width": 1280,
+      "scrollWidth": 1280,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1280,
+      "route": "/restaurant/login",
+      "width": 1280,
+      "scrollWidth": 1280,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1280,
+      "route": "/menu/invalid?table=01",
+      "width": 1280,
+      "scrollWidth": 1280,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1366,
+      "route": "/",
+      "width": 1366,
+      "scrollWidth": 1366,
+      "text": 3029,
+      "title": "Buffet QR — QR Code Ordering System for Restaurants",
+      "errors": []
+    },
+    {
+      "viewport": 1366,
+      "route": "/features",
+      "width": 1366,
+      "scrollWidth": 1366,
+      "text": 1820,
+      "title": "Features — QR Ordering, Kitchen Display & Billing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1366,
+      "route": "/how-it-works",
+      "width": 1366,
+      "scrollWidth": 1366,
+      "text": 1704,
+      "title": "How It Works | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1366,
+      "route": "/pricing",
+      "width": 1366,
+      "scrollWidth": 1366,
+      "text": 641,
+      "title": "Pricing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1366,
+      "route": "/about",
+      "width": 1366,
+      "scrollWidth": 1366,
+      "text": 1580,
+      "title": "About Us | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 1366,
+      "route": "/contact",
+      "width": 1366,
+      "scrollWidth": 1366,
+      "text": 1253,
+      "title": "Contact Us | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1366,
+      "route": "/privacy",
+      "width": 1366,
+      "scrollWidth": 1366,
+      "text": 1743,
+      "title": "Privacy Policy | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 1366,
+      "route": "/book-demo",
+      "width": 1366,
+      "scrollWidth": 1366,
+      "text": 1459,
+      "title": "Book a Free Demo | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1366,
+      "route": "/login",
+      "width": 1366,
+      "scrollWidth": 1366,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1366,
+      "route": "/restaurant/login",
+      "width": 1366,
+      "scrollWidth": 1366,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1366,
+      "route": "/menu/invalid?table=01",
+      "width": 1366,
+      "scrollWidth": 1366,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1440,
+      "route": "/",
+      "width": 1440,
+      "scrollWidth": 1440,
+      "text": 3029,
+      "title": "Buffet QR — QR Code Ordering System for Restaurants",
+      "errors": []
+    },
+    {
+      "viewport": 1440,
+      "route": "/features",
+      "width": 1440,
+      "scrollWidth": 1440,
+      "text": 1820,
+      "title": "Features — QR Ordering, Kitchen Display & Billing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1440,
+      "route": "/how-it-works",
+      "width": 1440,
+      "scrollWidth": 1440,
+      "text": 1704,
+      "title": "How It Works | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1440,
+      "route": "/pricing",
+      "width": 1440,
+      "scrollWidth": 1440,
+      "text": 641,
+      "title": "Pricing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1440,
+      "route": "/about",
+      "width": 1440,
+      "scrollWidth": 1440,
+      "text": 1580,
+      "title": "About Us | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 1440,
+      "route": "/contact",
+      "width": 1440,
+      "scrollWidth": 1440,
+      "text": 1253,
+      "title": "Contact Us | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1440,
+      "route": "/privacy",
+      "width": 1440,
+      "scrollWidth": 1440,
+      "text": 1743,
+      "title": "Privacy Policy | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 1440,
+      "route": "/book-demo",
+      "width": 1440,
+      "scrollWidth": 1440,
+      "text": 1459,
+      "title": "Book a Free Demo | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1440,
+      "route": "/login",
+      "width": 1440,
+      "scrollWidth": 1440,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1440,
+      "route": "/restaurant/login",
+      "width": 1440,
+      "scrollWidth": 1440,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1440,
+      "route": "/menu/invalid?table=01",
+      "width": 1440,
+      "scrollWidth": 1440,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1920,
+      "route": "/",
+      "width": 1920,
+      "scrollWidth": 1920,
+      "text": 3061,
+      "title": "Buffet QR — QR Code Ordering System for Restaurants",
+      "errors": []
+    },
+    {
+      "viewport": 1920,
+      "route": "/features",
+      "width": 1920,
+      "scrollWidth": 1920,
+      "text": 1820,
+      "title": "Features — QR Ordering, Kitchen Display & Billing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1920,
+      "route": "/how-it-works",
+      "width": 1920,
+      "scrollWidth": 1920,
+      "text": 1704,
+      "title": "How It Works | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1920,
+      "route": "/pricing",
+      "width": 1920,
+      "scrollWidth": 1920,
+      "text": 641,
+      "title": "Pricing | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1920,
+      "route": "/about",
+      "width": 1920,
+      "scrollWidth": 1920,
+      "text": 1580,
+      "title": "About Us | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 1920,
+      "route": "/contact",
+      "width": 1920,
+      "scrollWidth": 1920,
+      "text": 1253,
+      "title": "Contact Us | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1920,
+      "route": "/privacy",
+      "width": 1920,
+      "scrollWidth": 1920,
+      "text": 1743,
+      "title": "Privacy Policy | BuffetQR",
+      "errors": []
+    },
+    {
+      "viewport": 1920,
+      "route": "/book-demo",
+      "width": 1920,
+      "scrollWidth": 1920,
+      "text": 1459,
+      "title": "Book a Free Demo | Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1920,
+      "route": "/login",
+      "width": 1920,
+      "scrollWidth": 1920,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1920,
+      "route": "/restaurant/login",
+      "width": 1920,
+      "scrollWidth": 1920,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": 1920,
+      "route": "/menu/invalid?table=01",
+      "width": 1920,
+      "scrollWidth": 1920,
+      "text": 0,
+      "title": "Buffet QR",
+      "errors": []
+    },
+    {
+      "viewport": "844x390",
+      "route": "/",
+      "width": 844,
+      "scrollWidth": 844
+    },
+    {
+      "viewport": "1024x768",
+      "route": "/",
+      "width": 1024,
+      "scrollWidth": 1024
+    }
+  ],
+  "interactions": [
+    {
+      "width": 1280,
+      "reduced": "no-preference",
+      "assistant": "questions sent",
+      "errors": []
+    },
+    {
+      "width": 1280,
+      "reduced": "reduce",
+      "assistant": "questions sent",
+      "errors": []
+    },
+    {
+      "width": 390,
+      "reduced": "no-preference",
+      "assistant": "questions sent",
+      "errors": []
+    },
+    {
+      "width": 390,
+      "reduced": "reduce",
+      "assistant": "questions sent",
+      "errors": []
+    }
+  ],
+  "performance": [
+    {
+      "width": 1280,
+      "reduced": "no-preference",
+      "elapsedMs": 1180,
+      "lcp": 816,
+      "cls": 0,
+      "navigationMs": 450.8999999985099
+    },
+    {
+      "width": 1280,
+      "reduced": "reduce",
+      "elapsedMs": 1179,
+      "lcp": 788,
+      "cls": 0.00859375,
+      "navigationMs": 452.70000000298023
+    },
+    {
+      "width": 390,
+      "reduced": "no-preference",
+      "elapsedMs": 1146,
+      "lcp": 852,
+      "cls": 0,
+      "navigationMs": 433.5
+    },
+    {
+      "width": 390,
+      "reduced": "reduce",
+      "elapsedMs": 1309,
+      "lcp": 928,
+      "cls": 0.013851925080128205,
+      "navigationMs": 589.8999999985099
+    }
+  ]
+}

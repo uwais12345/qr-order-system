@@ -1,0 +1,308 @@
+[
+  {
+    "width": 320,
+    "route": "/restaurant/dashboard",
+    "text": "Everything your restaurant needs.Restaurant WorkspaceRestaurant Owner LoginEmailPasswordRemember meForgot password?Sign In",
+    "scrollWidth": 320,
+    "errors": []
+  },
+  {
+    "width": 320,
+    "route": "/restaurant/kitchen",
+    "text": "Everything your restaurant needs.Restaurant WorkspaceRestaurant Owner LoginEmailPasswordRemember meForgot password?Sign In",
+    "scrollWidth": 320,
+    "errors": []
+  },
+  {
+    "width": 320,
+    "route": "/super-admin/dashboard",
+    "text": "Back to Buffet QRYour platform, in control.Platform GovernanceSuper Admin LoginSign in to manage registered restaurants, subscriptions, and platform analytics.E",
+    "scrollWidth": 320,
+    "errors": []
+  },
+  {
+    "width": 320,
+    "route": "/super-admin/subscriptions",
+    "text": "Back to Buffet QRYour platform, in control.Platform GovernanceSuper Admin LoginSign in to manage registered restaurants, subscriptions, and platform analytics.E",
+    "scrollWidth": 320,
+    "errors": []
+  },
+  {
+    "width": 320,
+    "route": "/menu/invalid?table=01",
+    "text": "BuffetQRTable QR Code Not RecognizedThis table QR link does not match an active dining table. Please scan the QR standee on your table again or ask a server for",
+    "scrollWidth": 320,
+    "errors": []
+  },
+  {
+    "width": 320,
+    "route": "/subscription",
+    "text": "Everything your restaurant needs.Restaurant WorkspaceRestaurant Owner LoginEmailPasswordRemember meForgot password?Sign In",
+    "scrollWidth": 320,
+    "errors": []
+  },
+  {
+    "width": 320,
+    "route": "/payment-failed",
+    "text": "Everything your restaurant needs.Restaurant WorkspaceRestaurant Owner LoginEmailPasswordRemember meForgot password?Sign In",
+    "scrollWidth": 320,
+    "errors": []
+  },
+  {
+    "width": 320,
+    "route": "/activate-account",
+    "text": "BuffetQRThis activation link is not validThe link may have already been used or copied incorrectly. If you already set your password, simply log in.Go to loginC",
+    "scrollWidth": 320,
+    "errors": []
+  },
+  {
+    "width": 390,
+    "route": "/restaurant/dashboard",
+    "text": "Everything your restaurant needs.Restaurant WorkspaceRestaurant Owner LoginEmailPasswordRemember meForgot password?Sign In",
+    "scrollWidth": 390,
+    "errors": []
+  },
+  {
+    "width": 390,
+    "route": "/restaurant/kitchen",
+    "text": "Everything your restaurant needs.Restaurant WorkspaceRestaurant Owner LoginEmailPasswordRemember meForgot password?Sign In",
+    "scrollWidth": 390,
+    "errors": []
+  },
+  {
+    "width": 390,
+    "route": "/super-admin/dashboard",
+    "text": "Back to Buffet QRYour platform, in control.Platform GovernanceSuper Admin LoginSign in to manage registered restaurants, subscriptions, and platform analytics.E",
+    "scrollWidth": 390,
+    "errors": []
+  },
+  {
+    "width": 390,
+    "route": "/super-admin/subscriptions",
+    "text": "Back to Buffet QRYour platform, in control.Platform GovernanceSuper Admin LoginSign in to manage registered restaurants, subscriptions, and platform analytics.E",
+    "scrollWidth": 390,
+    "errors": []
+  },
+  {
+    "width": 390,
+    "route": "/menu/invalid?table=01",
+    "text": "BuffetQRTable QR Code Not RecognizedThis table QR link does not match an active dining table. Please scan the QR standee on your table again or ask a server for",
+    "scrollWidth": 390,
+    "errors": []
+  },
+  {
+    "width": 390,
+    "route": "/subscription",
+    "text": "Everything your restaurant needs.Restaurant WorkspaceRestaurant Owner LoginEmailPasswordRemember meForgot password?Sign In",
+    "scrollWidth": 390,
+    "errors": []
+  },
+  {
+    "width": 390,
+    "route": "/payment-failed",
+    "text": "Everything your restaurant needs.Restaurant WorkspaceRestaurant Owner LoginEmailPasswordRemember meForgot password?Sign In",
+    "scrollWidth": 390,
+    "errors": []
+  },
+  {
+    "width": 390,
+    "route": "/activate-account",
+    "text": "BuffetQRThis activation link is not validThe link may have already been used or copied incorrectly. If you already set your password, simply log in.Go to loginC",
+    "scrollWidth": 390,
+    "errors": []
+  },
+  {
+    "width": 768,
+    "route": "/restaurant/dashboard",
+    "text": "Everything your restaurant needs.Restaurant WorkspaceRestaurant Owner LoginEmailPasswordRemember meForgot password?Sign In",
+    "scrollWidth": 768,
+    "errors": []
+  },
+  {
+    "width": 768,
+    "route": "/restaurant/kitchen",
+    "text": "Everything your restaurant needs.Restaurant WorkspaceRestaurant Owner LoginEmailPasswordRemember meForgot password?Sign In",
+    "scrollWidth": 768,
+    "errors": []
+  },
+  {
+    "width": 768,
+    "route": "/super-admin/dashboard",
+    "text": "Back to Buffet QRYour platform, in control.Platform GovernanceSuper Admin LoginSign in to manage registered restaurants, subscriptions, and platform analytics.E",
+    "scrollWidth": 768,
+    "errors": []
+  },
+  {
+    "width": 768,
+    "route": "/super-admin/subscriptions",
+    "text": "Back to Buffet QRYour platform, in control.Platform GovernanceSuper Admin LoginSign in to manage registered restaurants, subscriptions, and platform analytics.E",
+    "scrollWidth": 768,
+    "errors": []
+  },
+  {
+    "width": 768,
+    "route": "/menu/invalid?table=01",
+    "text": "BuffetQRTable QR Code Not RecognizedThis table QR link does not match an active dining table. Please scan the QR standee on your table again or ask a server for",
+    "scrollWidth": 768,
+    "errors": []
+  },
+  {
+    "width": 768,
+    "route": "/subscription",
+    "text": "Everything your restaurant needs.Restaurant WorkspaceRestaurant Owner LoginEmailPasswordRemember meForgot password?Sign In",
+    "scrollWidth": 768,
+    "errors": []
+  },
+  {
+    "width": 768,
+    "route": "/payment-failed",
+    "text": "Everything your restaurant needs.Restaurant WorkspaceRestaurant Owner LoginEmailPasswordRemember meForgot password?Sign In",
+    "scrollWidth": 768,
+    "errors": []
+  },
+  {
+    "width": 768,
+    "route": "/activate-account",
+    "text": "BuffetQRThis activation link is not validThe link may have already been used or copied incorrectly. If you already set your password, simply log in.Go to loginC",
+    "scrollWidth": 768,
+    "errors": []
+  },
+  {
+    "width": 1280,
+    "route": "/restaurant/dashboard",
+    "text": "Everything your restaurant needs.Restaurant WorkspaceRestaurant Owner LoginEmailPasswordRemember meForgot password?Sign In",
+    "scrollWidth": 1280,
+    "errors": []
+  },
+  {
+    "width": 1280,
+    "route": "/restaurant/kitchen",
+    "text": "Everything your restaurant needs.Restaurant WorkspaceRestaurant Owner LoginEmailPasswordRemember meForgot password?Sign In",
+    "scrollWidth": 1280,
+    "errors": []
+  },
+  {
+    "width": 1280,
+    "route": "/super-admin/dashboard",
+    "text": "Back to Buffet QRYour platform, in control.Platform GovernanceSuper Admin LoginSign in to manage registered restaurants, subscriptions, and platform analytics.E",
+    "scrollWidth": 1280,
+    "errors": []
+  },
+  {
+    "width": 1280,
+    "route": "/super-admin/subscriptions",
+    "text": "Back to Buffet QRYour platform, in control.Platform GovernanceSuper Admin LoginSign in to manage registered restaurants, subscriptions, and platform analytics.E",
+    "scrollWidth": 1280,
+    "errors": []
+  },
+  {
+    "width": 1280,
+    "route": "/menu/invalid?table=01",
+    "text": "BuffetQRTable QR Code Not RecognizedThis table QR link does not match an active dining table. Please scan the QR standee on your table again or ask a server for",
+    "scrollWidth": 1280,
+    "errors": []
+  },
+  {
+    "width": 1280,
+    "route": "/subscription",
+    "text": "Everything your restaurant needs.Restaurant WorkspaceRestaurant Owner LoginEmailPasswordRemember meForgot password?Sign In",
+    "scrollWidth": 1280,
+    "errors": []
+  },
+  {
+    "width": 1280,
+    "route": "/payment-failed",
+    "text": "Everything your restaurant needs.Restaurant WorkspaceRestaurant Owner LoginEmailPasswordRemember meForgot password?Sign In",
+    "scrollWidth": 1280,
+    "errors": []
+  },
+  {
+    "width": 1280,
+    "route": "/activate-account",
+    "text": "BuffetQRThis activation link is not validThe link may have already been used or copied incorrectly. If you already set your password, simply log in.Go to loginC",
+    "scrollWidth": 1280,
+    "errors": []
+  },
+  {
+    "motion": "no-preference",
+    "nav": "passed",
+    "frames": [
+      {
+        "opacity": "0.570922",
+        "transform": "matrix(1, 0, 0, 1, 0, -5.14893)"
+      },
+      {
+        "opacity": "0.846066",
+        "transform": "matrix(1, 0, 0, 1, 0, -1.84721)"
+      },
+      {
+        "opacity": "0.967365",
+        "transform": "matrix(1, 0, 0, 1, 0, -0.391622)"
+      },
+      {
+        "opacity": "0.992496",
+        "transform": "matrix(1, 0, 0, 1, 0, -0.0900453)"
+      },
+      {
+        "opacity": "0.999194",
+        "transform": "matrix(1, 0, 0, 1, 0, -0.00967759)"
+      },
+      {
+        "opacity": "1",
+        "transform": "matrix(1, 0, 0, 1, 0, -2.02396e-06)"
+      },
+      {
+        "opacity": "1",
+        "transform": "matrix(1, 0, 0, 1, 0, 0)"
+      },
+      {
+        "opacity": "1",
+        "transform": "matrix(1, 0, 0, 1, 0, 0)"
+      }
+    ]
+  },
+  {
+    "motion": "reduce",
+    "nav": "passed",
+    "frames": [
+      {
+        "opacity": "1",
+        "transform": "none"
+      },
+      {
+        "opacity": "1",
+        "transform": "none"
+      },
+      {
+        "opacity": "1",
+        "transform": "none"
+      },
+      {
+        "opacity": "1",
+        "transform": "none"
+      },
+      {
+        "opacity": "1",
+        "transform": "none"
+      },
+      {
+        "opacity": "1",
+        "transform": "none"
+      },
+      {
+        "opacity": "1",
+        "transform": "none"
+      },
+      {
+        "opacity": "1",
+        "transform": "none"
+      }
+    ]
+  },
+  {
+    "pricing": "synthetic plan appears on page and assistant"
+  },
+  {
+    "consent": "decline persists and no analytics script"
+  }
+]

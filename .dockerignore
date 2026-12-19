@@ -1,0 +1,15 @@
+.git
+.github
+node_modules
+dist
+build
+coverage
+backend
+.env
+.env.*
+!.env.example
+*.log
+*.md
+.vercel
+playwright-report
+test-results

@@ -1,0 +1,11 @@
+# ServeQR — Production Risk Register
+
+| Risk ID | Category | Severity | Description & Evidence | Mitigation / Required Action |
+| :--- | :--- | :---: | :--- | :--- |
+| **RISK-01** | Browser / UI Verification | **High** | Live Chrome/Playwright E2E, mobile Safari/Android rendering, WCAG keyboard/contrast, and Lighthouse were **BLOCKED** (`DevToolsActivePort` unavailable). | Run full Playwright + mobile device E2E smoke before public launch. |
+| **RISK-02** | Privacy / Legal Compliance | **High** | App collects customer name & Indian mobile number (`customerName`, `customerPhone`) and uses browser storage, but has **no Privacy Policy / Terms page** and no customer data-deletion/retention purge job (relevant to India DPDP Act 2023). | Add Privacy Policy & Terms links on QR landing/checkout and define PII retention/anonymization policy. |
+| **RISK-03** | Horizontal Scaling | **Medium** | `Socket.IO`, `revokedRefreshTokens`, `guestMenuCache`, and `express-rate-limit` use single-node in-memory state. | Deploy single backend instance initially; add Redis (`@socket.io/redis-adapter`, shared revocation/rate limits) before scaling out. |
+| **RISK-04** | Database Indexes at Scale | **Medium** | `EXPLAIN ANALYZE` showed `Seq Scan on payments` for `provider_order_ref` and in-memory sort for KDS active queue. | Approve & run Prisma migration adding `Payment(providerOrderRef)` and `CustomerOrder(restaurantId, status, createdAt)`. |
+| **RISK-05** | Dependency Advisories | **Medium** | Backend `npm audit` reports 4 advisories (`zod` high; `vitest`/`tinypool` critical/moderate in devDependencies). | Approve `zod` and `vitest` version updates in `backend/`. |
+| **RISK-06** | Automated Backups & Alerting | **Medium** | No scheduled `pg_dump`/PITR backup job or APM/error alerting (Sentry/Prometheus) configured in repo. | Configure managed Postgres automated backups + PITR and uptime/error alerts at hosting layer. |
+| **RISK-07** | Live Razorpay Sandbox | **Low** | Payment verification & webhooks tested with placeholder test keys and mocked gateway; real Razorpay test-mode UI redirect not run. | Execute 1 end-to-end Razorpay test-mode payment in staging with real Razorpay `rzp_test_*` keys. |

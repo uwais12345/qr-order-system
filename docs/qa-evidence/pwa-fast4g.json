@@ -1,0 +1,20 @@
+[
+  {
+    "network": "Fast 4G emulation",
+    "lcp": 2372,
+    "cls": 0,
+    "domContentLoaded": 1735.2999999970198
+  },
+  {
+    "serviceWorker": "registered",
+    "cacheKeys": [
+      "serveqr-shell-v4",
+      "serveqr-assets-v4"
+    ],
+    "controlled": true
+  },
+  {
+    "offlineReload": "loaded",
+    "text": "You're offline\n\nReconnect to the internet to continue using BuffetQR.\n\nWaiting for internet connection…\n Retry Connection"
+  }
+]

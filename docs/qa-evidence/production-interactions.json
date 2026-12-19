@@ -1,0 +1,6 @@
+[
+  "Public plan refetched after focus and updated to synthetic price",
+  "Empty and unavailable pricing states rendered",
+  "Consent accept, withdrawal and stored decline verified with intercepted tag",
+  "Assistant keyboard input and confidential question fallback verified"
+]

@@ -1,0 +1,52 @@
+[
+  {
+    "opacity": "0.692054",
+    "transform": "matrix(1, 0, 0, 1, 0, -3.69536)",
+    "time": 1089.7000000029802
+  },
+  {
+    "opacity": "1",
+    "transform": "matrix(1, 0, 0, 1, 0, 0)",
+    "time": 1366.6000000014901
+  },
+  {
+    "opacity": "1",
+    "transform": "matrix(1, 0, 0, 1, 0, 0)",
+    "time": 1415.1000000014901
+  },
+  {
+    "opacity": "1",
+    "transform": "matrix(1, 0, 0, 1, 0, 0)",
+    "time": 1480.6000000014901
+  },
+  {
+    "opacity": "1",
+    "transform": "matrix(1, 0, 0, 1, 0, 0)",
+    "time": 1597.2999999970198
+  },
+  {
+    "opacity": "1",
+    "transform": "matrix(1, 0, 0, 1, 0, 0)",
+    "time": 1648.6000000014901
+  },
+  {
+    "opacity": "1",
+    "transform": "matrix(1, 0, 0, 1, 0, 0)",
+    "time": 1711.2000000029802
+  },
+  {
+    "opacity": "1",
+    "transform": "matrix(1, 0, 0, 1, 0, 0)",
+    "time": 1776.1000000014901
+  },
+  {
+    "opacity": "1",
+    "transform": "matrix(1, 0, 0, 1, 0, 0)",
+    "time": 1844
+  },
+  {
+    "opacity": "1",
+    "transform": "matrix(1, 0, 0, 1, 0, 0)",
+    "time": 1894.6000000014901
+  }
+]

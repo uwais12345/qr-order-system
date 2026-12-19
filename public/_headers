@@ -1,0 +1,53 @@
+/*
+  X-Frame-Options: SAMEORIGIN
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(self), geolocation=()
+
+/
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/index.html
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/sw.js
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/offline.html
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/manifest.webmanifest
+  Cache-Control: no-cache, must-revalidate
+
+/login
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/menu/*
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/restaurant/*
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/super-admin/*
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/pricing
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/book-demo
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/contact
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/privacy
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/terms
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/activate/*
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

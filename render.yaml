@@ -1,0 +1,54 @@
+# Render Blueprint (Staging / Production-Ready Infrastructure Template)
+# All sensitive secrets use `sync: false` and MUST be entered in the Render Dashboard.
+# Keep RAZORPAY_KEY_ID prefixed with `rzp_test_` while TEST_MODE_ONLY is active.
+
+services:
+  - type: web
+    name: serveqr-backend
+    runtime: node
+    rootDir: backend
+    plan: starter
+    numInstances: 1
+    buildCommand: npm install && npx prisma generate && npm run build
+    preDeployCommand: npx prisma migrate deploy
+    startCommand: node dist/server.js
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "5000"
+      - key: API_PREFIX
+        value: /api/v1
+      - key: ENFORCE_HTTPS
+        value: "true"
+      - key: ALLOW_INSECURE_LOCAL_DB
+        value: "false"
+      - key: CLIENT_ORIGIN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_ACCESS_EXPIRES_IN
+        value: 15m
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      - key: JWT_REFRESH_EXPIRES_IN
+        value: 7d
+      - key: QR_TOKEN_PEPPER
+        sync: false
+      - key: GUEST_TOKEN_SECRET
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: RAZORPAY_SUBSCRIPTION_KEY_ID
+        sync: false
+      - key: RAZORPAY_SUBSCRIPTION_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_SUBSCRIPTION_WEBHOOK_SECRET
+        sync: false

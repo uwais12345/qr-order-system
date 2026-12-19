@@ -1,0 +1,140 @@
+import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
+import { z } from 'zod';
+import { requireGuestSession } from '../../middlewares/guestAuth.js';
+import { validateRequest } from '../../middlewares/validateRequest.js';
+import {
+  addCartItemSchema,
+  createGuestSessionSchema,
+  placeOrderSchema,
+  sendGuestOtpSchema,
+  updateCartItemSchema,
+  verifyGuestOtpSchema,
+} from './guest.schema.js';
+import {
+  addCartItemHandler,
+  clearCartHandler,
+  createGuestSessionHandler,
+  getCartHandler,
+  getGuestMenuHandler,
+  getGuestOrderHandler,
+  getGuestPaymentMethodsHandler,
+  getPublicDemoQrsHandler,
+  listGuestOrdersHandler,
+  placeOrderHandler,
+  removeCartItemHandler,
+  sendGuestOtpHandler,
+  updateCartItemHandler,
+  verifyGuestOtpHandler,
+} from './guest.controller.js';
+
+const router = Router();
+const cartItemParams = z.object({ cartItemId: z.string().uuid() });
+const orderParams = z.object({ orderId: z.string().uuid() });
+
+const guestActionLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: {
+      message: 'Too many requests from this device, please wait a moment.',
+      statusCode: 429,
+    },
+  },
+});
+
+const guestOtpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: {
+      message: 'Too many OTP verification attempts from this device, please wait.',
+      statusCode: 429,
+    },
+  },
+});
+
+// Public demo & live table QR metadata (signed QR URLs + LAN host for phone scanning)
+router.get('/demo-qr', guestActionLimiter, getPublicDemoQrsHandler);
+
+// QR validation & guest session creation (public, rate-limited)
+router.post(
+  '/sessions',
+  guestActionLimiter,
+  validateRequest({ body: createGuestSessionSchema }),
+  createGuestSessionHandler
+);
+
+// Guest mobile OTP send/verify before checkout
+router.post(
+  '/otp/send',
+  guestOtpLimiter,
+  requireGuestSession({ enforceOperational: true }),
+  validateRequest({ body: sendGuestOtpSchema }),
+  sendGuestOtpHandler
+);
+router.post(
+  '/otp/verify',
+  guestOtpLimiter,
+  requireGuestSession({ enforceOperational: true }),
+  validateRequest({ body: verifyGuestOtpSchema }),
+  verifyGuestOtpHandler
+);
+
+// Menu browsing & payment methods (requires active guest session + operational restaurant/subscription)
+router.get('/menu', requireGuestSession({ enforceOperational: true }), getGuestMenuHandler);
+router.get(
+  '/payment-methods',
+  requireGuestSession({ enforceOperational: true }),
+  getGuestPaymentMethodsHandler
+);
+
+// Server-side cart management
+router.get('/cart', requireGuestSession({ enforceOperational: true }), getCartHandler);
+router.post(
+  '/cart/items',
+  requireGuestSession({ enforceOperational: true }),
+  validateRequest({ body: addCartItemSchema }),
+  addCartItemHandler
+);
+router.patch(
+  '/cart/items/:cartItemId',
+  requireGuestSession({ enforceOperational: true }),
+  validateRequest({ params: cartItemParams, body: updateCartItemSchema }),
+  updateCartItemHandler
+);
+router.delete(
+  '/cart/items/:cartItemId',
+  requireGuestSession({ enforceOperational: true }),
+  validateRequest({ params: cartItemParams }),
+  removeCartItemHandler
+);
+router.delete('/cart', requireGuestSession({ enforceOperational: true }), clearCartHandler);
+
+// Checkout & Order tracking
+router.post(
+  '/orders',
+  guestActionLimiter,
+  requireGuestSession({ enforceOperational: true }),
+  validateRequest({ body: placeOrderSchema }),
+  placeOrderHandler
+);
+router.get(
+  '/orders',
+  requireGuestSession({ enforceOperational: false }),
+  listGuestOrdersHandler
+);
+router.get(
+  '/orders/:orderId',
+  requireGuestSession({ enforceOperational: false }),
+  validateRequest({ params: orderParams }),
+  getGuestOrderHandler
+);
+
+export default router;
