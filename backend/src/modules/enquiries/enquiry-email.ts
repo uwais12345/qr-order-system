@@ -1,9 +1,14 @@
+import { env } from '../../config/env.js';
+
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[char]!);
 
 /** Plain, branded notification for the team receiving a website enquiry. */
 export function renderEnquiryEmail(rows: string[][], enquiryType: string) {
+  // Email clients need an absolute HTTPS URL for externally hosted images.
+  const publicUrl = env.APP_PUBLIC_URL;
+  const logoUrl = /^https:\/\//i.test(publicUrl) ? `${new URL(publicUrl).origin}/icons/icon-192.png` : null;
   const details = rows.filter(([label]) => !['Enquiry', 'Submitted (UTC)', 'Reference'].includes(label));
   const metadata = rows.filter(([label]) => ['Submitted (UTC)', 'Reference'].includes(label));
   const detailRows = (items: string[][]) => items.map(([label, value]) => `
@@ -17,7 +22,7 @@ export function renderEnquiryEmail(rows: string[][], enquiryType: string) {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#ffffff;"><tr><td align="center">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background-color:#ffffff;">
     <tr><td align="center" style="padding:28px 20px 24px;border-bottom:1px solid #dce5df;">
-      <span style="font-family:Arial,Helvetica,sans-serif;font-size:26px;line-height:32px;font-weight:700;letter-spacing:-1px;color:#087f5b;">BuffetQR</span>
+      ${logoUrl ? `<img src="${escapeHtml(logoUrl)}" width="32" height="32" alt="" style="display:inline-block;vertical-align:middle;border:0;margin-right:8px;">` : ''}<span style="display:inline-block;vertical-align:middle;font-family:Arial,Helvetica,sans-serif;font-size:26px;line-height:32px;font-weight:700;letter-spacing:-1px;color:#087f5b;">BuffetQR</span>
     </td></tr>
     <tr><td style="padding:24px 20px 28px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:25px;color:#17251f;">
       <p style="margin:0 0 20px;">Dear BuffetQR team,</p>

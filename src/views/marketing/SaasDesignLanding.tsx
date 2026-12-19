@@ -184,7 +184,8 @@ export function Booking({ enquiryType = "Book a demo" }: { enquiryType?: "Book a
           <div className="demo-confirmation" role="status">
             <h3>{enquiryType === "Book a demo" ? "Demo request received" : "Enquiry received"}</h3>
             <p>{enquiryType === "Book a demo" ? "Our team will contact you to arrange a demo. Your appointment is not yet confirmed." : "Thank you. Our sales team will contact you using the details provided."}</p>
-            <p className="demo-confirmation-reference">Reference: {reference}</p>
+            <p className="demo-confirmation-reference" title={reference}>Reference: {reference.replace(/^BQ-/i, "").slice(0, 8).toUpperCase()}</p>
+            <a href="/" className="demo-confirmation-home">Back to home</a>
           </div>
         </motion.div>
       ) : (

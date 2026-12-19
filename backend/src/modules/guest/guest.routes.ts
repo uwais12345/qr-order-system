@@ -66,7 +66,8 @@ const guestOtpLimiter = rateLimit({
 router.get('/public-menu/:slug', guestActionLimiter, async (req, res, next) => {
   try {
     if (tenantFromOrigin(req.get('origin') || '') !== req.params.slug) throw new NotFoundError('Restaurant unavailable');
-    res.set('Cache-Control', 'no-store').json({ success: true, data: await guestSessionService.getPublicMenu(req.params.slug) });
+    const branch = typeof req.query.branch === 'string' ? req.query.branch : undefined;
+    res.set('Cache-Control', 'no-store').json({ success: true, data: await guestSessionService.getPublicMenu(req.params.slug, branch) });
   } catch (error) { next(error); }
 });
 

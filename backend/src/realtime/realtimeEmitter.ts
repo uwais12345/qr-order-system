@@ -358,6 +358,7 @@ class RealtimeEmitter {
     const rooms = [
       RealtimeRooms.restaurantKitchen(restaurantId),
       RealtimeRooms.restaurantAdmin(restaurantId),
+      RealtimeRooms.restaurantGuests(restaurantId),
     ];
     const visited = new Set<string>();
     for (const roomName of rooms) {
@@ -368,7 +369,7 @@ class RealtimeEmitter {
         const actor = sock.data?.actor as
           | { type?: string; platformRole?: string }
           | undefined;
-        if (!actor || actor.type !== 'STAFF' || actor.platformRole === 'SUPER_ADMIN') {
+        if (!actor || (actor.type !== 'STAFF' && actor.type !== 'GUEST') || actor.platformRole === 'SUPER_ADMIN') {
           continue;
         }
         sock.emit('auth:revoked', { reason, restaurantId });

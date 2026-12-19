@@ -103,18 +103,22 @@ export function invalidateGuestMenuCache(restaurantId: string): void {
 }
 
 export class GuestSessionService {
-  async getPublicMenu(slug: string) {
+  async getPublicMenu(slug: string, branchId?: string) {
     if (!isRestaurantSubdomain(slug)) throw new NotFoundError('Restaurant unavailable');
     const restaurant = await prisma.restaurant.findUnique({
       where: { slug },
-      include: { branches: { where: { status: 'ACTIVE' }, orderBy: { id: 'asc' }, take: 1 }, subscriptions: { orderBy: { createdAt: 'desc' }, take: 1 } },
+      include: { branches: { where: { status: 'ACTIVE' }, orderBy: { id: 'asc' } }, subscriptions: { orderBy: { createdAt: 'desc' }, take: 1 } },
     });
     if (!restaurant || restaurant.accountStatus !== 'ACTIVE' || !canRestaurantReceiveOrders(restaurant.status, restaurant.subscriptions[0] ?? null, new Date()) || !restaurant.branches[0]) {
       throw new NotFoundError('Restaurant unavailable');
     }
-    const { categories } = await queryBranchMenuData(restaurant.id, restaurant.branches[0].id, new Date());
+    const branches = restaurant.branches.map(({ id, name }) => ({ id, name }));
+    const branch = branchId ? restaurant.branches.find((b) => b.id === branchId) : branches.length === 1 ? branches[0] : null;
+    if (branchId && !branch) throw new NotFoundError('Branch unavailable');
+    if (!branch) return { name: restaurant.name, slug: restaurant.slug, logoUrl: restaurant.logoUrl, branches, categories: [] };
+    const { categories } = await queryBranchMenuData(restaurant.id, branch.id, new Date());
     return {
-      name: restaurant.name, slug: restaurant.slug, logoUrl: restaurant.logoUrl,
+      name: restaurant.name, slug: restaurant.slug, logoUrl: restaurant.logoUrl, branches,
       categories: categories.map((category) => ({ name: category.name, items: category.items.map((item) => ({
         name: item.name, description: item.description, imageUrl: item.imageUrl,
         price: item.price.toString(), available: item.availabilityStatus === ItemAvailability.AVAILABLE,

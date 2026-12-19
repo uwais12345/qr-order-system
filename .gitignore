@@ -40,6 +40,7 @@ test-results/
 
 # Local deployment files
 .vercel/
+.wrangler/
 
 # Local design reference
 /SaaSDesign/
