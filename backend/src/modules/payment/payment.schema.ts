@@ -91,7 +91,7 @@ export const connectRouteAccountSchema = z.object({
       .regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'Enter a valid 11-character IFSC code (e.g. HDFC0001234)'),
   }),
   tncAccepted: z.literal(true, {
-    errorMap: () => ({ message: 'You must accept Razorpay Route terms & conditions to proceed' }),
+    error: 'You must accept Razorpay Route terms & conditions to proceed',
   }),
 });
 

@@ -106,7 +106,7 @@ export const createPlanSchema = z.object({
     .regex(/^[A-Z0-9_]+$/, 'Plan code must be uppercase alphanumeric with underscores'),
   price: z.number().nonnegative('Price cannot be negative'),
   billingPeriod: z.enum(['MONTHLY', 'ANNUAL']).default('MONTHLY'),
-  featureConfig: z.record(z.unknown()).optional(),
+  featureConfig: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const updatePlanSchema = z.object({
@@ -115,7 +115,7 @@ export const updatePlanSchema = z.object({
   price: z.number().nonnegative('Price cannot be negative').optional(),
   annualPrice: z.number().nonnegative('Annual price cannot be negative').optional(),
   billingPeriod: z.enum(['MONTHLY', 'ANNUAL']).optional(),
-  featureConfig: z.record(z.unknown()).optional(),
+  featureConfig: z.record(z.string(), z.unknown()).optional(),
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
 });
 

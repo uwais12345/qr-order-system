@@ -81,13 +81,13 @@ describe('E2E Acceptance: QR Scan -> Cart -> Order -> Socket.IO KDS -> Razorpay 
     logoUrl: null,
     status: RestaurantStatus.ACTIVE,
     accountStatus: 'ACTIVE',
-    payAtRestaurantEnabled: false,
+    payAtRestaurantEnabled: true,
     paymentConfig: {
       id: 'cfg-e2e-1',
       provider: 'RAZORPAY',
       linkedAccountId: 'acc_e2e_test_001',
       onboardingStatus: 'ACTIVE',
-      onlinePaymentEnabled: true,
+      onlinePaymentEnabled: false,
       platformSuspended: false,
       platformFeeBps: 0,
       settlementHoldHours: 0,
@@ -101,11 +101,8 @@ describe('E2E Acceptance: QR Scan -> Cart -> Order -> Socket.IO KDS -> Razorpay 
     ],
   };
 
-  let prevOnlineFlag: boolean;
 
   beforeAll(async () => {
-    prevOnlineFlag = env.IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED;
-    (env as any).IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED = true;
     const app = createApp();
     httpServer = http.createServer(app);
     ioServer = initRealtime(httpServer);
@@ -117,7 +114,6 @@ describe('E2E Acceptance: QR Scan -> Cart -> Order -> Socket.IO KDS -> Razorpay 
   });
 
   afterAll(async () => {
-    (env as any).IS_CUSTOMER_ONLINE_PAYMENTS_ENABLED = prevOnlineFlag;
     kitchenSocket?.disconnect();
     guestSocket?.disconnect();
     await new Promise<void>((resolve) => ioServer.close(() => resolve()));
@@ -128,7 +124,7 @@ describe('E2E Acceptance: QR Scan -> Cart -> Order -> Socket.IO KDS -> Razorpay 
     vi.clearAllMocks();
   });
 
-  it('completes full real-time ordering, KDS progression, and cryptographic payment verification over HTTP + WebSocket', async () => {
+  it('completes real-time Pay at Restaurant ordering and KDS progression', async () => {
     const now = new Date();
     const diningTable = {
       id: tableId,
@@ -256,7 +252,7 @@ describe('E2E Acceptance: QR Scan -> Cart -> Order -> Socket.IO KDS -> Razorpay 
       branchId,
       diningTableId: tableId,
       guestSessionId: sessionId,
-      status: OrderStatus.AWAITING_PAYMENT,
+      status: OrderStatus.PENDING,
       customerName: 'Aarav',
       customerPhone: '9845022190',
       subtotal: '320.00',
@@ -289,18 +285,10 @@ describe('E2E Acceptance: QR Scan -> Cart -> Order -> Socket.IO KDS -> Razorpay 
           taxAmount: '16.00',
         },
       ],
-      payments: [
-        {
-          id: paymentId,
-          provider: 'RAZORPAY',
-          method: PaymentMethod.ONLINE,
-          status: PaymentStatus.INITIATED,
-          amount: '336.00',
-          currency: 'INR',
-          providerOrderRef: 'order_E2E_1',
-          verifiedAt: null,
-        },
-      ],
+      payments: [{
+        id: paymentId, provider: 'OFFLINE_CASHIER', method: PaymentMethod.PAY_AT_RESTAURANT,
+        status: PaymentStatus.PENDING, amount: '336.00', currency: 'INR',
+      }],
       statusHistory: [{ id: 'h1', fromStatus: null, toStatus: OrderStatus.PENDING }],
     };
 
@@ -339,73 +327,16 @@ describe('E2E Acceptance: QR Scan -> Cart -> Order -> Socket.IO KDS -> Razorpay 
       .send({
         customerName: 'Aarav',
         customerPhone: '9845022190',
-        paymentMethod: PaymentMethod.ONLINE,
+        paymentMethod: PaymentMethod.PAY_AT_RESTAURANT,
         idempotencyKey: 'e2e-order-idem-1',
       });
 
     expect(checkoutRes.status).toBe(201);
     expect(checkoutRes.body.data.order.orderNumber).toBe('SQ-1001');
-    expect(checkoutRes.body.data.order.status).toBe(OrderStatus.AWAITING_PAYMENT);
-
-    // 4. Guest verifies Razorpay payment -> promotes AWAITING_PAYMENT -> PENDING -> emits 'order:created' to KDS & 'payment:updated'
-    const guestPaymentPromise = new Promise<any>((resolve) => {
-      guestSocket.once('payment:updated', resolve);
-    });
-
-    const rzpOrderId = 'order_E2E_1';
-    const rzpPaymentId = 'pay_E2E_1';
-    const validSig = crypto
-      .createHmac('sha256', env.RAZORPAY_KEY_SECRET)
-      .update(`${rzpOrderId}|${rzpPaymentId}`)
-      .digest('hex');
-
-    (prisma.customerOrder.findFirst as any).mockResolvedValueOnce({
-      ...createdOrderRecord,
-      payments: [{ id: paymentId, method: PaymentMethod.ONLINE, status: PaymentStatus.PENDING, amount: '336.00', providerOrderRef: rzpOrderId }],
-    });
-    (prisma.$transaction as any).mockImplementationOnce(async (cb: any) =>
-      cb({
-        payment: {
-          update: vi.fn().mockResolvedValueOnce({
-            id: paymentId,
-            method: PaymentMethod.ONLINE,
-            status: PaymentStatus.SUCCEEDED,
-            amount: '336.00',
-            verifiedAt: now,
-          }),
-        },
-        customerOrder: {
-          updateMany: vi.fn().mockResolvedValueOnce({ count: 1 }),
-        },
-        orderStatusHistory: {
-          create: vi.fn().mockResolvedValueOnce({}),
-        },
-        restaurantPaymentConfig: {
-          update: vi.fn().mockResolvedValueOnce({}),
-        },
-      })
-    );
-
-    const payVerifyRes = await request(baseUrl)
-      .post('/api/v1/guest/payments/verify')
-      .set('x-guest-token', guestAccessToken)
-      .send({
-        orderId,
-        razorpayOrderId: rzpOrderId,
-        razorpayPaymentId: rzpPaymentId,
-        razorpaySignature: validSig,
-      });
-
-    expect(payVerifyRes.status).toBe(200);
-    expect(payVerifyRes.body.data.payment.status).toBe(PaymentStatus.SUCCEEDED);
-
+    expect(checkoutRes.body.data.order.status).toBe(OrderStatus.PENDING);
     const kitchenEvent = await kitchenOrderCreatedPromise;
     expect(kitchenEvent.eventType).toBe('order:created');
     expect(kitchenEvent.resource.id).toBe(orderId);
-
-    const payEvent = await guestPaymentPromise;
-    expect(payEvent.eventType).toBe('payment:updated');
-    expect(payEvent.payload.status).toBe(PaymentStatus.SUCCEEDED);
 
     // 5. Kitchen accepts order -> Guest receives real-time 'order:status_updated'
     const guestStatusPromise = new Promise<any>((resolve) => {

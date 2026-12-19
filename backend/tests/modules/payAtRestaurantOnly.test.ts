@@ -291,7 +291,7 @@ describe('Pay at Restaurant Only Mode (ENABLE_CUSTOMER_ONLINE_PAYMENTS=false def
     expect(res.status).toBe(402);
   });
 
-  it('rejects direct API attempts to place ONLINE order, initiate Razorpay gateway order, or onboard Route', async () => {
+  it('rejects online checkout and gateway onboarding while preserving offline settlement', async () => {
     (prisma.guestSession.findUnique as any).mockResolvedValue(activeGuestSession);
 
     const onlineCheckoutRes = await request(app)
@@ -309,8 +309,7 @@ describe('Pay at Restaurant Only Mode (ENABLE_CUSTOMER_ONLINE_PAYMENTS=false def
       .post('/api/v1/guest/payments/create-order')
       .set('x-guest-token', rawGuestToken)
       .send({ orderId });
-    expect(createGatewayRes.status).toBe(400);
-    expect(createGatewayRes.body.error.message).toMatch(/disabled/i);
+    expect(createGatewayRes.status).toBe(404);
 
     (prisma.user.findUnique as any).mockResolvedValue({
       id: 'owner-1',
@@ -353,7 +352,7 @@ describe('Pay at Restaurant Only Mode (ENABLE_CUSTOMER_ONLINE_PAYMENTS=false def
         },
         tncAccepted: true,
       });
-    expect(connectRouteRes.status).toBe(400);
+    expect(connectRouteRes.status).toBe(410);
 
     const disablePayAtRestRes = await request(app)
       .patch(`/api/v1/restaurants/${rstId}/payments/settings`)

@@ -85,13 +85,10 @@ adminBillingRouter.get(
   validateRequest({ query: billingOverviewQuerySchema }),
   getAdminBillingOverviewHandler
 );
-adminBillingRouter.get('/gateway', getAdminGatewayConfigHandler);
-adminBillingRouter.patch(
-  '/gateway',
-  validateRequest({ body: updateGatewayConfigSchema }),
-  updateAdminGatewayConfigHandler
-);
-adminBillingRouter.post('/gateway/verify', verifyAdminGatewayHandler);
+// Online gateway configuration is outside the supported offline billing scope.
+adminBillingRouter.use('/gateway', (_req, res) => {
+  res.status(410).json({ success: false, error: { message: 'Online payment gateways are not supported.', statusCode: 410 } });
+});
 adminBillingRouter.post(
   '/payments/record',
   validateRequest({ body: recordManualPaymentSchema }),
@@ -129,6 +126,12 @@ adminBillingRouter.get(
  */
 export const restaurantBillingRouter = Router({ mergeParams: true });
 restaurantBillingRouter.use(requireAuth);
+restaurantBillingRouter.use(['/create-order', '/verify', '/payment-failed', '/subscriptions/create', '/subscriptions/verify'],
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], allowLapsedSubscription: true }),
+  (_req, res) => {
+    res.status(410).json({ success: false, error: { message: 'Online payments are not supported. Contact support for manual billing.', statusCode: 410 } });
+  }
+);
 
 restaurantBillingRouter.get(
   '/',
