@@ -40,7 +40,7 @@ remains independently required. Do not activate tenant routes in this phase.
    a migration pre-deploy command. Do not trigger it in this phase.
 2. Review the frontend-only diff and run CI. Open a PR to main only after
    owner approval. Preserve the original branch and Vercel deployment.
-3. In Cloudflare Workers & Pages, connect a Worker named `buffetqr-frontend`
+3. In Cloudflare Workers & Pages, connect a Worker named `buffetqr`
    to the repository. Select production branch `main`, repository root,
    Node 22, build `npm ci && npm run build`, deploy `npx wrangler deploy`.
    Disable preview builds. The Wrangler entry is `cloudflare/worker.mjs` and
@@ -51,8 +51,7 @@ remains independently required. Do not activate tenant routes in this phase.
    `VITE_API_BASE_URL=https://serveqr-backend.onrender.com/api/v1`,
    `VITE_SOCKET_URL=https://serveqr-backend.onrender.com` and `NODE_VERSION=22`.
    Marketing-only mode does not use the backend URLs. Do not add secrets.
-5. Set `PREFLIGHT_HOST` in wrangler.jsonc to the exact assigned workers.dev
-   hostname before deployment. Empty denies that hostname. Keep custom routes
+5. Set `PREFLIGHT_HOST` in wrangler.jsonc to `buffetqr.<ACCOUNT_SUBDOMAIN>.workers.dev` (replace the placeholder with the account subdomain shown in Workers & Pages). Use only the hostname, without scheme or path. Confirm the account subdomain before deployment. An empty value denies access to the workers.dev hostname. Keep custom routes
    absent until separate DNS approval. Check the workers.dev site at desktop
    and mobile widths, refresh public pages, and confirm restricted routes and
    unavailable enquiry states. Verify response headers and PWA behavior.
@@ -66,3 +65,9 @@ Keep the last known-good Vercel deployment and record existing DNS before any
 future cutover. With approval, roll back the Worker version or disable its
 routes and restore the previous DNS. No backend or database rollback is
 required for this marketing-only preparation.
+
+## Frontend PR draft
+
+Base: main. Head: codex/phase4c-frontend-pr. Title: Prepare BuffetQR marketing-only Cloudflare Worker.
+
+Scope: Worker static assets, restricted hostname handling, and marketing-only availability states. No backend changes. Verification: frontend tests, Worker tests, lint and production build. Deployment and DNS remain separately approved.

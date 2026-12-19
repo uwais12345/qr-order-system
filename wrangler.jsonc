@@ -1,5 +1,5 @@
 {
-  "name": "buffetqr-frontend",
+  "name": "buffetqr",
   "compatibility_date": "2026-12-18",
   "main": "cloudflare/worker.mjs",
   "workers_dev": true,
