@@ -20,6 +20,10 @@ Restaurant creation validates DNS labels and reserved names and retains the data
 
 ## Costs and rollout
 
+The public menu is read-only and requires the matching canonical tenant Origin. Ordering still requires the existing signed table QR and guest session. The public preview selects the first active branch by ID. Review this default for multi-branch restaurants before launch. The menu endpoint returns no-store responses.
+
+Local verification covers TypeScript, builds, existing regression suites, hostname unit tests and direct Worker handler checks. Wrangler is not installed in this workspace, so the actual local Workers runtime, asset headers, service worker behavior and full two-tenant database integration remain unverified. The local database slug audit could not connect. Do not promote until these checks pass. The wildcard Worker route needs an explicit more-specific API route exclusion or equivalent routing configuration before deployment.
+
 Workers Free has daily request and CPU limits. Paid Workers starts at USD 5/month before overages. Review current Cloudflare limits and traffic before enabling production. The existing backend and database costs remain separate. No paid subscription is configured here.
 
 Before cutover, audit existing slugs, verify actual wildcard TLS, DNS precedence, API CORS, WebSocket upgrades, PWA scopes, old printed QR domains and payment callbacks in staging. Keep the old Vercel domain available for printed QR codes and rollback. Test browser refresh and two real restaurants with identical table codes. Rollback by restoring the prior frontend DNS and keeping the previous deployment available. No database migration is required.
