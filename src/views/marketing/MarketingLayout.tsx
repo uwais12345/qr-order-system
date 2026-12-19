@@ -1,3 +1,4 @@
+import { marketingOnly } from '../../config/frontendMode';
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, Mail, Menu, Phone, X } from 'lucide-react';
@@ -112,13 +113,13 @@ export const MarketingLayout: React.FC<MarketingLayoutProps> = ({ pathname, onNa
           </nav>
 
           <div className="hidden lg:flex items-center gap-2">
-            <MarketingLink
+            {!marketingOnly && <MarketingLink
               to="/login"
               onNavigate={onNavigate}
               className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 hover:text-[#161412] hover:bg-slate-100/70"
             >
               Login
-            </MarketingLink>
+            </MarketingLink>}
             <PrimaryCta onNavigate={onNavigate} />
           </div>
 
@@ -160,13 +161,13 @@ export const MarketingLayout: React.FC<MarketingLayoutProps> = ({ pathname, onNa
                   </MarketingLink>
                 ))}
                 <div className="grid grid-cols-2 gap-2 pt-3">
-                  <MarketingLink
+                  {!marketingOnly && <MarketingLink
                     to="/login"
                     onNavigate={onNavigate}
                     className="rounded-xl border border-slate-300 px-4 py-2.5 text-center text-sm font-semibold text-slate-700"
                   >
                     Login
-                  </MarketingLink>
+                  </MarketingLink>}
                   <PrimaryCta onNavigate={to => { setMobileOpen(false); onNavigate(to); }} label="Book a Demo" />
                 </div>
               </div>
@@ -188,7 +189,7 @@ export const MarketingLayout: React.FC<MarketingLayoutProps> = ({ pathname, onNa
             <div className="md:col-span-4 space-y-4">
               <ServeQRLogo variant="light" size="md" showTagline />
               <p className="max-w-xs text-sm leading-relaxed text-slate-400">
-                Digital QR ordering, kitchen display and billing for modern restaurants — set up in a day.
+                Digital QR ordering, kitchen display and billing for modern restaurants â€” set up in a day.
               </p>
               {(CONTACT_DETAILS.email || CONTACT_DETAILS.phone) && (
                 <ul className="space-y-2 text-sm">
@@ -228,14 +229,14 @@ export const MarketingLayout: React.FC<MarketingLayoutProps> = ({ pathname, onNa
                 { label: 'Book a Free Demo', to: '/book-demo' },
               ]}
             />
-            <FooterColumn
+            {!marketingOnly && <FooterColumn
               title="Account"
               onNavigate={onNavigate}
               links={[
                 { label: 'Restaurant Login', to: '/login' },
                 { label: 'Subscription', to: '/subscription' },
               ]}
-            />
+            />}
 
             {SOCIAL_LINKS.length > 0 && (
               <div className="md:col-span-2">
@@ -256,7 +257,7 @@ export const MarketingLayout: React.FC<MarketingLayoutProps> = ({ pathname, onNa
           <div className="mt-12 flex flex-col gap-3 border-t border-white/10 pt-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
             <p>&copy; {new Date().getFullYear()} Buffet QR. All rights reserved.</p>
             <PrivacyFooterLinks />
-            <p>Made for restaurants in India · Prices in INR</p>
+            <p>Made for restaurants in India Â· Prices in INR</p>
           </div>
         </div>
       </footer>

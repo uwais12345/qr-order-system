@@ -1,6 +1,7 @@
 import { marketingImages } from './marketingImages';
 import tourPoster from './images/tour-poster-1280.webp';
 import type { ReactNode } from 'react';
+import { marketingOnly } from '../../config/frontendMode';
 import { useAssistant } from './MarketingAssistant';
 import { enquiries, fields, validateEnquiry, type Enquiry } from './assistant';
 import { ApiError } from '../../services/apiClient';
@@ -96,6 +97,7 @@ const logo = (
 );
 function CallbackForm() {
   const open = useAssistant();
+  if (marketingOnly) return <p role="status">Online enquiries are temporarily unavailable.</p>;
   return (
     <form className="quick" onSubmit={event => {
       event.preventDefault();
@@ -947,13 +949,13 @@ function MobileNavigation({ page, onNavigate }: {
                 {label}
               </a>
             ))}
-            <a
+            {!marketingOnly && <a
               className="mobile-login"
               href="/restaurant/login"
               style={{ '--link-index': navigationPages.length } as React.CSSProperties}
             >
               Login
-            </a>
+            </a>}
           </nav>
           <div
             className="mobile-menu-actions"
@@ -1006,7 +1008,7 @@ export function LandingShell({ page, onNavigate, children }: {
           {isSubPageRoute(page) ? <a className="logo" href="/" onClick={event => navigateLink(event, onNavigate)}><img src="/mark.svg" width="34" height="34" alt="" />BuffetQR</a> : logo}
           <nav>{nav}</nav>
           <div className="actions">
-            <a
+            {!marketingOnly && <a
               href="/restaurant/login"
               onClick={(e) => {
                 if (onNavigate) {
@@ -1017,7 +1019,7 @@ export function LandingShell({ page, onNavigate, children }: {
               className="btn ghost"
             >
               Login
-            </a>
+            </a>}
             {sales}
             {book}
           </div>
@@ -1332,7 +1334,7 @@ export function App({ page = "", onNavigate }: { page?: string; onNavigate?: (pa
                   </div>
                 ))}
             </div>
-            <Booking />
+            {marketingOnly ? <p role="status">Online enquiries are temporarily unavailable.</p> : <Booking />}
           </div>
         </section>
       </main>

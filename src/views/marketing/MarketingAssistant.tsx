@@ -12,6 +12,7 @@ import {
 import { viewPlans } from './publicKnowledge';
 import './assistant.css';
 import { PublicPlans, rates, usePublicPlans } from './PublicPlans';
+import { marketingOnly } from '../../config/frontendMode';
 import { reportMarketingLead } from '../../services/marketingAnalytics';
 
 type Open = (type: EnquiryType, details?: Partial<Enquiry>) => void;
@@ -23,6 +24,11 @@ export function useAssistant() {
 }
 
 export function MarketingAssistant({ children }: { children: ReactNode }) {
+  if (marketingOnly) return <AssistantContext.Provider value={() => window.location.assign('/contact')}>{children}</AssistantContext.Provider>;
+  return <FullMarketingAssistant>{children}</FullMarketingAssistant>;
+}
+
+function FullMarketingAssistant({ children }: { children: ReactNode }) {
   const panel = useRef<HTMLDialogElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const previousExchangeCount = useRef(0);

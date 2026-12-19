@@ -10,6 +10,7 @@ import { NotificationProvider } from './components/common/NotificationProvider';
 import { AppErrorBoundary } from './components/common/AppErrorBoundary';
 import { PwaRuntimeProvider } from './components/pwa/PwaRuntime';
 import { MarketingSite } from './views/marketing/MarketingSite';
+import { marketingOnly, isMarketingHost } from './config/frontendMode';
 import { BookDemoPage, BookDemoSuccessPage } from './views/marketing/BookDemoPage';
 import { NotFoundPage } from './views/marketing/NotFoundPage';
 import { adminPageTransitionVariants, customerPageTransitionVariants } from './components/common/motionTokens';
@@ -242,7 +243,25 @@ const ServeQRRouter: React.FC = () => {
   );
 };
 
+function MarketingOnlyApp() {
+  const path = window.location.pathname;
+  const route = resolveAppRoute(path);
+  const page = route.kind === 'marketing' ? route.page
+    : route.kind === 'book-demo' ? 'contact' : null;
+  if (!isMarketingHost(window.location.hostname) || !page) {
+    return <main className="contact-page"><div className="contact-content">
+      <h1>Workspace unavailable</h1>
+      <p>Restaurant and account access is currently unavailable.</p>
+      <a href="https://buffetqr.in/">Visit BuffetQR home</a>
+    </div></main>;
+  }
+  return <MotionConfig reducedMotion="user"><AppErrorBoundary>
+    <MarketingSite page={page} pathname={path} onNavigate={to => window.location.assign(to)} />
+  </AppErrorBoundary></MotionConfig>;
+}
+
 export default function App() {
+  if (marketingOnly) return <MarketingOnlyApp />;
   return (
     <MotionConfig reducedMotion="user">
       <AppErrorBoundary>

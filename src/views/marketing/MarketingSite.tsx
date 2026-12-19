@@ -1,3 +1,4 @@
+import { marketingOnly } from '../../config/frontendMode';
 import { PublicPlansProvider } from './PublicPlans';
 import { MarketingAssistant, useAssistant } from './MarketingAssistant';
 import React from 'react';
@@ -107,6 +108,13 @@ const MarketingPages: React.FC<MarketingSiteProps> = ({ page, pathname, onNaviga
       <LandingShell page="/pricing" onNavigate={onNavigate}><PricingPage /></LandingShell>
     ) : page === 'privacy' ? (
       <LandingShell page="/privacy" onNavigate={onNavigate}><PrivacyPage /></LandingShell>
+    ) : page === 'contact' && marketingOnly ? (
+      <LandingShell page="/contact" onNavigate={onNavigate}>
+        <main className="contact-page"><div className="contact-content">
+          <h1>Contact BuffetQR</h1>
+          <p role="status">Online enquiries are temporarily unavailable. Please check back later.</p>
+        </div></main>
+      </LandingShell>
     ) : (
       <MarketingLayout pathname={pathname} onNavigate={onNavigate}>
         {page === 'howItWorks' && (
