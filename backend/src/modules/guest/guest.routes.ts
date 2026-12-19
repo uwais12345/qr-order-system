@@ -1,4 +1,7 @@
 import { Router } from 'express';
+import { guestSessionService } from './guestSession.service.js';
+import { tenantFromOrigin } from '../../utils/tenantHostname.js';
+import { NotFoundError } from '../../utils/errors.js';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { requireGuestSession } from '../../middlewares/guestAuth.js';
@@ -58,6 +61,13 @@ const guestOtpLimiter = rateLimit({
       statusCode: 429,
     },
   },
+});
+
+router.get('/public-menu/:slug', guestActionLimiter, async (req, res, next) => {
+  try {
+    if (tenantFromOrigin(req.get('origin') || '') !== req.params.slug) throw new NotFoundError('Restaurant unavailable');
+    res.set('Cache-Control', 'no-store').json({ success: true, data: await guestSessionService.getPublicMenu(req.params.slug) });
+  } catch (error) { next(error); }
 });
 
 // Public demo & live table QR metadata (signed QR URLs + LAN host for phone scanning)

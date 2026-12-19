@@ -4,6 +4,7 @@ import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'motion/react';
 import { parseTableQrRoute } from './domain/serveqrLogic';
 import { restaurantSlugFromHostname, isInvalidBuffetHostname } from './domain/tenantHostname';
+import { PublicRestaurantMenu } from './views/customer/PublicRestaurantMenu';
 import { resolveAppRoute, type AppRoute } from './domain/portalRoutes';
 import { ServeQRProvider, useServeQR } from './store/ServeQRStore';
 import { ConfirmProvider } from './components/common/ConfirmDialog';
@@ -141,6 +142,7 @@ const ServeQRRouter: React.FC = () => {
   }
 
   const renderRoute = () => {
+    if (tenantSlug && /^\/(?:menu\/?)?$/.test(loc.pathname)) return <PublicRestaurantMenu key={tenantSlug} slug={tenantSlug} />;
     if (isInvalidBuffetHostname(window.location.hostname) || (tenantSlug && !qrRoute)) {
       return <main className="p-8"><h1>Restaurant page unavailable</h1><p>Please scan your restaurant’s table QR code.</p></main>;
     }

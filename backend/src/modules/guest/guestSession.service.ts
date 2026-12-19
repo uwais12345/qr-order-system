@@ -29,6 +29,7 @@ import {
 } from '../../utils/token.js';
 import { GuestSessionContext } from '../../types/express.js';
 import { CreateGuestSessionInput } from './guest.schema.js';
+import { isRestaurantSubdomain } from '../../utils/tenantHostname.js';
 
 const GUEST_SESSION_TTL_HOURS = 12;
 const MENU_CACHE_TTL_MS = 15_000;
@@ -102,6 +103,24 @@ export function invalidateGuestMenuCache(restaurantId: string): void {
 }
 
 export class GuestSessionService {
+  async getPublicMenu(slug: string) {
+    if (!isRestaurantSubdomain(slug)) throw new NotFoundError('Restaurant unavailable');
+    const restaurant = await prisma.restaurant.findUnique({
+      where: { slug },
+      include: { branches: { where: { status: 'ACTIVE' }, orderBy: { id: 'asc' }, take: 1 }, subscriptions: { orderBy: { createdAt: 'desc' }, take: 1 } },
+    });
+    if (!restaurant || restaurant.accountStatus !== 'ACTIVE' || !canRestaurantReceiveOrders(restaurant.status, restaurant.subscriptions[0] ?? null, new Date()) || !restaurant.branches[0]) {
+      throw new NotFoundError('Restaurant unavailable');
+    }
+    const { categories } = await queryBranchMenuData(restaurant.id, restaurant.branches[0].id, new Date());
+    return {
+      name: restaurant.name, slug: restaurant.slug, logoUrl: restaurant.logoUrl,
+      categories: categories.map((category) => ({ name: category.name, items: category.items.map((item) => ({
+        name: item.name, description: item.description, imageUrl: item.imageUrl,
+        price: item.price.toString(), available: item.availabilityStatus === ItemAvailability.AVAILABLE,
+      })) })),
+    };
+  }
   async getPublicDemoQrs() {
     if (!env.IS_PUBLIC_DEMO_QRS_ENABLED) {
       throw new NotFoundError('Public demo QR discovery is disabled');
