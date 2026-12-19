@@ -19,6 +19,7 @@ import {
 } from '../../services/pwaServiceWorker';
 import { useServeQR } from '../../store/ServeQRStore';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
+import { getBackendHealthUrl, isValidBackendHealthResponse } from '../../services/apiClient';
 
 type PwaConnectionStatus = 'offline' | 'reconnecting' | 'online';
 
@@ -113,13 +114,16 @@ export const PwaRuntimeProvider: React.FC<PwaRuntimeProviderProps> = ({ children
       activeController = controller;
 
       try {
-        const response = await fetch('/health', {
+        const response = await fetch(getBackendHealthUrl(), {
           cache: 'no-store',
           credentials: 'same-origin',
           headers: { Accept: 'application/json' },
           signal: controller.signal,
         });
-        if (!response.ok) throw new Error('Buffet QR health check failed.');
+        const payload = await response.json().catch(() => null);
+        if (!isValidBackendHealthResponse(response, payload)) {
+          throw new Error('Buffet QR health check failed.');
+        }
         if (disposed || controller.signal.aborted) return;
 
         markConnected();

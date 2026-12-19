@@ -22,6 +22,46 @@ function notifyPlanChange<T>(result: T): T {
 
 const API_BASE_URL = viteEnv?.VITE_API_BASE_URL || '/api/v1';
 
+export function resolveBackendOrigin(apiBaseUrl = API_BASE_URL): string | null {
+  const trimmed = apiBaseUrl.trim();
+  if (!trimmed || trimmed.startsWith('/')) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.origin;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function getBackendHealthUrl(apiBaseUrl = API_BASE_URL): string {
+  const origin = resolveBackendOrigin(apiBaseUrl);
+  return origin ? `${origin}/health` : '/health';
+}
+
+export function isValidBackendHealthResponse(
+  response: Pick<Response, 'ok' | 'headers'>,
+  payload: unknown
+): boolean {
+  if (!response.ok) return false;
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (!contentType.includes('application/json')) return false;
+  if (!payload || typeof payload !== 'object') return false;
+  return (payload as { status?: unknown }).status === 'UP';
+}
+
+export function getSocketOrigin(
+  socketUrl = viteEnv?.VITE_SOCKET_URL,
+  apiBaseUrl = API_BASE_URL,
+  fallbackOrigin = typeof window !== 'undefined' ? window.location.origin : ''
+): string {
+  const trimmedSocket = socketUrl?.trim();
+  if (trimmedSocket) return trimmedSocket;
+  return resolveBackendOrigin(apiBaseUrl) || fallbackOrigin;
+}
+
 export function submitPublicEnquiry(payload: unknown) {
   return requestJson<{ reference: string }>('/public/enquiries', {
     method: 'POST', authMode: 'none', retryOn401: false,
