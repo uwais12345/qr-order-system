@@ -1,8 +1,7 @@
 import { io, Socket } from 'socket.io-client';
+import { getSocketOrigin } from './apiClient';
 
-const viteEnv = (import.meta as unknown as { env?: Record<string, string> }).env;
-const SOCKET_ORIGIN =
-  viteEnv?.VITE_SOCKET_URL || (typeof window !== 'undefined' ? window.location.origin : '');
+const SOCKET_ORIGIN = getSocketOrigin();
 
 export interface RealtimeOrderEnvelope<T = Record<string, unknown>> {
   schemaVersion: '1.0';

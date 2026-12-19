@@ -581,3 +581,20 @@ test('Customer QR routes suppress update banners and apply waiting updates silen
 
   customerTab.cleanup();
 });
+
+test('Cloudflare Pages public/_headers avoids overlapping Cache-Control on /* and caches only hashed assets immutably', () => {
+  const headersPath = path.resolve(process.cwd(), 'public', '_headers');
+  assert.equal(fs.existsSync(headersPath), true);
+  const content = fs.readFileSync(headersPath, 'utf8');
+  // /* must contain security headers without Cache-Control so /assets/* does not inherit duplicate Cache-Control
+  const wildcardBlock = content.match(/^\/\*\s*\r?\n((?:[ \t]+.+\r?\n?)*)/m)?.[1] ?? '';
+  assert.match(wildcardBlock, /X-Frame-Options:\s*SAMEORIGIN/);
+  assert.match(wildcardBlock, /X-Content-Type-Options:\s*nosniff/);
+  assert.equal(/Cache-Control:/i.test(wildcardBlock), false);
+
+  assert.match(content, /^\/\s*\r?\n\s*Cache-Control:\s*no-cache, no-store, must-revalidate/m);
+  assert.match(content, /^\/sw\.js\s*\r?\n\s*Cache-Control:\s*no-cache, no-store, must-revalidate/m);
+  assert.match(content, /^\/menu\/\*\s*\r?\n\s*Cache-Control:\s*no-cache, no-store, must-revalidate/m);
+  assert.match(content, /^\/manifest\.webmanifest\s*\r?\n\s*Cache-Control:\s*no-cache, must-revalidate/m);
+  assert.match(content, /^\/assets\/\*\s*\r?\n\s*Cache-Control:\s*public, max-age=31536000, immutable/m);
+});

@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatCurrency } from '../../domain/serveqrLogic';
-import { serveqrApi } from '../../services/apiClient';
+import { resolveBackendOrigin, serveqrApi } from '../../services/apiClient';
 import type {
   BillingGatewayStatusDto,
   SubscriptionPaymentRecordDto,
@@ -60,10 +60,11 @@ export const SuperAdminGatewayReceiverPanel: React.FC<SuperAdminGatewayReceiverP
     setAllowSelfCancel(gateway.allowRestaurantSelfCancel);
   }, [gateway]);
 
-  const webhookUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/api/v1/billing/webhooks/razorpay`
-      : '/api/v1/billing/webhooks/razorpay';
+  const backendOrigin =
+    resolveBackendOrigin() ?? (typeof window !== 'undefined' ? window.location.origin : '');
+  const webhookUrl = backendOrigin
+    ? `${backendOrigin}/api/v1/billing/webhooks/razorpay`
+    : '/api/v1/billing/webhooks/razorpay';
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
