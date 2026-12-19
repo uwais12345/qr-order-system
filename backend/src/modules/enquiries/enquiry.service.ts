@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { AppError, BadRequestError, ConflictError } from '../../utils/errors.js';
 import { prisma } from '../../config/prisma.js';
 import { toPublicPlan } from '../demo/publicPlan.js';
+import { renderEnquiryEmail } from './enquiry-email.js';
 
 const singleLine = (max: number) => z.string().trim().min(2).max(max).refine(v => !/[\r\n\x00-\x1f\x7f<>]/.test(v));
 export const enquirySchema = z.object({
@@ -20,7 +21,6 @@ export const enquirySchema = z.object({
 export type EnquiryInput = z.infer<typeof enquirySchema>;
 export interface EmailMessage { from: { name: string; address: string }; to: string; replyTo: string; subject: string; text: string; html: string }
 export interface EmailProvider { send(message: EmailMessage): Promise<void> }
-const escapeHtml = (v: string) => v.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 export function makeMessage(input: EnquiryInput, reference: string, date: string, from: string, to: string): EmailMessage {
   const rows = [
     ['Enquiry', input.type], ['Name', input.name], ['Restaurant', input.restaurant],
@@ -31,8 +31,7 @@ export function makeMessage(input: EnquiryInput, reference: string, date: string
     from: { name: 'BuffetQR', address: from }, to, replyTo: input.email,
     subject: '[BuffetQR] ' + input.type + ' — ' + input.restaurant,
     text: 'BuffetQR enquiry\n\n' + rows.map(([k, v]) => k + ': ' + v).join('\n'),
-    html: '<!doctype html><html><body style="font-family:Arial,sans-serif;color:#182923;background:#f3f6f4;padding:20px"><div style="max-width:600px;margin:auto;background:white;padding:24px;border:1px solid #dce5df"><h1 style="font-size:24px;color:#087f5b">BuffetQR</h1><h2 style="font-size:18px">Customer enquiry</h2>' +
-      rows.map(([k, v]) => '<p style="border-bottom:1px solid #e4e9e6;padding:8px 0"><strong>' + escapeHtml(k) + '</strong><br>' + escapeHtml(v).replace(/\n/g, '<br>') + '</p>').join('') + '</div></body></html>',
+    html: renderEnquiryEmail(rows, input.type),
   };
 }
 

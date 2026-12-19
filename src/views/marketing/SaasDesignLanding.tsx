@@ -5,6 +5,7 @@ import { useAssistant } from './MarketingAssistant';
 import { enquiries, fields, validateEnquiry, type Enquiry } from './assistant';
 import { ApiError } from '../../services/apiClient';
 import { reportMarketingLead } from '../../services/marketingAnalytics';
+import { createRequestId } from '../../utils/requestId';
 import { PublicPlans } from './PublicPlans';
 import { LANDING_FAQ } from './marketingContent';
 import { useState, useRef, useEffect, useLayoutEffect } from "react";
@@ -120,22 +121,25 @@ const demoFields = [
   ["email", "Email address", "email"],
 ] as const;
 
-function Booking() {
+export function Booking({ enquiryType = "Book a demo" }: { enquiryType?: "Book a demo" | "Contact sales" }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [reference, setReference] = useState("");
   const request = useRef<{ signature: string; id: string } | null>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const previousHeight = useRef(0);
+  const reducedMotion = useReducedMotion();
 
   return (
-    <form onSubmit={async event => {
+    <form className={reference ? "demo-booking-sent" : undefined} onSubmit={async event => {
       event.preventDefault();
       if (sending || reference) return;
       const form = event.currentTarget;
       const data = new FormData(form);
       const value = (key: string) => String(data.get(key) ?? "").trim();
       const draft: Enquiry = {
-        type: "Book a demo", name: value("name"), restaurant: value("restaurant"),
-        phone: value("phone"), email: value("email"), message: "",
+        type: enquiryType, name: value("name"), restaurant: value("restaurant"),
+        phone: value("phone"), email: value("email"), message: value("message"),
       };
       const errors = validateEnquiry(draft);
       for (const [key] of demoFields) {
@@ -152,11 +156,12 @@ function Booking() {
         // Retry an unchanged request with the same ID if the response was lost.
         const signature = JSON.stringify(draft);
         if (request.current?.signature !== signature) {
-          request.current = { signature, id: crypto.randomUUID() };
+          request.current = { signature, id: createRequestId() };
         }
         const result = await enquiries.submit(draft, request.current.id);
         if (!result.reference) throw new Error("Missing reference");
         request.current = null;
+        previousHeight.current = content.current?.getBoundingClientRect().height ?? 0;
         setReference(result.reference);
       } catch (err) {
         const status = err instanceof ApiError ? err.statusCode : 0;
@@ -170,13 +175,20 @@ function Booking() {
       reportMarketingLead();
     }}>
       {reference ? (
-        <div role="status" style={{ overflowWrap: "anywhere" }}>
-          <strong>Demo request sent</strong>
-          <p>We’ll contact you to arrange a time. Your appointment isn’t confirmed yet.</p>
-          <small>Reference: {reference}</small>
-        </div>
+        <motion.div
+          initial={reducedMotion ? false : { opacity: 0.75 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: reducedMotion ? 0 : 0.35, ease: [0.22, 1, 0.36, 1] }}
+          style={{ overflow: "hidden", minHeight: previousHeight.current }}
+        >
+          <div className="demo-confirmation" role="status">
+            <h3>{enquiryType === "Book a demo" ? "Demo request received" : "Enquiry received"}</h3>
+            <p>{enquiryType === "Book a demo" ? "Our team will contact you to arrange a demo. Your appointment is not yet confirmed." : "Thank you. Our sales team will contact you using the details provided."}</p>
+            <p className="demo-confirmation-reference">Reference: {reference}</p>
+          </div>
+        </motion.div>
       ) : (
-        <>
+        <div className="demo-form-fields" ref={content}>
           {demoFields.map(([key, label, autoComplete]) => (
             <label key={key}>
               {label}
@@ -185,12 +197,13 @@ function Booking() {
                 placeholder={key === "phone" ? "+91 98765 43210" : undefined} />
             </label>
           ))}
-          {error && <small role="alert">{error}</small>}
+          {enquiryType === "Contact sales" && <label>Message (optional)<textarea name="message" rows={4} maxLength={2000} /></label>}
           <button className="btn" disabled={sending} aria-busy={sending}>
-            {sending ? "Sending…" : "Send demo request"} <ArrowRight size={17} />
+            {sending ? "Sending…" : enquiryType === "Book a demo" ? "Send demo request" : "Send enquiry"} <ArrowRight size={17} />
           </button>
-          <small>We’ll use your details to arrange your demo. <a href="/privacy"><u>Privacy Policy</u></a></small>
-        </>
+          {error && <small role="alert">{error}</small>}
+          <small>{enquiryType === "Book a demo" ? "We’ll use your details to arrange your demo." : "We’ll use your details to respond to your enquiry."} <a href="/privacy"><u>Privacy Policy</u></a></small>
+        </div>
       )}
     </form>
   );
@@ -780,7 +793,7 @@ function PhoneMockup() {
 }
 
 function isSubPageRoute(page: string) {
-  return page === "/about" || page === "/features" || page === "/pricing" || page === "/privacy";
+  return page === "/about" || page === "/features" || page === "/pricing" || page === "/privacy" || page === "/contact";
 }
 
 const navigationPages = Object.entries(pages).filter(([key]) => key !== "contact");
@@ -989,12 +1002,12 @@ export function LandingShell({ page, onNavigate, children }: {
     event.preventDefault();
     openAssistant("Book a demo");
   };
-  const sales = <a href={page === "/about" ? "/contact" : "#contact"} onClick={event => {
+  const sales = <a href="/contact?type=sales" onClick={event => {
     event.preventDefault();
     openAssistant("Contact sales");
   }}>Contact Sales</a>;
   const book = (
-    <a className="btn" href={isSubPageRoute(page) ? "/contact" : "#contact"} onClick={demoClick}>
+    <a className="btn" href="/contact?type=demo" onClick={demoClick}>
       Book a Demo
     </a>
   );
@@ -1224,7 +1237,7 @@ export function App({ page = "", onNavigate }: { page?: string; onNavigate?: (pa
         <div id="company">
           <Story onNavigate={onNavigate} />
           <section
-            className="soft"
+            className="soft company-intro"
             
             
             
@@ -1234,14 +1247,13 @@ export function App({ page = "", onNavigate }: { page?: string; onNavigate?: (pa
               <h2>Built for busy restaurants</h2>
               <div>
                 <p>
-                  We built BuffetQR to cut the wait between a guest choosing a
-                  dish and the kitchen starting it, with a direct ordering
-                  workflow for restaurant teams.
+                  BuffetQR sends table orders directly to the kitchen, helping
+                  your team start preparing dishes sooner.
                 </p>
                 <p>
-                  From a single café to a multi-branch chain, each restaurant’s
-                  orders, bills and reports stay isolated. Explore setup with
-                  the devices you already own.
+                  Whether you run a café or a multi-branch chain, each
+                  restaurant’s orders, bills and reports stay separate. Get
+                  started with the devices you already use.
                 </p>
                 <a href="#product" className="more">
                   Explore BuffetQR <ArrowRight />
@@ -1278,19 +1290,15 @@ export function App({ page = "", onNavigate }: { page?: string; onNavigate?: (pa
                     <span>{q}</span>
                     <Plus />
                   </button>
-                  <AnimatePresence initial={false}>
                     {isOpen && (
                       <motion.div
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: "auto", opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.32, ease: EASE }}
-                        style={{ overflow: "hidden" }}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        transition={{ duration: 0.16 }}
                       >
                         <p>{a}</p>
                       </motion.div>
                     )}
-                  </AnimatePresence>
                 </div>
               );
             })}
@@ -1303,7 +1311,6 @@ export function App({ page = "", onNavigate }: { page?: string; onNavigate?: (pa
           
           
           
-           data-marketing-reveal
         >
           <div className="wrap split">
             <div>
@@ -1332,7 +1339,10 @@ export function App({ page = "", onNavigate }: { page?: string; onNavigate?: (pa
                   </div>
                 ))}
             </div>
-            <Booking />
+            <div className="buttons">
+              <a className="btn" href="/contact?type=demo">Book a Demo <ArrowRight size={17} /></a>
+              <a className="btn outline" href="/contact?type=sales">Contact Sales</a>
+            </div>
           </div>
         </section>
       </main>

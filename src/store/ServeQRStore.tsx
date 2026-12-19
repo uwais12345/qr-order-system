@@ -865,7 +865,9 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [backendMode]);
 
   useEffect(() => {
-    if (!backendMode) return;
+    // Public marketing and guest pages do not use the restaurant demo QR picker.
+    // Avoid probing the intentionally disabled public discovery endpoint there.
+    if (!backendMode || !window.location.pathname.startsWith('/restaurant')) return;
     void refreshDemoQrs();
   }, [backendMode, refreshDemoQrs]);
 

@@ -487,8 +487,76 @@ footer .quick {
   border-radius: 18px;
   padding: clamp(18px, 4vw, 48px);
 }
+#contact .split { align-items: start; }
+#contact form { overflow-anchor: none; }
+.demo-form-fields {
+  display: grid;
+  gap: 18px;
+}
+.demo-confirmation {
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+#contact form.demo-booking-sent { background: transparent; }
+.demo-confirmation h3 {
+  margin: 0 0 10px;
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.demo-confirmation p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+  color: #555;
+}
+.demo-confirmation .demo-confirmation-reference {
+  margin-top: 12px;
+  font-size: 14px;
+}
 #contact .split > div {
   overflow-wrap: anywhere;
+}
+#contact .demo-form-fields > label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 550;
+}
+#contact .demo-form-fields input {
+  margin: 0;
+  min-width: 0;
+  min-height: 48px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  scroll-margin-block: 80px 24px;
+}
+@media (max-width: 767px) {
+  #contact {
+    padding-block: 36px;
+  }
+  #contact .split {
+    gap: 20px;
+  }
+  #contact h2 {
+    margin-bottom: 12px;
+  }
+  #contact .split > div > p {
+    margin: 0;
+  }
+  #contact form {
+    padding: 0;
+    background: transparent;
+    border-radius: 0;
+  }
+  #contact .demo-form-fields {
+    gap: 16px;
+  }
+  #contact .btn:active {
+    transform: none;
+  }
 }
 #FAQs {
   align-items: start;
@@ -581,29 +649,31 @@ footer .quick {
 @keyframes buffet-link-enter { from { opacity: 0; translate: 0 8px; } to { opacity: 1; translate: 0 0; } }
 
 /* The footer edge follows the document. Its contents rise more slowly behind it. */
-@supports (animation-timeline: view()) and (animation-range: entry 0% entry 100%) {
-  @media (prefers-reduced-motion: no-preference) {
-    .saas-design-scope .site-footer { view-timeline: --footer-reveal block; }
-    .saas-design-scope .footer-inner {
-      animation: footer-uncover linear both;
-      animation-timeline: --footer-reveal;
-      animation-range: entry 0% entry 70%;
-    }
-    .saas-design-scope .footer-wordmark {
-      animation: footer-type-rise linear both;
-      animation-timeline: view(block);
-      animation-range: entry 0% entry 100%;
-    }
-    .saas-design-scope .site-footer:has(:focus-visible) .footer-inner { animation: none; }
+
+
+.company-intro .split p {
+  text-align: justify;
+  text-align-last: left;
+  text-wrap: wrap;
+}
+
+@media (max-width: 767px) {
+  .saas-design-scope #faqs,
+  .saas-design-scope .company-intro {
+    padding-block: 36px;
+  }
+  .saas-design-scope #faqs h2,
+  .saas-design-scope .company-intro h2 {
+    margin-bottom: 8px;
+  }
+  .saas-design-scope .footer-columns {
+    padding-block: 28px;
+  }
+  .saas-design-scope .footer-inner {
+    padding-bottom: max(28px, env(safe-area-inset-bottom));
+  }
+  .saas-design-scope .footer-wordmark {
+    font-size: min(14cqw, 100px);
+    padding-top: 20px;
   }
 }
-@keyframes footer-uncover {
-  from { transform: translateY(max(-18svh, -22%)); }
-  to { transform: translateY(0); }
-}
-@keyframes footer-type-rise {
-  from { transform: translateY(12%); }
-  to { transform: translateY(0); }
-}
-
-

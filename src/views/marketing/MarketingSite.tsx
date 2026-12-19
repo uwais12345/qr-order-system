@@ -17,6 +17,7 @@ import {
 } from './MarketingSections';
 import { usePageMeta } from './usePageMeta';
 import { AboutPage } from './AboutPage';
+import { ContactPage } from './ContactPage';
 import { FeaturesPage } from './FeaturesPage';
 import { PricingPage } from './PricingPage';
 import { PrivacyPage } from './PrivacyPage';
@@ -83,6 +84,9 @@ export const MarketingSite: React.FC<MarketingSiteProps> = props => (
 
 const MarketingPages: React.FC<MarketingSiteProps> = ({ page, pathname, onNavigate: navigate }) => {
   const open = useAssistant();
+  React.useEffect(() => {
+    if (page === 'howItWorks') window.location.replace('/#how-it-works');
+  }, [page]);
   const onNavigate: NavigateFn = (to, options) => {
     if (to === '/book-demo') open('Book a demo');
     else navigate(to, options);
@@ -96,9 +100,13 @@ const MarketingPages: React.FC<MarketingSiteProps> = ({ page, pathname, onNaviga
   const reduced = useReducedMotion();
   const pageMotion = getPageTransition(reduced);
 
+  if (page === 'howItWorks') return null;
+
   const content =
     page === 'home' ? (
       <SaasDesignLanding page="/" onNavigate={onNavigate} />
+    ) : page === 'contact' ? (
+      <LandingShell page="/contact" onNavigate={onNavigate}><ContactPage /></LandingShell>
     ) : page === 'about' ? (
       <LandingShell page="/about" onNavigate={onNavigate}><AboutPage /></LandingShell>
     ) : page === 'features' ? (
@@ -114,12 +122,6 @@ const MarketingPages: React.FC<MarketingSiteProps> = ({ page, pathname, onNaviga
             <HowItWorksSection asPageHeading />
             <FaqSection />
             <FinalCtaSection onNavigate={onNavigate} />
-          </>
-        )}
-        {page === 'contact' && (
-          <>
-            <ContactSection onNavigate={onNavigate} asPageHeading />
-            <FaqSection />
           </>
         )}
       </MarketingLayout>

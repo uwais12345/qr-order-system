@@ -18,6 +18,9 @@ services:
       retries: 5
 
   backend:
+    env_file:
+      - path: ./backend/.env
+        required: false
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -30,7 +33,9 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      NODE_ENV: production
+      # Local Compose uses a private PostgreSQL container without TLS.
+      # Production deployments must supply production secrets and TLS.
+      NODE_ENV: ${BUFFETQR_RUNTIME_ENV:-development}
       PORT: 5000
       API_PREFIX: /api/v1
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:3000}
