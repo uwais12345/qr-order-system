@@ -1,0 +1,16 @@
+{
+  "name": "buffetqr-frontend",
+  "compatibility_date": "2026-12-18",
+  "main": "cloudflare/worker.mjs",
+  "workers_dev": false,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  },
+  "routes": [
+    { "pattern": "buffetqr.in/*", "zone_name": "buffetqr.in" },
+    { "pattern": "*.buffetqr.in/*", "zone_name": "buffetqr.in" }
+  ]
+}

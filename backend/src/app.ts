@@ -8,7 +8,7 @@ import { errorHandler } from './middlewares/errorHandler.js';
 import { requestLogger } from './middlewares/requestLogger.js';
 import { openApiSpec } from './docs/openapi.js';
 import { NotFoundError } from './utils/errors.js';
-import { isAllowedCorsOrigin } from './utils/networkOrigin.js';
+import { isAllowedTenantOrigin } from './utils/tenantCors.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import superAdminRoutes from './modules/super-admin/superAdmin.routes.js';
 import restaurantRoutes from './modules/restaurant/restaurant.routes.js';
@@ -70,11 +70,8 @@ export function createApp() {
   app.use(
     cors({
       origin(requestOrigin, callback) {
-        if (isAllowedCorsOrigin(requestOrigin, env.ALLOWED_ORIGINS, env.NODE_ENV)) {
-          callback(null, true);
-          return;
-        }
-        callback(null, false);
+        void isAllowedTenantOrigin(requestOrigin, env.ALLOWED_ORIGINS, env.NODE_ENV)
+          .then((allowed) => callback(null, allowed), () => callback(null, false));
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
