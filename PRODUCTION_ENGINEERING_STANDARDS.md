@@ -26,7 +26,7 @@ Use transactions, foreign keys, uniqueness constraints and appropriate indexes. 
 
 ### Payment security
 
-Calculate amounts server-side, verify Razorpay signatures and webhooks, and enforce idempotency. Handle delayed and duplicate webhooks, refunds and reconciliation. Never store raw card data. Use test credentials outside production.
+BuffetQR supports offline settlement and manual subscription billing. Calculate prices, taxes and discounts server-side, enforce tenant ownership and idempotency, and preserve historical payment records. Reconcile offline settlements and invoices. Online payment gateways are outside the approved product scope. Any future integration requires explicit approval and a separate security review.
 
 ### Performance and scalability
 
@@ -46,7 +46,7 @@ Preserve approved commercial SaaS design. Support responsive layouts, keyboard n
 
 ### Testing and quality assurance
 
-Run TypeScript, lint and production builds. Maintain meaningful unit and integration tests. Test browser flows, real tenant isolation and Socket.IO, authorization, concurrency, duplicate requests, payment failures, webhook retries, refresh and invalid routes. Test physical mobile devices before launch, accessibility, responsiveness, security and controlled staging load. Real integration verification is required wherever specified.
+Run TypeScript, lint and production builds. Maintain meaningful unit and integration tests. Test browser flows, real tenant isolation and Socket.IO, authorization, concurrency, duplicate requests, offline settlement failures, duplicate settlement, refresh and invalid routes. Test physical mobile devices before launch, accessibility, responsiveness, security and controlled staging load. Real integration verification is required wherever specified.
 
 ### DevSecOps
 

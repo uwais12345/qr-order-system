@@ -73,7 +73,7 @@ const features = [
   ],
   [
     "One bill across tables",
-    "Split or merge table bills, calculate GST and collect payments through Razorpay UPI or card.",
+    "Split or merge table bills, calculate GST and settle payments at the counter.",
   ],
   [
     "Offline-ready service",
@@ -386,7 +386,7 @@ function Preview() {
                       </a>
                     ) : (
                       <button onClick={() => pay(true)}>
-                        Simulate Razorpay UPI
+                        Pay at counter
                       </button>
                     )}
                   </>

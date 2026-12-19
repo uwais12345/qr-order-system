@@ -54,12 +54,12 @@ export const createDemoRequestSchema = z.object({
     .email('Enter a valid email address'),
   phone: demoPhoneSchema,
   branchCount: z.coerce
-    .number({ invalid_type_error: 'Number of branches must be a number' })
+    .number({ error: 'Number of branches must be a number' })
     .int('Number of branches must be a whole number')
     .min(1, 'At least 1 branch is required')
     .max(500, 'For more than 500 branches please contact sales directly'),
   restaurantType: z.enum(RESTAURANT_TYPES, {
-    errorMap: () => ({ message: 'Select a valid restaurant type' }),
+    error: 'Select a valid restaurant type',
   }),
   requirements: z
     .string()
@@ -112,7 +112,7 @@ export const rejectDemoRequestSchema = z
     notifyCustomer: z.boolean().default(true),
     internalNotes: z.string().trim().max(4000).optional(),
   })
-  .default({});
+  .default({ notifyCustomer: true });
 
 export type CreateDemoRequestInput = z.infer<typeof createDemoRequestSchema>;
 export type ListDemoRequestsQuery = z.infer<typeof listDemoRequestsQuerySchema>;

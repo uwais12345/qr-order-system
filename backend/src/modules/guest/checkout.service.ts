@@ -36,7 +36,7 @@ import { realtimeEmitter } from '../../realtime/realtimeEmitter.js';
 import { GuestSessionContext } from '../../types/express.js';
 import { PlaceOrderInput } from './guest.schema.js';
 
-const MAX_CHECKOUT_RETRIES = 3;
+const MAX_CHECKOUT_RETRIES = 12;
 
 async function withCheckoutRetry<T>(fn: () => Promise<T>): Promise<T> {
   let lastError: unknown;
@@ -51,6 +51,9 @@ async function withCheckoutRetry<T>(fn: () => Promise<T>): Promise<T> {
       if (!isRetryable || attempt === MAX_CHECKOUT_RETRIES) {
         throw error;
       }
+      // Desynchronize serializable transactions competing during a rush.
+      const delayMs = Math.min(25 * 2 ** (attempt - 1), 500);
+      await new Promise(resolve => setTimeout(resolve, Math.floor(Math.random() * delayMs)));
     }
   }
   throw lastError;

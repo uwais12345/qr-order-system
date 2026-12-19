@@ -703,7 +703,7 @@ describe('SaaS onboarding: demo requests → approval → activation → trial l
       expect(db.emailNotification.create.mock.calls[0][0].data.dedupeKey).toBe('TRIAL_REMINDER:sub-y:3');
     });
 
-    it('sends payment confirmations only for gateway-verified SUCCEEDED payments, idempotently', async () => {
+    it('sends payment confirmations for recorded successful payments idempotently', async () => {
       db.restaurantSubscription.findMany.mockResolvedValue([]);
       db.subscriptionPayment.findMany.mockResolvedValue([
         {
@@ -726,7 +726,7 @@ describe('SaaS onboarding: demo requests → approval → activation → trial l
 
       await subscriptionLifecycleService.runSweep(now);
       const where = db.subscriptionPayment.findMany.mock.calls[0][0].where;
-      expect(where).toMatchObject({ status: SubscriptionChargeStatus.SUCCEEDED, providerPaymentRef: { not: null } });
+      expect(where).toMatchObject({ status: SubscriptionChargeStatus.SUCCEEDED, OR: [{ provider: 'MANUAL' }, { provider: 'RAZORPAY', providerPaymentRef: { not: null } }] });
       expect(sentEmails[0].subject).toContain('BQR-SUB-0001');
 
       // Second sweep: dedupe key already exists → no second email.

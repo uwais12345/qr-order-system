@@ -317,20 +317,20 @@ export class RazorpayBillingGatewayAdapter implements SubscriptionBillingGateway
   }
 
   async getPublicStatus(): Promise<PublicBillingGatewayStatus> {
-    const creds = await this.resolveCredentials();
+    const settings = await prisma.platformSettings.findUnique({ where: { id: 'default' } });
     return {
-      configured: creds.configured,
-      mode: creds.mode,
-      source: creds.source,
-      keyIdMasked: creds.configured ? maskRazorpayKeyId(creds.keyId) : null,
-      secretConfigured: creds.configured,
-      webhookSecretConfigured: Boolean(creds.webhookSecret),
-      receiverName: creds.receiverName,
-      supportEmail: creds.supportEmail,
-      gstin: creds.gstin,
-      allowRestaurantSelfCancel: creds.allowRestaurantSelfCancel,
-      allowRestaurantOnlinePay: creds.allowRestaurantOnlinePay,
-      lastVerifiedAt: creds.lastVerifiedAt ? creds.lastVerifiedAt.toISOString() : null,
+      configured: false,
+      mode: 'UNCONFIGURED',
+      source: 'NONE',
+      keyIdMasked: null,
+      secretConfigured: false,
+      webhookSecretConfigured: false,
+      receiverName: settings?.billingReceiverName?.trim() || 'Buffet QR Platform Billing',
+      supportEmail: settings?.billingSupportEmail?.trim() || 'billing@serveqr.io',
+      gstin: settings?.billingGstin?.trim() || null,
+      allowRestaurantSelfCancel: settings?.allowRestaurantSelfCancel ?? true,
+      allowRestaurantOnlinePay: false,
+      lastVerifiedAt: null,
     };
   }
 
