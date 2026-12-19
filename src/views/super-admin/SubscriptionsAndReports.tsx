@@ -44,6 +44,7 @@ import { StatusLabel } from '../../components/StatusText';
 import { SubscriptionInvoiceModal } from '../../components/SubscriptionInvoiceModal';
 import {
   SuperAdminCreatePlanModal,
+  SuperAdminGatewayReceiverPanel,
   SuperAdminPaymentsLedgerPanel,
   SuperAdminRecordPaymentModal,
 } from './BillingGatewayAndPaymentsPanels';
@@ -68,7 +69,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
   } = useServeQR();
   const backendMode = isBackendApiEnabled();
   const [billingView, setBillingView] = useState<BillingCycle>('Monthly');
-  const [activeTab, setActiveTab] = useState<'overview' | 'payments' | 'gateway'>(initialTab === 'gateway' ? 'overview' : initialTab);
+  const [activeTab, setActiveTab] = useState<'overview' | 'payments' | 'gateway'>(initialTab);
   const [paymentStatusFilter, setPaymentStatusFilter] = useState<
     'ALL' | 'SUCCEEDED' | 'FAILED' | 'PENDING'
   >('ALL');
@@ -298,12 +299,28 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
             Subscription Management
           </h2>
           <p className="text-sm text-slate-600 mt-0.5">
-            Manual subscription billing, monthly subscription plans, custom restaurant rates,
+            Platform Razorpay receiver, monthly subscription plans, custom restaurant rates,
             revenue tracking, and payment ledger.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          {adminOverview?.gateway && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('gateway')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                adminOverview.gateway.configured
+                  ? 'bg-emerald-50 text-[#087F5B] border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              {adminOverview.gateway.configured
+                ? `Receiver ${adminOverview.gateway.mode} (${adminOverview.gateway.keyIdMasked})`
+                : 'Configure Razorpay Receiver'}
+            </button>
+          )}
           <div className="inline-flex p-1 bg-slate-200/70 rounded-lg">
             {(['Monthly', 'Annual'] as BillingCycle[]).map((cycle) => (
               <button
@@ -403,6 +420,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
             id: 'payments' as const,
             label: `All Payments & Failures (${adminOverview?.recentPayments?.length ?? 0})`,
           },
+          { id: 'gateway' as const, label: 'Razorpay Receiver Gateway' },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -457,14 +475,34 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
         </div>
       )}
 
-      {activeTab === 'gateway' ? null : activeTab === 'payments' ? (
+      {activeTab === 'gateway' ? (
+        billingApiUnavailable ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-700 space-y-2">
+            <h3 className="font-display font-bold text-[#172B4D]">
+              Razorpay Receiver Gateway Pending Backend Deploy
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              The live backend server does not have the{' '}
+              <code className="font-mono">/api/v1/billing/admin/gateway</code> routes deployed yet.
+              Deploy the latest <code className="font-mono">develop</code> backend build and run
+              Prisma migrations to configure receiver keys and verify live Razorpay connections.
+            </p>
+          </div>
+        ) : (
+          <SuperAdminGatewayReceiverPanel
+            gateway={adminOverview?.gateway ?? null}
+            loading={overviewLoading}
+            onUpdated={loadBillingOverview}
+          />
+        )
+      ) : activeTab === 'payments' ? (
         billingApiUnavailable ? (
           <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-700 space-y-2">
             <h3 className="font-display font-bold text-[#172B4D]">
               Centralized Payments Ledger Pending Backend Deploy
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Centralized payment logs and invoice receipts will appear here automatically
+              Centralized Razorpay payment logs and invoice receipts will appear here automatically
               after the updated backend is deployed.
             </p>
           </div>

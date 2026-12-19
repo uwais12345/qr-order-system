@@ -3,25 +3,28 @@ import test from 'node:test';
 import { isMarketingHost, isMarketingOnlyMode } from './frontendMode';
 import { resolveAppRoute } from '../domain/portalRoutes';
 
-test('marketing-only mode requires an explicit opt-in', () => {
-  assert.equal(isMarketingOnlyMode('true'), true);
-  assert.equal(isMarketingOnlyMode('false'), false);
-  assert.equal(isMarketingOnlyMode('TRUE'), false);
+test('Cloudflare build always enables marketing-only mode', () => {
+  assert.equal(isMarketingOnlyMode('false', 'cloudflare-marketing'), true);
+  assert.equal(isMarketingOnlyMode(undefined, 'cloudflare-marketing'), true);
+  assert.equal(isMarketingOnlyMode('true', 'production'), true);
+  assert.equal(isMarketingOnlyMode(undefined, 'production'), false);
+  assert.equal(isMarketingOnlyMode('false', 'development'), false);
 });
 
-test('marketing-only hosts exclude application and tenant subdomains', () => {
-  assert.equal(isMarketingHost('buffetqr.in'), true);
-  assert.equal(isMarketingHost('www.buffetqr.in'), true);
-  assert.equal(isMarketingHost('buffetqr-frontend.example.workers.dev'), true);
-  assert.equal(isMarketingHost('app.buffetqr.in'), false);
-  assert.equal(isMarketingHost('cafe.buffetqr.in'), false);
+test('marketing hosts exclude app, tenant and deceptive hosts', () => {
+  for (const host of ['buffetqr.in', 'www.buffetqr.in', 'localhost', '127.0.0.1', 'buffetqr.example.workers.dev']) {
+    assert.equal(isMarketingHost(host), true, host);
+  }
+  for (const host of ['app.buffetqr.in', 'cafe.buffetqr.in', 'api.buffetqr.in', 'buffetqr.in.evil.test', 'evil.test']) {
+    assert.equal(isMarketingHost(host), false, host);
+  }
 });
 
-test('workspace and enquiry routes are distinguishable from public pages', () => {
-  for (const path of ['/login', '/restaurant/login', '/super-admin', '/activate-account', '/subscription', '/book-demo/success']) {
-    assert.notEqual(resolveAppRoute(path).kind, 'marketing');
+test('workspace and enquiry routes remain distinguishable from marketing pages', () => {
+  for (const path of ['/login', '/restaurant/login', '/super-admin', '/activate-account', '/subscription', '/book-demo/success', '/table/T01', '/menu/cafe']) {
+    assert.notEqual(resolveAppRoute(path).kind, 'marketing', path);
   }
   for (const path of ['/', '/about', '/features', '/pricing', '/contact', '/privacy']) {
-    assert.equal(resolveAppRoute(path).kind, 'marketing');
+    assert.equal(resolveAppRoute(path).kind, 'marketing', path);
   }
 });

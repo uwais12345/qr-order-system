@@ -399,27 +399,7 @@ export function buildTableQrUrl(
   qrVersion = 1
 ): string {
   const cleanOrigin = origin.replace(/\/+$/, '');
-  try {
-    const url = new URL(cleanOrigin);
-    if (url.hostname === 'buffetqr.in' || url.hostname === 'app.buffetqr.in') {
-      const params = new URLSearchParams();
-      if (branchId) params.set('branch', branchId);
-      if (qrVersion > 1) params.set('v', String(qrVersion));
-      return `https://${restaurantSlug}.buffetqr.in/table/${encodeURIComponent(tableNumber)}${params.size ? `?${params}` : ''}`;
-    }
-  } catch { /* preserve legacy development URLs */ }
   return `${cleanOrigin}${buildTableQrPath(restaurantSlug, tableNumber, branchId, qrVersion)}`;
-}
-
-export function resolveRestaurantQrUrl(origin: string, slug: string, legacyPath: string): string {
-  const base = new URL(origin);
-  const path = new URL(legacyPath, base.origin);
-  const table = path.searchParams.get('table');
-  if ((base.hostname === 'buffetqr.in' || base.hostname === 'app.buffetqr.in') && table && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])$/.test(slug)) {
-    path.searchParams.delete('table');
-    return `https://${slug}.buffetqr.in/table/${encodeURIComponent(table)}${path.search}`;
-  }
-  return `${base.origin}${legacyPath}`;
 }
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]']);

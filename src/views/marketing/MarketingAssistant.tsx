@@ -4,6 +4,7 @@ import {
 } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowUp, RotateCcw, X } from 'lucide-react';
+import { IosSelect } from '../../components/restaurant/IosSelect';
 import {
   conversation, enquiries, fields, initial, paths, prompt, questionFor, steps, unavailable, welcome,
   type Customer, type Enquiry, type EnquiryType,
@@ -11,9 +12,8 @@ import {
 import { viewPlans } from './publicKnowledge';
 import './assistant.css';
 import { PublicPlans, rates, usePublicPlans } from './PublicPlans';
-import { reportMarketingLead } from '../../services/marketingAnalytics';
-import { createRequestId } from '../../utils/requestId';
 import { marketingOnly } from '../../config/frontendMode';
+import { reportMarketingLead } from '../../services/marketingAnalytics';
 
 type Open = (type: EnquiryType, details?: Partial<Enquiry>) => void;
 const AssistantContext = createContext<Open | null>(null);
@@ -24,13 +24,7 @@ export function useAssistant() {
 }
 
 export function MarketingAssistant({ children }: { children: ReactNode }) {
-  if (marketingOnly) {
-    const open: Open = type => {
-      const intent = type === 'Contact sales' ? 'sales' : type === 'Book a demo' ? 'demo' : 'support';
-      window.location.assign('/contact?type=' + intent);
-    };
-    return <AssistantContext.Provider value={open}>{children}</AssistantContext.Provider>;
-  }
+  if (marketingOnly) return <AssistantContext.Provider value={() => window.location.assign('/contact')}>{children}</AssistantContext.Provider>;
   return <FullMarketingAssistant>{children}</FullMarketingAssistant>;
 }
 
@@ -43,7 +37,6 @@ function FullMarketingAssistant({ children }: { children: ReactNode }) {
   const [visible, show] = useState(false);
   const [state, dispatch] = useReducer(conversation, initial);
   const [question, setQuestion] = useState('');
-  const [askingInForm, setAskingInForm] = useState(false);
   const [selection, select] = useState<string>();
   const [delivery, setDelivery] = useState<{ status: 'idle' | 'sending' | 'error' | 'sent'; reference?: string }>({ status: 'idle' });
   const sending = useRef(false);
@@ -62,7 +55,7 @@ function FullMarketingAssistant({ children }: { children: ReactNode }) {
   async function sendEnquiry() {
     if (!draft || sending.current || delivery.status === 'sent') return;
     const signature = JSON.stringify(draft);
-    if (submission.current?.signature !== signature) submission.current = { signature, id: createRequestId() };
+    if (submission.current?.signature !== signature) submission.current = { signature, id: crypto.randomUUID() };
     sending.current = true;
     setDelivery({ status: 'sending' });
     try {
@@ -88,10 +81,6 @@ function FullMarketingAssistant({ children }: { children: ReactNode }) {
 
   const open = useCallback((type?: EnquiryType, details?: Partial<Enquiry>) => {
     if (sending.current) return;
-    if (type === 'Book a demo' || type === 'Contact sales') {
-      window.location.assign('/contact?type=' + (type === 'Book a demo' ? 'demo' : 'sales'));
-      return;
-    }
     if (type) {
       setDelivery({ status: 'idle' });
       submission.current = null;
@@ -152,34 +141,25 @@ function FullMarketingAssistant({ children }: { children: ReactNode }) {
         if (!log || !(active instanceof HTMLElement) || !log.contains(active)) return;
         const bounds = log.getBoundingClientRect();
         const control = active.getBoundingClientRect();
-        const form = active.closest('form');
-        const next = form?.querySelector('button[type=submit]')?.getBoundingClientRect();
-        if (next && next.bottom - control.top < bounds.height - 16 && next.bottom > bounds.bottom - 8) {
-          log.scrollTop += next.bottom - bounds.bottom + 8;
-        } else if (control.bottom > bounds.bottom - 8) log.scrollTop += control.bottom - bounds.bottom + 8;
+        if (control.bottom > bounds.bottom - 8) log.scrollTop += control.bottom - bounds.bottom + 8;
         else if (control.top < bounds.top) log.scrollTop += control.top - bounds.top - 8;
       });
     };
     const observer = new ResizeObserver(scheduleReveal);
     if (history.current) observer.observe(history.current);
     const resize = () => {
-      // Fit the visible area directly. Do not subtract keyboard space twice.
-      dialog.style.setProperty('--bq-viewport-height', viewport.height + 'px');
-      dialog.style.setProperty('--bq-viewport-top', viewport.offsetTop + 'px');
+      dialog.style.setProperty('--bq-height', viewport.height + 'px');
+      dialog.style.setProperty('--bq-top', viewport.offsetTop + 'px');
       scheduleReveal();
     };
     resize();
     viewport.addEventListener('resize', resize);
     viewport.addEventListener('scroll', resize);
-    dialog.addEventListener('focusin', scheduleReveal);
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
       viewport.removeEventListener('resize', resize);
       viewport.removeEventListener('scroll', resize);
-      dialog.style.removeProperty('--bq-viewport-height');
-      dialog.style.removeProperty('--bq-viewport-top');
-      dialog.removeEventListener('focusin', scheduleReveal);
     };
   }, [visible, reveal]);
 
@@ -260,6 +240,29 @@ function FullMarketingAssistant({ children }: { children: ReactNode }) {
           {renderExchanges(turn => !draft || turn.flow !== state.flowSequence)}
           {draft && <>
             <p className="bq-question">{draft.type}</p>
+            {customer === 'new' && <>
+              {index === 0 && status === 'ready' && plans.length > 0 && (
+                <div className="bq-plan">
+                  <span>Plan of interest (optional)</span>
+                  <IosSelect
+                    ariaLabel="Plan of interest (optional)"
+                    value={selected?.code ?? ''}
+                    options={[
+                      { value: '', label: 'Help me choose' },
+                      ...plans.map(plan => ({ value: plan.code, label: plan.name })),
+                    ]}
+                    onChange={value => dispatch({
+                      kind: 'selectPlan',
+                      planCode: value || undefined,
+                    })}
+                    size="sm"
+                    className="w-full"
+                  />
+                </div>
+              )}
+              {selected && <p>{selected.name} · {rates(selected)}</p>}
+              {status === 'error' && <p>Pricing is unavailable. <button onClick={refresh}>Retry</button></p>}
+            </>}
             {flow.slice(0, index).map(key => <div key={key}>
               {renderExchanges(turn => turn.flow === state.flowSequence && Math.min(turn.step ?? 0, index) === flow.indexOf(key))}
               <p>{questionFor(key, draft.type)}</p>
@@ -318,17 +321,16 @@ function FullMarketingAssistant({ children }: { children: ReactNode }) {
             ) : (
               <div className="bq-review">
                 {selected && <p>Plan of interest: {selected.name} · {rates(selected)}</p>}
-                {delivery.status === 'sent' ? <div className="bq-confirmation" role="status">
-                  <strong>Enquiry received</strong>
-                  <p>Thank you. The BuffetQR team has received your enquiry.</p>
-                  <small>Reference {delivery.reference}</small>
+                {delivery.status === 'sent' ? <div role="status">
+                  <p>Your enquiry has been submitted.</p>
+                  <p>Reference {delivery.reference}</p>
                   {draft.type === 'Book a demo' && <p>Your demo appointment is not yet confirmed.</p>}
                 </div> : <>
                   <small>Your contact details will be emailed to the BuffetQR team.</small>
+                  {delivery.status === 'error' && <p role="alert">{unavailable}</p>}
                   <button className="bq-primary" type="button" aria-busy={delivery.status === 'sending'} disabled={delivery.status === 'sending'} onClick={sendEnquiry}>
                     {delivery.status === 'sending' ? 'Submitting…' : delivery.status === 'error' ? 'Retry submission' : 'Submit enquiry'}
                   </button>
-                  {delivery.status === 'error' && <p className="bq-delivery-error" role="alert">{unavailable}</p>}
                 </>}
               </div>
             )}
@@ -339,14 +341,11 @@ function FullMarketingAssistant({ children }: { children: ReactNode }) {
           </motion.div>
           </AnimatePresence>
         </div>
-        {draft && field && !askingInForm ? (
-          <button className="bq-ask-toggle" type="button" onClick={() => setAskingInForm(true)}>Ask a question</button>
-        ) : <form className="bq-compose" onSubmit={event => {
+        <form className="bq-compose" onSubmit={event => {
           event.preventDefault();
           if (!question.trim()) return;
           dispatch({ kind: 'ask', question });
           setQuestion('');
-          setAskingInForm(false);
         }}>
           <textarea ref={composer} aria-label="Ask a product question" value={question} maxLength={400} rows={1} autoComplete="off"
             onChange={event => setQuestion(event.target.value)} placeholder="Ask about BuffetQR…"
@@ -357,8 +356,7 @@ function FullMarketingAssistant({ children }: { children: ReactNode }) {
               }
             }} />
           <button type="submit" disabled={!question.trim()} aria-label="Ask question"><ArrowUp size={19} /></button>
-          {draft && field && <button className="bq-compose-close" type="button" aria-label="Return to enquiry" onClick={() => setAskingInForm(false)}><X size={16} /></button>}
-        </form>}
+        </form>
       </div>
     </dialog>
   </AssistantContext.Provider>;

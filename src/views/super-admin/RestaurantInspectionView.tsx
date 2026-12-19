@@ -15,7 +15,6 @@ import { mapBackendOrderStatusToUi, mapBackendRestaurantToUi } from '../../servi
 import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
 import { StatusLabel } from '../../components/StatusText';
 import { useConfirm } from '../../components/common/ConfirmDialog';
-import { restaurantSlugFromHostname } from '../../domain/tenantHostname';
 
 interface BackendInspectionSnapshot {
   tableCount: number;
@@ -59,7 +58,6 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
   const [statusBusy, setStatusBusy] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
-  const [portalCopyStatus, setPortalCopyStatus] = useState('');
 
   const restaurant = remoteRestaurant ?? storeRestaurant;
 
@@ -431,17 +429,6 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
               <dt className="text-xs text-slate-500">Menu Slug</dt>
               <dd className="font-mono text-xs text-[#087F5B] mt-0.5">/menu/{restaurant.slug}</dd>
             </div>
-            {restaurantSlugFromHostname(`${restaurant.slug}.buffetqr.in`) && <div>
-              <dt className="text-xs text-slate-500">Customer portal</dt>
-              <dd className="mt-1 break-all">
-                <a className="text-[#087F5B] underline" href={`https://${restaurant.slug}.buffetqr.in/menu`} target="_blank" rel="noopener noreferrer">https://{restaurant.slug}.buffetqr.in/menu</a>
-                <button type="button" className="ml-3 text-xs font-semibold" onClick={async () => {
-                  try { await navigator.clipboard.writeText(`https://${restaurant.slug}.buffetqr.in/menu`); setPortalCopyStatus('URL copied.'); }
-                  catch { setPortalCopyStatus('Copy unavailable. Select the URL to copy it.'); }
-                }}>Copy URL</button>
-                <span role="status" className="block text-xs text-slate-600">{portalCopyStatus}</span>
-              </dd>
-            </div>}
           </dl>
         </section>
 

@@ -296,7 +296,7 @@ export const FeaturesSection: React.FC<{ asPageHeading?: boolean }> = ({ asPageH
 // ---------------------------------------------------------------------------
 
 export const HowItWorksSection: React.FC<{ asPageHeading?: boolean }> = ({ asPageHeading = false }) => (
-  <section id="how-it-works" className="bg-[#0F1412] py-20 text-white sm:py-24" aria-labelledby="how-heading">
+  <section className="bg-[#0F1412] py-20 text-white sm:py-24" aria-labelledby="how-heading">
     <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
       <Reveal className="mx-auto max-w-3xl text-center">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-400">How it works</p>
@@ -335,14 +335,14 @@ export const HowItWorksSection: React.FC<{ asPageHeading?: boolean }> = ({ asPag
 
 export const UseCasesSection: React.FC = () => (
   <section className="wrap restaurant-formats" aria-labelledby="usecases-heading">
-    <div>
+    <div data-marketing-reveal>
       <small>Built for every format</small>
       <h2 id="usecases-heading">Made for the way your restaurant works</h2>
       <p>From a single café to a growing chain, see how BuffetQR fits your service style.</p>
     </div>
     <ul>
       {USE_CASES.map(({ icon: Icon, title, description }) => (
-        <li key={title}>
+        <li key={title} data-marketing-reveal>
           <Icon size={23} strokeWidth={1.75} aria-hidden="true" />
           <div>
             <h3>{title}</h3>

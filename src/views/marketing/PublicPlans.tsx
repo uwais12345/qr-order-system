@@ -4,8 +4,8 @@ import { Check } from 'lucide-react';
 import { MARKETING_DURATIONS, MARKETING_EASE } from './marketingMotion';
 import { serveqrApi, type PublicPlanDto, type PublicPlanCatalogDto } from '../../services/apiClient';
 import { describePlanFeatures } from './marketingContent';
-import './publicPlans.css';
 import { marketingOnly } from '../../config/frontendMode';
+import './publicPlans.css';
 
 type Catalogue = {
   status: 'loading' | 'ready' | 'error' | 'unavailable';
@@ -35,8 +35,7 @@ export function PublicPlansProvider({ children }: { children: ReactNode }) {
   const fetching = useRef(false);
   const invalidated = useRef(false);
   const refresh = useCallback(async () => {
-    if (marketingOnly) return;
-    if (fetching.current) return;
+    if (marketingOnly || fetching.current) return;
     fetching.current = true;
     set(prev => prev.status === 'error' ? { status: 'loading', plans: [] } : prev);
     try {
@@ -95,9 +94,7 @@ export function PublicPlans({ compact = false, onSelect, selected }: {
 }) {
   const { status, plans, refresh } = usePublicPlans();
   const reduced = useReducedMotion();
-  if (status === 'unavailable') return <div className="catalogue-state" role="status">
-    Current plan pricing is temporarily unavailable.
-  </div>;
+  if (status === 'unavailable') return <div className="catalogue-state" role="status">Current plans are temporarily unavailable.</div>;
   if (status === 'loading') return <div className="catalogue-state" role="status">Loading plans…</div>;
   if (status === 'error' || !plans.length) return (
     <div className="catalogue-state" role="status">

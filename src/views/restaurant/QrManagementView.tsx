@@ -13,7 +13,6 @@ import {
 import {
   buildTableQrPath,
   buildTableQrUrl,
-  resolveRestaurantQrUrl,
   scopeTablesByRestaurant,
 } from '../../domain/serveqrLogic';
 import type { DiningTable, Restaurant, TableStatus } from '../../domain/types';
@@ -68,7 +67,7 @@ export const QrManagementView: React.FC<QrManagementViewProps> = ({
 
   const getUrlForTable = (table: DiningTable) =>
     qrPathsByTableId[table.id]
-      ? resolveRestaurantQrUrl(origin, restaurant.slug, qrPathsByTableId[table.id])
+      ? `${origin.replace(/\/+$/, '')}${qrPathsByTableId[table.id]}`
       : buildTableQrUrl(origin, restaurant.slug, table.tableNumber, table.branchId, table.qrVersion);
 
   const statusCounts = useMemo(() => {
