@@ -38,6 +38,10 @@ let ioInstance: SocketIOServer | null = null;
 
 export function initRealtime(httpServer: http.Server): SocketIOServer {
   const io = new SocketIOServer(httpServer, {
+    allowRequest(req, callback) {
+      void isAllowedTenantOrigin(req.headers.origin, env.ALLOWED_ORIGINS, env.NODE_ENV)
+        .then((allowed) => callback(null, allowed), () => callback(null, false));
+    },
     cors: {
       origin(requestOrigin, callback) {
         void isAllowedTenantOrigin(requestOrigin, env.ALLOWED_ORIGINS, env.NODE_ENV)
