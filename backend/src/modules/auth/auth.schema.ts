@@ -12,7 +12,7 @@ export const refreshSchema = z.object({
 export const logoutSchema = z
   .object({
     refreshToken: z
-      .string({ invalid_type_error: 'Refresh token must be a string' })
+      .string({ error: 'Refresh token must be a string' })
       .trim()
       .min(1, 'Refresh token cannot be empty')
       .optional(),

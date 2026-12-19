@@ -55,7 +55,7 @@ describe('Production Secret Readiness & Single-Node Guard (Tasks 2 & 3)', () => 
     }
   });
 
-  it('rejects placeholder Razorpay credentials, weak/identical JWT secrets, weak DB creds, and wildcard CORS without leaking secret values', () => {
+  it('rejects weak JWT secrets, weak DB credentials and wildcard CORS without leaking secrets', () => {
     const leakySentinel = 'placeholder_secret_DO_NOT_LEAK_999';
     const badEnv: NodeJS.ProcessEnv = {
       ...VALID_PROD_ENV,
@@ -79,22 +79,16 @@ describe('Production Secret Readiness & Single-Node Guard (Tasks 2 & 3)', () => 
       expect(paths.has('DATABASE_URL')).toBe(true);
       expect(paths.has('JWT_ACCESS_SECRET')).toBe(true);
       expect(paths.has('JWT_REFRESH_SECRET')).toBe(true);
-      expect(paths.has('RAZORPAY_KEY_ID')).toBe(true);
-      expect(paths.has('RAZORPAY_KEY_SECRET')).toBe(true);
-      expect(paths.has('RAZORPAY_WEBHOOK_SECRET')).toBe(true);
     }
   });
 
-  it('rejects masked asterisk placeholder secrets', () => {
-    const parsed = parseAndValidateEnv({
-      ...VALID_PROD_ENV,
-      RAZORPAY_KEY_SECRET: '***********************',
-    });
-    expect(parsed.success).toBe(false);
-    if (!parsed.success) {
-      const paths = new Set(parsed.error.issues.map((i) => i.path.join('.')));
-      expect(paths.has('RAZORPAY_KEY_SECRET')).toBe(true);
-    }
+  it('accepts production configuration without gateway credentials and rejects online payments', () => {
+    const offline = { ...VALID_PROD_ENV };
+    delete offline.RAZORPAY_KEY_ID;
+    delete offline.RAZORPAY_KEY_SECRET;
+    delete offline.RAZORPAY_WEBHOOK_SECRET;
+    expect(parseAndValidateEnv(offline).success).toBe(true);
+    expect(parseAndValidateEnv({ ...offline, ENABLE_CUSTOMER_ONLINE_PAYMENTS: 'true' }).success).toBe(false);
   });
 
   it('rejects non-HTTPS production CORS origins while parsing explicit origins cleanly', () => {

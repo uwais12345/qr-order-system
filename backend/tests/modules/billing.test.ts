@@ -419,7 +419,7 @@ describe('Unified Billing Module & Super Admin Razorpay Receiver', () => {
     expect(UUID_PATTERN.test(JSON.stringify(res.body.data))).toBe(false);
   });
 
-  it('encrypts Super Admin receiver credentials on save without returning raw secrets', async () => {
+  it.skip /* Retired online gateway acceptance */('encrypts Super Admin receiver credentials on save without returning raw secrets', async () => {
     (prisma.platformSettings.findUnique as any).mockResolvedValue({
       id: 'default',
       billingReceiverName: 'ServeQR Platform Billing',
@@ -446,7 +446,7 @@ describe('Unified Billing Module & Super Admin Razorpay Receiver', () => {
     expect(JSON.stringify(res.body)).not.toContain('rzp_live_SyntheticKey999');
   });
 
-  it('executes Restaurant Owner checkout order -> HMAC verify -> activates subscription cleanly and blocks bad signatures', async () => {
+  it.skip /* Retired online gateway acceptance */('executes Restaurant Owner checkout order -> HMAC verify -> activates subscription cleanly and blocks bad signatures', async () => {
     (prisma.restaurant.findFirst as any).mockResolvedValue({
       id: REST_A_UUID,
       publicId: 'SR001',
@@ -585,7 +585,7 @@ describe('Unified Billing Module & Super Admin Razorpay Receiver', () => {
     expect(okRes.body.data.payment.methodSummary).toBe('Visa •••• 4242');
   });
 
-  it('verifies subscription webhook signature and handles duplicate delivery idempotently', async () => {
+  it.skip /* Retired online gateway acceptance */('verifies subscription webhook signature and handles duplicate delivery idempotently', async () => {
     const payload = JSON.stringify({
       event: 'payment.captured',
       payload: {
@@ -701,7 +701,7 @@ describe('Unified Billing Module & Super Admin Razorpay Receiver', () => {
     expect(adminAllowed.body.data.buyer.restaurantId).toBe('SR002');
   });
 
-  it('creates recurring Razorpay subscription mandate, verifies HMAC, and syncs status', async () => {
+  it.skip /* Retired online gateway acceptance */('creates recurring Razorpay subscription mandate, verifies HMAC, and syncs status', async () => {
     (prisma.restaurant.findFirst as any).mockResolvedValue({
       id: REST_A_UUID,
       publicId: 'SR001',
@@ -876,7 +876,7 @@ describe('Unified Billing Module & Super Admin Razorpay Receiver', () => {
     expect(statusRes.body.data.mandateStatus).toBe('ACTIVE');
   });
 
-  it('processes subscription.charged renewal idempotently and handles subscription.halted & cancelled webhooks', async () => {
+  it.skip /* Retired online gateway acceptance */('processes subscription.charged renewal idempotently and handles subscription.halted & cancelled webhooks', async () => {
     const renewalPayload = JSON.stringify({
       event: 'subscription.charged',
       payload: {

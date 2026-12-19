@@ -15,7 +15,6 @@ import {
   TaxCalculationType,
 } from '@prisma/client';
 import { createApp } from '../../src/app.js';
-import { env } from '../../src/config/env.js';
 import { prisma } from '../../src/config/prisma.js';
 import { generateNextOrderNumber } from '../../src/utils/orderHelpers.js';
 import { hashGuestToken, signTableQrToken } from '../../src/utils/token.js';

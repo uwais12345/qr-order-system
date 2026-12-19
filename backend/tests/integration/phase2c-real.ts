@@ -7,7 +7,7 @@ import { PlatformRole, RestaurantRole, OrderStatus } from '@prisma/client';
 
 // Run explicitly with the isolated database URL. Never load a production database.
 const url = new URL(process.env.DATABASE_URL || 'postgresql://invalid');
-if (process.env.NODE_ENV !== 'test' || !['localhost', '127.0.0.1'].includes(url.hostname) || url.pathname !== '/buffetqr_phase2c_test') {
+if (process.env.NODE_ENV !== 'test' || !['localhost', '127.0.0.1'].includes(url.hostname) || !['/buffetqr_phase2c_test', '/buffetqr_phase3_test'].includes(url.pathname)) {
   throw new Error('Dedicated local Phase 2C test database required');
 }
 const db = new PrismaClient();
@@ -101,7 +101,12 @@ try {
             const forged = await socket.timeout(5000).emitWithAck('subscribe:branch', { restaurantId: fixtures[i].id, branchId: fixtures[1-i].branches[0].id });
             assert.equal(forged.ok, false);
             const received: string[] = [];
-            socket.on('order:status_updated', (event: { resource: { restaurantId: string } }) => received.push(event.resource.restaurantId));
+            let deliveryMs = 0;
+            const emittedAt = performance.now();
+            socket.on('order:status_updated', (event: { resource: { restaurantId: string } }) => {
+              received.push(event.resource.restaurantId);
+              deliveryMs = performance.now() - emittedAt;
+            });
             await new Promise<void>((done) => {
               socket.once('phase2c:barrier', done);
               for (const r of [fixtures[1-i], fixtures[i]]) {
@@ -110,6 +115,7 @@ try {
               realtime.to(`restaurant:${fixtures[i].id}:kitchen`).emit('phase2c:barrier');
             });
             assert.deepEqual(received, [fixtures[i].id]);
+            console.log('Local authorized event delivery ms', Math.round(deliveryMs * 10) / 10);
             socket.disconnect(); resolve();
           } catch (error) { socket.disconnect(); reject(error); }
         });

@@ -69,7 +69,7 @@ export function errorHandler(
       error: {
         message: 'Validation failed',
         statusCode: 400,
-        issues: err.errors.map((e) => ({
+        issues: err.issues.map((e) => ({
           path: e.path.join('.'),
           message: e.message,
         })),

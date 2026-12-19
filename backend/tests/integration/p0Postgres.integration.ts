@@ -410,7 +410,7 @@ describe('Phase 1 P0 Real PostgreSQL & Socket.IO Integration Verification', () =
     ).rejects.toThrow(/Order payment total exceeds grand_total/);
   });
 
-  it('F-06: prevents late webhook/verify from entering KDS on CANCELLED orders and blocks REFUNDED overwrite in Postgres', async () => {
+  it('F-06: retired gateway endpoints cannot alter historical cancelled orders', async () => {
     const signedQr = signTableQrToken(qrTokenAId);
     const sessionRes = await request(app)
       .post('/api/v1/guest/sessions')
@@ -454,95 +454,21 @@ describe('Phase 1 P0 Real PostgreSQL & Socket.IO Integration Verification', () =
       },
     });
 
-    // Race verify + webhook payment.captured simultaneously on CANCELLED order
-    const webhookBody = JSON.stringify({
-      event: 'payment.captured',
-      payload: {
-        payment: {
-          entity: {
-            id: rzpPayCancelled,
-            order_id: rzpOrderCancelled,
-            amount: 25000,
-            currency: 'INR',
-            status: 'captured',
-          },
-        },
-      },
-    });
-
+    // Historical gateway records remain intact; retired endpoints cannot mutate them.
     const [verifyRes, hookRes] = await Promise.all([
-      request(app)
-        .post('/api/v1/guest/payments/verify')
-        .set('x-guest-token', guestToken)
-        .send({
-          orderId: cancelledOrder.id,
-          razorpayOrderId: rzpOrderCancelled,
-          razorpayPaymentId: rzpPayCancelled,
-          razorpaySignature: signRazorpayCheckout(rzpOrderCancelled, rzpPayCancelled),
-        }),
-      request(app)
-        .post('/api/v1/webhooks/razorpay')
-        .set('Content-Type', 'application/json')
-        .set('x-razorpay-signature', signRazorpayWebhook(webhookBody))
-        .set('x-razorpay-event-id', `evt_late_${runSuffix}`)
-        .send(webhookBody),
-    ]);
-
-    expect(verifyRes.status).toBe(200);
-    expect(hookRes.status).toBe(200);
-
-    const dbOrderAfter = await prisma.customerOrder.findUniqueOrThrow({
-      where: { id: cancelledOrder.id },
-    });
-    expect(dbOrderAfter.status).toBe(OrderStatus.CANCELLED);
-
-    const dbPaymentAfter = await prisma.payment.findUniqueOrThrow({
-      where: { id: latePayment.id },
-    });
-    expect(dbPaymentAfter.status).toBe(PaymentStatus.SUCCEEDED);
-
-    const reconLogs = await prisma.auditLog.findMany({
-      where: {
-        entityId: latePayment.id,
-        action: 'PAYMENT_LATE_CAPTURE_REQUIRES_RECONCILIATION',
-      },
-    });
-    expect(reconLogs.length).toBeGreaterThanOrEqual(1);
-
-    // Refund webhook via refund.entity.payment_id transitions SUCCEEDED -> REFUNDED
-    const refundBody = JSON.stringify({
-      event: 'refund.processed',
-      payload: {
-        refund: {
-          entity: {
-            id: `rfnd_${runSuffix}`,
-            payment_id: rzpPayCancelled,
-            amount: 25000,
-            status: 'processed',
-          },
-        },
-      },
-    });
-    const refundRes = await request(app)
-      .post('/api/v1/webhooks/razorpay')
-      .set('Content-Type', 'application/json')
-      .set('x-razorpay-signature', signRazorpayWebhook(refundBody))
-      .set('x-razorpay-event-id', `evt_rfnd_${runSuffix}`)
-      .send(refundBody);
-    expect(refundRes.status).toBe(200);
-    expect(refundRes.body.data.paymentStatus).toBe(PaymentStatus.REFUNDED);
-
-    // Replay verify CANNOT overwrite REFUNDED back to SUCCEEDED
-    const postRefundVerify = await request(app)
-      .post('/api/v1/guest/payments/verify')
-      .set('x-guest-token', guestToken)
-      .send({
-        orderId: cancelledOrder.id,
-        razorpayOrderId: rzpOrderCancelled,
+      request(app).post('/api/v1/guest/payments/verify').set('x-guest-token', guestToken).send({
+        orderId: cancelledOrder.id, razorpayOrderId: rzpOrderCancelled,
         razorpayPaymentId: rzpPayCancelled,
         razorpaySignature: signRazorpayCheckout(rzpOrderCancelled, rzpPayCancelled),
-      });
-    expect(postRefundVerify.status).toBe(409);
+      }),
+      request(app).post('/api/v1/webhooks/razorpay').send({ event: 'payment.captured' }),
+    ]);
+    expect(verifyRes.status).toBe(404);
+    expect(hookRes.status).toBe(404);
+    const orderAfter = await prisma.customerOrder.findUniqueOrThrow({ where: { id: cancelledOrder.id } });
+    const paymentAfter = await prisma.payment.findUniqueOrThrow({ where: { id: latePayment.id } });
+    expect(orderAfter.status).toBe(OrderStatus.CANCELLED);
+    expect(paymentAfter.status).toBe(PaymentStatus.INITIATED);
   });
 
   it('F-07: generates 20 collision-free concurrent order numbers and rolls past 9999 -> 10000', async () => {
