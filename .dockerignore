@@ -1,4 +1,5 @@
 .git
+.assistant-check
 .github
 node_modules
 dist

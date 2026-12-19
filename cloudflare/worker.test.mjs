@@ -9,7 +9,7 @@ const env = {
 const request = (url, method = 'GET', config = env) => worker.fetch(new Request(url, { method }), config);
 
 test('only approved marketing and exact configured preflight hosts are served', async () => {
-  for (const host of ['buffetqr.in', 'www.buffetqr.in', 'buffetqr.example.workers.dev']) {
+  for (const host of ['buffetqr.in', 'buffetqr.example.workers.dev']) {
     assert.equal((await request('https://' + host + '/')).status, 200, host);
   }
   for (const host of ['app.buffetqr.in', 'api.buffetqr.in', 'cafe.buffetqr.in',
@@ -17,6 +17,14 @@ test('only approved marketing and exact configured preflight hosts are served', 
     'buffetqr.example.workers.dev.evil.test', 'evil.test']) {
     assert.equal((await request('https://' + host + '/')).status, 404, host);
   }
+});
+
+test('canonical redirects and preview indexing', async () => {
+  const redirect = await request('https://www.buffetqr.in/features/');
+  assert.equal(redirect.status, 301);
+  assert.equal(redirect.headers.get('location'), 'https://buffetqr.in/features');
+  assert.equal((await request('https://buffetqr.example.workers.dev/')).headers.get('X-Robots-Tag'), 'noindex, nofollow');
+  assert.equal((await request('https://buffetqr.in/missing')).status, 404);
 });
 
 test('missing or malformed preflight configuration fails closed', async () => {

@@ -30,7 +30,7 @@ export function PrivacyPage() {
       </section>
       <section aria-labelledby="privacy-services">
         <h2 id="privacy-services">External services</h2>
-        <p>With your permission, Google Analytics receives website usage data and may set analytics cookies. The website also loads typefaces from Google Fonts. Payment checkout, when used in the ordering experience, can connect to Razorpay.</p>
+        <p>With your permission, Google Analytics receives website usage data and may set analytics cookies. The website also loads typefaces from Google Fonts.</p>
       </section>
       <section aria-labelledby="privacy-enquiries">
         <h2 id="privacy-enquiries">Information you submit</h2>

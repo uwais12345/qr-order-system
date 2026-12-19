@@ -9,6 +9,7 @@ RUN npm ci
 COPY index.html tsconfig.json vite.config.ts ./
 COPY public ./public
 COPY src ./src
+COPY scripts ./scripts
 
 # Default to same-origin backend/WebSocket paths proxied by nginx.frontend.conf
 ARG VITE_USE_BACKEND_API=true

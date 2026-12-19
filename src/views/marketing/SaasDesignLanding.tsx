@@ -73,7 +73,7 @@ const features = [
   ],
   [
     "One bill across tables",
-    "Split or merge table bills, calculate GST and collect payments through Razorpay UPI or card.",
+    "Split or merge table bills, calculate GST and settle bills at the counter.",
   ],
   [
     "Offline-ready service",
@@ -1236,7 +1236,7 @@ export function App({ page = "", onNavigate }: { page?: string; onNavigate?: (pa
               <h2>Built for busy restaurants</h2>
               <div>
                 <p>
-                  We built BuffetQR to cut the wait between a guest choosing a
+                  BuffetQR helps restaurants in Tirunelveli, Tamil Nadu and across India reduce the wait between a guest choosing a
                   dish and the kitchen starting it, with a direct ordering
                   workflow for restaurant teams.
                 </p>
