@@ -5,9 +5,10 @@ import { MARKETING_DURATIONS, MARKETING_EASE } from './marketingMotion';
 import { serveqrApi, type PublicPlanDto, type PublicPlanCatalogDto } from '../../services/apiClient';
 import { describePlanFeatures } from './marketingContent';
 import './publicPlans.css';
+import { marketingOnly } from '../../config/frontendMode';
 
 type Catalogue = {
-  status: 'loading' | 'ready' | 'error';
+  status: 'loading' | 'ready' | 'error' | 'unavailable';
   plans: PublicPlanDto[];
   trialDays?: number;
 };
@@ -30,10 +31,11 @@ function validCatalogue(data: PublicPlanCatalogDto) {
 
 // One in-memory catalogue per marketing site. Never use tenant or demo store prices.
 export function PublicPlansProvider({ children }: { children: ReactNode }) {
-  const [catalogue, set] = useState<Catalogue>({ status: 'loading', plans: [] });
+  const [catalogue, set] = useState<Catalogue>({ status: marketingOnly ? 'unavailable' : 'loading', plans: [] });
   const fetching = useRef(false);
   const invalidated = useRef(false);
   const refresh = useCallback(async () => {
+    if (marketingOnly) return;
     if (fetching.current) return;
     fetching.current = true;
     set(prev => prev.status === 'error' ? { status: 'loading', plans: [] } : prev);
@@ -52,6 +54,7 @@ export function PublicPlansProvider({ children }: { children: ReactNode }) {
     }
   }, []);
   useEffect(() => {
+    if (marketingOnly) return;
     const check = () => { if (!document.hidden) void refresh(); };
     const timer = window.setInterval(check, 30000);
     let channel: BroadcastChannel | undefined;
@@ -92,6 +95,9 @@ export function PublicPlans({ compact = false, onSelect, selected }: {
 }) {
   const { status, plans, refresh } = usePublicPlans();
   const reduced = useReducedMotion();
+  if (status === 'unavailable') return <div className="catalogue-state" role="status">
+    Current plan pricing is temporarily unavailable.
+  </div>;
   if (status === 'loading') return <div className="catalogue-state" role="status">Loading plans…</div>;
   if (status === 'error' || !plans.length) return (
     <div className="catalogue-state" role="status">

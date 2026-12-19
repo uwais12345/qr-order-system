@@ -3,6 +3,8 @@ import { loginImage } from './services/diningImage';
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'motion/react';
 import { parseTableQrRoute } from './domain/serveqrLogic';
+import { restaurantSlugFromHostname, isInvalidBuffetHostname } from './domain/tenantHostname';
+import { PublicRestaurantMenu } from './views/customer/PublicRestaurantMenu';
 import { resolveAppRoute, type AppRoute } from './domain/portalRoutes';
 import { ServeQRProvider, useServeQR } from './store/ServeQRStore';
 import { ConfirmProvider } from './components/common/ConfirmDialog';
@@ -16,6 +18,7 @@ import { adminPageTransitionVariants, customerPageTransitionVariants } from './c
 import { AdminWorkspaceSkeleton, AuthLoginSkeleton, CustomerMenuSkeleton } from './components/common/PortalSkeletons';
 import { isAnalyticsPublicPath, pauseMarketingAnalytics } from './services/marketingAnalytics';
 import { MarketingAnalytics } from './views/marketing/MarketingAnalytics';
+import { marketingOnly, isMarketingHost } from './config/frontendMode';
 
 const loadSuperAdminModule = () =>
   import('./views/super-admin/SuperAdminModule').then((m) => ({ default: m.SuperAdminModule }));
@@ -112,7 +115,13 @@ const ServeQRRouter: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, []);
 
-  const qrRoute = parseTableQrRoute(loc.pathname, loc.search);
+  const tenantSlug = restaurantSlugFromHostname(window.location.hostname);
+  const tableMatch = tenantSlug ? /^\/table\/([^/]+)\/?$/.exec(loc.pathname) : null;
+  let tableNumber = '';
+  try { tableNumber = tableMatch ? decodeURIComponent(tableMatch[1]).trim().toUpperCase() : ''; } catch { /* invalid URL */ }
+  const qrRoute = tenantSlug
+    ? (tableNumber && /^[A-Z0-9_-]{1,64}$/.test(tableNumber) ? { restaurantSlug: tenantSlug, tableNumber, branchId: new URLSearchParams(loc.search).get('branch') || undefined } : null)
+    : parseTableQrRoute(loc.pathname, loc.search);
   const appRoute: AppRoute | null = qrRoute ? null : resolveAppRoute(loc.pathname);
 
   // `/login` is the public alias for the restaurant owner sign-in. `/` always shows the marketing
@@ -133,6 +142,10 @@ const ServeQRRouter: React.FC = () => {
   }
 
   const renderRoute = () => {
+    if (tenantSlug && /^\/(?:menu\/?)?$/.test(loc.pathname)) return <PublicRestaurantMenu key={tenantSlug} slug={tenantSlug} />;
+    if (isInvalidBuffetHostname(window.location.hostname) || (tenantSlug && !qrRoute)) {
+      return <main className="p-8"><h1>Restaurant page unavailable</h1><p>Please scan your restaurant’s table QR code.</p></main>;
+    }
     // 1. Customer QR Ordering route: /menu/:slug?table=T01 (unchanged, matched first)
     if (qrRoute) {
       const params = new URLSearchParams(loc.search);
@@ -242,7 +255,25 @@ const ServeQRRouter: React.FC = () => {
   );
 };
 
+function MarketingOnlyApp() {
+  const path = window.location.pathname;
+  const route = resolveAppRoute(path);
+  const page = route.kind === 'marketing' ? route.page
+    : route.kind === 'book-demo' ? 'contact' : null;
+  if (!isMarketingHost(window.location.hostname) || !page) {
+    return <main className="contact-page"><div className="contact-content">
+      <h1>Workspace unavailable</h1>
+      <p>Restaurant and account access is currently unavailable.</p>
+      <a href="https://buffetqr.in/">Visit BuffetQR home</a>
+    </div></main>;
+  }
+  return <MotionConfig reducedMotion="user"><AppErrorBoundary>
+    <MarketingSite page={page} pathname={path} onNavigate={to => window.location.assign(to)} />
+  </AppErrorBoundary></MotionConfig>;
+}
+
 export default function App() {
+  if (marketingOnly) return <MarketingOnlyApp />;
   return (
     <MotionConfig reducedMotion="user">
       <AppErrorBoundary>

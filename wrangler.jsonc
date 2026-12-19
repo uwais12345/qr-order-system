@@ -1,0 +1,13 @@
+{
+  "name": "buffetqr-frontend",
+  "compatibility_date": "2026-12-18",
+  "main": "cloudflare/worker.mjs",
+  "workers_dev": true,
+  "vars": { "PREFLIGHT_HOST": "" },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  }
+}

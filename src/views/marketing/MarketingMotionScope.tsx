@@ -10,7 +10,7 @@ export function MarketingMotionScope({ children }: { children: ReactNode }) {
     let observer: IntersectionObserver | undefined;
     const targets = [...el.querySelectorAll<HTMLElement>(
       '[data-marketing-reveal], main > section, main > .about-purpose > section, main > .about-wrap:not(section)',
-    )].filter(target => !target.querySelector('[data-marketing-reveal]'));
+    )].filter(target => !target.matches('.restaurant-formats, #contact, #faqs') && !target.querySelector('[data-marketing-reveal]'));
     const clear = () => {
       observer?.disconnect();
       targets.forEach(target => { delete target.dataset.motionState; });

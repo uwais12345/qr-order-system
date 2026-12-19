@@ -25,7 +25,7 @@ const FEATURES_LIST = [
   {
     title: 'Billing & GST-ready taxes',
     description:
-      'Automatic CGST/SGST calculation, cashier settlement, combined table billing and itemised bills. Accept Pay at Counter or online payments.',
+      'Automatic CGST/SGST calculation, cashier settlement, combined table billing and itemised bills. Accept payments at the counter.',
   },
   {
     title: 'Reports & insights',
