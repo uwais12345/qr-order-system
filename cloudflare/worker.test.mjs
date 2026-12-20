@@ -8,6 +8,17 @@ const env = {
 };
 const request = (url, method = 'GET', config = env) => worker.fetch(new Request(url, { method }), config);
 
+test('regional and industry guides are public and keep canonical redirects', async () => {
+  for (const path of ['/qr-ordering-software-india', '/restaurant-software-tamil-nadu', '/restaurant-software-tirunelveli', '/hotel-restaurant-qr-ordering', '/cinema-food-ordering']) {
+    assert.equal((await request('https://buffetqr.in' + path)).status, 200);
+    const response = await request('https://www.buffetqr.in' + path + '/');
+    assert.equal(response.status, 301);
+    assert.equal(response.headers.get('location'), 'https://buffetqr.in' + path);
+    assert.equal((await request('https://buffetqr.example.workers.dev' + path)).headers.get('X-Robots-Tag'), 'noindex, nofollow');
+    assert.equal((await request('https://buffetqr.in' + path, 'POST')).status, 405);
+  }
+});
+
 test('only approved marketing and exact configured preflight hosts are served', async () => {
   for (const host of ['buffetqr.in', 'buffetqr.example.workers.dev']) {
     assert.equal((await request('https://' + host + '/')).status, 200, host);

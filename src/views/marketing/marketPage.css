@@ -1,0 +1,10 @@
+.market-breadcrumb { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 28px; font-size: 14px; }
+.market-breadcrumb a, .market-related a { text-decoration: underline; text-underline-offset: 4px; }
+.market-sections { display: grid; gap: clamp(32px, 5vw, 64px); max-width: 820px; padding-bottom: 64px; }
+.saas-design-scope .market-page .market-sections h2 { margin-bottom: 16px; }
+.saas-design-scope .market-page p:not(.about-eyebrow) { text-align: left; }
+.market-page details { border-bottom: 1px solid var(--about-line); padding: 18px 0; }
+.market-page summary { cursor: pointer; font-weight: 600; font-size: 18px; }
+.market-page details p { padding-top: 14px; }
+.market-related ul { padding-left: 22px; display: grid; gap: 12px; margin-bottom: 24px; }
+.market-page a:focus-visible, .market-page summary:focus-visible { outline: 2px solid currentColor; outline-offset: 5px; }

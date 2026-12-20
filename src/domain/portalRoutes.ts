@@ -100,6 +100,11 @@ export const MARKETING_PAGE_PATHS = {
   pricing: '/pricing',
   contact: '/contact',
   privacy: '/privacy',
+  india: '/qr-ordering-software-india',
+  tamilNadu: '/restaurant-software-tamil-nadu',
+  tirunelveli: '/restaurant-software-tirunelveli',
+  hotels: '/hotel-restaurant-qr-ordering',
+  cinemas: '/cinema-food-ordering',
 } as const;
 
 export type MarketingPage = keyof typeof MARKETING_PAGE_PATHS;

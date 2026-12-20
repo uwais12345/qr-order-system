@@ -1,4 +1,6 @@
-import { SEO_PAGES } from './seo';
+import { SEO_PAGES, marketStructuredData } from './seo';
+import { MARKET_PAGES, type MarketPage as MarketPageKey } from './marketPages';
+import { MarketPage } from './MarketPage';
 import { marketingOnly } from '../../config/frontendMode';
 import { PublicPlansProvider } from './PublicPlans';
 import { MarketingAssistant, useAssistant } from './MarketingAssistant';
@@ -53,16 +55,19 @@ const MarketingPages: React.FC<MarketingSiteProps> = ({ page, pathname, onNaviga
     else navigate(to, options);
   };
   const meta = PAGE_META[page];
+  const market = Object.prototype.hasOwnProperty.call(MARKET_PAGES, page) ? page as MarketPageKey : undefined;
   usePageMeta({
     ...meta,
-    jsonLd: page === 'home' ? ORGANIZATION_JSON_LD : page === 'pricing' || page === 'howItWorks' ? FAQ_JSON_LD : undefined,
+    jsonLd: market ? marketStructuredData(market) : page === 'home' ? ORGANIZATION_JSON_LD : page === 'pricing' || page === 'howItWorks' ? FAQ_JSON_LD : undefined,
   });
 
   const reduced = useReducedMotion();
   const pageMotion = getPageTransition(reduced);
 
   const content =
-    page === 'home' ? (
+    market ? (
+      <LandingShell page={meta.path} onNavigate={onNavigate}><MarketPage page={market} /></LandingShell>
+    ) : page === 'home' ? (
       <SaasDesignLanding page="/" onNavigate={onNavigate} />
     ) : page === 'contact' && !marketingOnly ? (
       <LandingShell page="/contact" onNavigate={onNavigate}><ContactPage /></LandingShell>

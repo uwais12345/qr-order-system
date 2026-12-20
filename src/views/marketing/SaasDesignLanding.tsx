@@ -1057,6 +1057,11 @@ export function LandingShell({ page, onNavigate, children }: {
               <b>Platform</b>
               <a href={landingDestination("product", page)} onClick={event => navigateLink(event, onNavigate)}>Product overview</a>
               <a href="/features" aria-current={page === "/features" ? "page" : undefined} onClick={event => navigateLink(event, onNavigate)}>Features</a>
+              <a href="/qr-ordering-software-india" onClick={event => navigateLink(event, onNavigate)}>Restaurant ordering in India</a>
+              <a href="/restaurant-software-tamil-nadu" onClick={event => navigateLink(event, onNavigate)}>Tamil Nadu</a>
+              <a href="/restaurant-software-tirunelveli" onClick={event => navigateLink(event, onNavigate)}>Tirunelveli & nearby districts</a>
+              <a href="/hotel-restaurant-qr-ordering" onClick={event => navigateLink(event, onNavigate)}>Hotel dining</a>
+              <a href="/cinema-food-ordering" onClick={event => navigateLink(event, onNavigate)}>Cinema food counters</a>
               <a href={landingDestination("demo", page)}>Interactive demo</a>
               <a href={landingDestination("pricing", page)} onClick={event => navigateLink(event, onNavigate)}>Plans & pricing</a>
             </div>
