@@ -38,6 +38,7 @@
   border-radius: 8px;
   filter: brightness(1.12) contrast(1.1) saturate(1.1);
 }
+.ordering-step:nth-child(3) .ordering-step-visual img { filter: none; }
 .ordering-step-copy { padding: clamp(18px, 2.5vw, 32px); }
 .ordering-step-desktop-prefix { display: none; }
 .saas-design-scope .ordering-step-label {
