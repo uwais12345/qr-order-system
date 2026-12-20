@@ -42,3 +42,19 @@ test('marketing deployment rejects application routes and write methods', async 
   assert.equal((await request('https://buffetqr.in/assets/test.js', 'HEAD')).status, 200);
   assert.equal((await request('https://buffetqr.in/', 'POST')).status, 405);
 });
+
+
+test('application routes require explicit release opt-in', async () => {
+  for (const path of ['/login', '/restaurant/login', '/restaurant/dashboard', '/super-admin/dashboard', '/book-demo', '/activate-account', '/subscription']) {
+    assert.equal((await request('https://buffetqr.in' + path)).status, 404, path);
+    assert.equal((await request('https://buffetqr.in' + path, 'GET', { ...env, FULL_APP_ENABLED: 'true' })).status, 200, path);
+    assert.equal((await request('https://buffetqr.in' + path, 'GET', { ...env, FULL_APP_ENABLED: 'true' })).headers.get('X-Robots-Tag'), 'noindex, nofollow');
+  }
+});
+test('application opt-in does not enable other hosts, methods or arbitrary paths', async () => {
+  const config = { ...env, FULL_APP_ENABLED: 'true' };
+  for (const url of ['https://evil.test/login', 'https://cafe.buffetqr.in/login', 'https://buffetqr.example.workers.dev/login', 'https://buffetqr.in/api/v1/private', 'https://buffetqr.in/missing']) {
+    assert.equal((await request(url, 'GET', config)).status, 404, url);
+  }
+  assert.equal((await request('https://buffetqr.in/login', 'POST', config)).status, 405);
+});
