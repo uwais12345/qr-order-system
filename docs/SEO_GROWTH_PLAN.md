@@ -61,7 +61,7 @@ Search Console account reports and verification have not been inspected. No clai
 
 TypeScript passed. All 138 frontend tests and seven Worker tests passed. Both the full application build and the marketing build passed, with SEO validation covering 12 rendered public pages. Browser checks passed for each new route at desktop width 1280 and mobile width 390, including one main heading, canonical URLs, breadcrumb JSON-LD, FAQ disclosures and absence of horizontal overflow. These checks use a local server. No authenticated production workflow, Search Console indexing result or physical-device result is claimed.
 
-The changes are prepared on `codex/seo-industry-local`, based on the reviewed UI and real-photo branch for PR #33. They have not been pushed, merged or deployed. The original working tree remains separate. Local review is available at port 5174 in marketing mode.
+The changes are prepared on `codex/seo-industry-local`, based on the UI and real-photo branch for PR #33. The SEO pull request targets that branch while PR #33 remains open. Production publication is pending review and release approval. The original working tree remains separate. Local review is available at port 5174 in marketing mode while the preview server is running.
 
 ## References
 
