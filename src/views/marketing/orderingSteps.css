@@ -18,14 +18,14 @@
   min-width: 0;
   overflow: hidden;
   padding: 0;
-  border: 0;
   border-radius: 24px;
-  background: #25223a;
-  box-shadow: none;
+  background: #fff;
+  border: 1px solid #dce5df;
+  box-shadow: 0 8px 24px #1d39200a;
 }
 .ordering-step-visual {
   overflow: hidden;
-  background: #39334f;
+  background: #e9f0ec;
   border-radius: 24px;
   padding: clamp(10px, 3vw, 24px);
 }
@@ -43,7 +43,7 @@
 .ordering-step-desktop-prefix { display: none; }
 .saas-design-scope .ordering-step-label {
   margin: 0 0 10px;
-  color: #c3a9ff;
+  color: #087f5b;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: .12em;
@@ -56,12 +56,12 @@
   font-weight: 650;
   line-height: 1.22;
   letter-spacing: -.035em;
-  color: #f5f1ff;
+  color: #19251f;
 }
 .saas-design-scope .ordering-step-description {
   margin: 0;
   max-width: 56ch;
-  color: #d6cfe6;
+  color: #4b5d53;
   font-size: 16px;
   line-height: 1.55;
 }
@@ -100,8 +100,10 @@
     align-items: center;
     gap: 48px;
     overflow: visible;
+    border: 0;
     border-radius: 0;
     background: transparent;
+    box-shadow: none;
   }
   .ordering-step-visual {
     width: 100%;
@@ -133,4 +135,26 @@
     font-size: 15px;
     color: #555;
   }
+}
+
+.ordering-step-visual--product {
+  background: #e7efea;
+  padding: clamp(9px, 2vw, 16px);
+  border: 1px solid #d7e3db;
+}
+.ordering-step-visual--product img {
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  filter: none;
+  border: 1px solid #d7e1db;
+  border-radius: 8px;
+  background: #f7f9fc;
+}
+@media (min-width: 768px) {
+  .ordering-step-visual.ordering-step-visual--product {
+    max-width: 520px;
+    padding: 12px;
+    border-color: #d7e3db;
+  }
+  .ordering-step-visual--product img { border-radius: 8px; }
 }

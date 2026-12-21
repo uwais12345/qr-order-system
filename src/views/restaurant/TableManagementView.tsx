@@ -148,21 +148,28 @@ export const TableManagementView: React.FC<TableManagementViewProps> = ({
         title="Table Management"
         className="shrink-0"
         badge={
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#087F5B] tabular-nums">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#087F5B]" />
-              {statusCounts.available} available
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium text-slate-600 tabular-nums">
+            <span>
+              <strong className="font-semibold text-[#087F5B]">{statusCounts.available}</strong>{' '}
+              Available
             </span>
             {statusCounts.occupied > 0 && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 tabular-nums">
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                {statusCounts.occupied} occupied
-              </span>
+              <>
+                <span className="text-slate-300" aria-hidden="true">|</span>
+                <span>
+                  <strong className="font-semibold text-amber-700">{statusCounts.occupied}</strong>{' '}
+                  Occupied
+                </span>
+              </>
             )}
             {statusCounts.reserved > 0 && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 tabular-nums">
-                {statusCounts.reserved} reserved
-              </span>
+              <>
+                <span className="text-slate-300" aria-hidden="true">|</span>
+                <span>
+                  <strong className="font-semibold text-[#172B4D]">{statusCounts.reserved}</strong>{' '}
+                  Reserved
+                </span>
+              </>
             )}
           </div>
         }
