@@ -2,7 +2,7 @@
 
 ## Changes awaiting release
 
-The release combines the application and UI work in PR #33 with the SEO guides and subsequent branding and public-page updates in PR #34. PR #34 targets the UI branch while PR #33 remains open. Neither PR has been merged during this review.
+The release combines the application and UI work merged in PR #33 with the SEO guides and subsequent branding and public-page updates in PR #34. PR #34 now targets main. Its review and deployment remain pending.
 
 - Apply the owner's uploaded SVG logo and icon to the marketing header, footer, assistant icon, favicon, Apple icon and installable-app icons. Derived PNG and ICO files use the uploaded icon with a white background. Maskable icons use additional padding.
 - Redesign the privacy page with section navigation and readable mobile layout. Preserve its existing description of data handling and rewrite the copy in plain English. Enable the existing consent component in marketing mode so the preferences button works there.
@@ -29,8 +29,8 @@ The deployed Render origin configuration was corrected to omit the trailing slas
 
 ## Owner release steps
 
-1. Review and approve PR #33. Merging its main-targeted branch can trigger production deployment.
-2. After PR #33 merges, retarget PR #34 to main. Inspect the resulting diff, resolve any conflicts and allow the main-targeted checks to complete before approving it.
+1. PR #33 has merged. Verify its production build and deployment status.
+2. PR #34 now targets main. Inspect the resulting diff, resolve any conflicts and allow the main-targeted checks to complete before approving it.
 3. After an approved release, verify the active Cloudflare version, public pages and logo assets. Use an authorized test account and enquiry process for any live write tests.
 4. Confirm the sitemap now contains all twelve public URLs and inspect the new pages in Search Console. Search Console ownership and the original seven-page sitemap submission were completed by the owner. New-page indexing and favicon appearance remain Google's processing decisions.
 5. Retain the previous Cloudflare Worker version for rollback if verification reveals a regression.
