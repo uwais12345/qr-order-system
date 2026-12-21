@@ -25,7 +25,8 @@ import { sendTransactionalEmail } from '../notifications/email.service.js';
 import { EMAIL_TYPES, welcomeActivatedEmail } from '../notifications/email.templates.js';
 import { recordAuditLog } from '../../utils/audit.js';
 import { realtimeEmitter } from '../../realtime/realtimeEmitter.js';
-import { otpService } from '../otp/otp.service.js';
+import { otpService, hashOtpCode } from '../otp/otp.service.js';
+import { env } from '../../config/env.js';
 import {
   hashRefreshToken,
   revokeAllUserSessionsTx,
@@ -402,6 +403,7 @@ export class AuthService {
   }
 
   async requestPasswordReset(rawEmail: string) {
+    const startedAt = Date.now();
     const normalizedEmail = rawEmail.toLowerCase().trim();
     const user = await prisma.user.findUnique({
       where: { email: normalizedEmail },
@@ -420,8 +422,26 @@ export class AuthService {
         });
       } catch (error) {
         if (!(error instanceof TooManyRequestsError)) {
-          throw error;
+          logger.error(
+            {
+              userId: user.id,
+              errName: error instanceof Error ? error.name : 'UnknownError',
+              errMessage: error instanceof Error ? error.message : 'Dispatch error',
+            },
+            'Password reset OTP dispatch failed'
+          );
         }
+      }
+    } else {
+      // Perform equivalent hashing work to avoid timing discrepancy on non-existent/inactive emails.
+      hashOtpCode(OtpPurpose.AUTH_PASSWORD_RESET, normalizedEmail, '000000');
+    }
+
+    if (env.NODE_ENV !== 'test') {
+      const elapsedMs = Date.now() - startedAt;
+      const minResponseMs = 250;
+      if (elapsedMs < minResponseMs) {
+        await new Promise((resolve) => setTimeout(resolve, minResponseMs - elapsedMs));
       }
     }
 
@@ -439,36 +459,32 @@ export class AuthService {
     });
 
     if (!user || user.status !== 'ACTIVE') {
+      hashOtpCode(OtpPurpose.AUTH_PASSWORD_RESET, normalizedEmail, input.code.trim());
       throw new BadRequestError('No active verification OTP found. Please request a new OTP.');
     }
 
-    const verified = await otpService.verifyChallenge({
-      purpose: OtpPurpose.AUTH_PASSWORD_RESET,
-      rawTarget: normalizedEmail,
-      code: input.code,
-    });
-
-    const passwordHash = await hashPassword(input.newPassword);
-    await prisma.$transaction(async (tx) => {
-      await otpService.consumeVerifiedChallengeById(
-        tx,
-        verified.verificationId,
-        OtpPurpose.AUTH_PASSWORD_RESET,
-        normalizedEmail
-      );
-      await tx.user.update({
-        where: { id: user.id },
-        data: { passwordHash },
-      });
-      await revokeAllUserSessionsTx(tx, user.id);
-      await recordAuditLog(tx, {
-        actorUserId: user.id,
-        action: 'PASSWORD_RESET_COMPLETED',
-        entityType: 'User',
-        entityId: user.id,
-        metadata: { email: normalizedEmail },
-      });
-    });
+    await otpService.verifyAndConsumeChallengeAtomic(
+      {
+        purpose: OtpPurpose.AUTH_PASSWORD_RESET,
+        rawTarget: normalizedEmail,
+        code: input.code,
+      },
+      async (tx) => {
+        const passwordHash = await hashPassword(input.newPassword);
+        await tx.user.update({
+          where: { id: user.id },
+          data: { passwordHash },
+        });
+        await revokeAllUserSessionsTx(tx, user.id);
+        await recordAuditLog(tx, {
+          actorUserId: user.id,
+          action: 'PASSWORD_RESET_COMPLETED',
+          entityType: 'User',
+          entityId: user.id,
+          metadata: { email: normalizedEmail },
+        });
+      }
+    );
 
     if (typeof (realtimeEmitter as any).disconnectUserSockets === 'function') {
       realtimeEmitter.disconnectUserSockets(user.id, 'PASSWORD_RESET');

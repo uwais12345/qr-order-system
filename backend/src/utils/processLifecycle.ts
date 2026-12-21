@@ -58,8 +58,11 @@ export function createProcessLifecycle(deps: ShutdownDependencies) {
 
   function handleFatalError(kind: 'unhandledRejection' | 'uncaughtException', reason: unknown): void {
     const summary = extractSafeErrorSummary(reason);
-    const logFatal = deps.logger.fatal ?? ((obj, msg) => deps.logger.error(obj, msg));
-    logFatal({ kind, ...summary }, 'Fatal process error; initiating shutdown');
+    if (typeof deps.logger.fatal === 'function') {
+      deps.logger.fatal({ kind, ...summary }, 'Fatal process error; initiating shutdown');
+    } else {
+      deps.logger.error({ kind, ...summary }, 'Fatal process error; initiating shutdown');
+    }
     void shutdown(kind, 1);
   }
 

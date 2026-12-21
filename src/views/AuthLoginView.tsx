@@ -137,6 +137,16 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
   const [resetLoading, setResetLoading] = useState(false);
   const [resetOtpRequested, setResetOtpRequested] = useState(false);
   const [resetSent, setResetSent] = useState(false);
+  const [resetResendCooldown, setResetResendCooldown] = useState(0);
+  const [resetNotice, setResetNotice] = useState('');
+
+  useEffect(() => {
+    if (!showForgotModal || resetResendCooldown <= 0) return;
+    const timer = window.setTimeout(() => {
+      setResetResendCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [showForgotModal, resetResendCooldown]);
 
   const onSuccessRef = useRef(onSuccess);
   const onLoginPendingChangeRef = useRef(onLoginPendingChange);
@@ -220,8 +230,10 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
 
   const handleForgotSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (resetLoading) return;
     if (!resetEmail.trim() || !resetEmail.includes('@')) return;
     setResetError('');
+    setResetNotice('');
 
     if (!backendMode) {
       setResetSent(true);
@@ -233,6 +245,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
       if (!resetOtpRequested) {
         await serveqrApi.auth.requestPasswordReset(resetEmail.trim());
         setResetOtpRequested(true);
+        setResetResendCooldown(30);
       } else {
         if (!/^\d{6}$/.test(resetOtp.trim())) {
           setResetError('Enter the 6-digit OTP sent to your email.');
@@ -257,11 +270,15 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
   };
 
   const handleResendResetOtp = async () => {
+    if (resetLoading || resetResendCooldown > 0) return;
     if (!backendMode || !resetEmail.trim() || !resetEmail.includes('@')) return;
     setResetError('');
+    setResetNotice('');
     setResetLoading(true);
     try {
       await serveqrApi.auth.requestPasswordReset(resetEmail.trim());
+      setResetResendCooldown(30);
+      setResetNotice('A new 6-digit OTP has been dispatched if this account is active.');
     } catch (err) {
       setResetError(err instanceof Error ? err.message : 'Unable to resend reset OTP.');
     } finally {
@@ -595,6 +612,8 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                         setResetError('');
                         setResetOtpRequested(false);
                         setResetSent(false);
+                        setResetResendCooldown(0);
+                        setResetNotice('');
                         setShowForgotModal(true);
                       }}
                       className="cursor-pointer text-xs font-medium text-[#087F5B] hover:text-[#06674A]"
@@ -744,9 +763,15 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                 {backendMode && resetOtpRequested && (
                   <>
                     <div className={`px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs ${inkColorClass}`}>
-                      If an active account exists for{' '}
-                      <span className="font-mono font-semibold">{resetEmail}</span>, a 6-digit OTP has
-                      been dispatched.
+                      {resetNotice ? (
+                        resetNotice
+                      ) : (
+                        <>
+                          If an active account exists for{' '}
+                          <span className="font-mono font-semibold">{resetEmail}</span>, a 6-digit OTP has
+                          been dispatched.
+                        </>
+                      )}
                     </div>
                     <div>
                       <div className="flex items-center justify-between mb-1">
@@ -755,11 +780,11 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                         </label>
                         <button
                           type="button"
-                          disabled={resetLoading}
+                          disabled={resetLoading || resetResendCooldown > 0}
                           onClick={handleResendResetOtp}
                           className="text-xs font-semibold text-[#087F5B] hover:text-[#06674A] disabled:control-muted cursor-pointer"
                         >
-                          Resend OTP
+                          {resetResendCooldown > 0 ? `Resend OTP (${resetResendCooldown}s)` : 'Resend OTP'}
                         </button>
                       </div>
                       <input
@@ -769,7 +794,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                         maxLength={6}
                         required
                         value={resetOtp}
-                        onChange={(e) => setResetOtp(e.target.value)}
+                        onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                         placeholder="Enter 6-digit OTP"
                         className="w-full px-3.5 py-2 min-h-[42px] text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
                       />
