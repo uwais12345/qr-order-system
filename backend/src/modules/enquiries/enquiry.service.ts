@@ -19,13 +19,13 @@ export const enquirySchema = z.object({
 }).strict().refine(v => ['Book a demo', 'Contact sales'].includes(v.type) || !!v.message, { message: 'Description required' });
 export type EnquiryInput = z.infer<typeof enquirySchema>;
 export interface EmailMessage { from: { name: string; address: string }; to: string; replyTo: string; subject: string; text: string; html: string }
-export interface EmailProvider { send(message: EmailMessage): Promise<void> }
+export interface EmailProvider { send(message: EmailMessage, requestId?: string): Promise<void> }
 const escapeHtml = (v: string) => v.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 export function makeMessage(input: EnquiryInput, reference: string, date: string, from: string, to: string): EmailMessage {
   const rows = [
     ['Enquiry', input.type], ['Name', input.name], ['Restaurant', input.restaurant],
     ['Email', input.email], ['Phone', input.phone], ...(input.planCode ? [['Plan', input.planCode]] : []),
-    ['Message', input.message || 'Not provided'], ['Submitted (UTC)', date], ['Reference', reference],
+    ['Message', input.message || 'Not provided'], ...(date ? [['Submitted (UTC)', date]] : []), ['Reference', reference],
   ];
   return {
     from: { name: 'BuffetQR', address: from }, to, replyTo: input.email,
@@ -63,9 +63,9 @@ async function validatePlan(code: string) {
   if (!plan || !toPublicPlan(plan)) throw new BadRequestError('Selected plan is unavailable');
 }
 // Bounded, process-local idempotency. Deployments with multiple instances need a shared store.
-export function createEnquiryService(deps: {
-  config: typeof smtpConfig;
-  provider: (config: ReturnType<typeof smtpConfig>) => EmailProvider;
+export function createEnquiryService<C extends { from: string; to: string }>(deps: {
+  config: () => C;
+  provider: (config: C) => EmailProvider;
   validatePlan: (code: string) => Promise<void>;
 }) {
   const entries = new Map<string, { hash: string; expires: number; result: Promise<{ reference: string }> }>();
@@ -82,9 +82,11 @@ export function createEnquiryService(deps: {
     const config = deps.config();
     const result = (async () => {
       if (input.planCode) await deps.validatePlan(input.planCode);
-      const reference = 'BQ-' + randomUUID();
+      // Stable HTTPS content lets the provider deduplicate retries after a lost response.
+      const stable = 'provider' in config && config.provider === 'resend';
+      const reference = 'BQ-' + (stable ? input.requestId : randomUUID());
       try {
-        await deps.provider(config).send(makeMessage(input, reference, new Date().toISOString(), config.from, config.to));
+        await deps.provider(config).send(makeMessage(input, reference, stable ? '' : new Date().toISOString(), config.from, config.to), input.requestId);
       } catch {
         throw new AppError('Unable to submit enquiry. Please try again later.', 503);
       }
@@ -94,4 +96,43 @@ export function createEnquiryService(deps: {
     try { return await result; } catch (error) { entries.delete(input.requestId); throw error; }
   };
 }
-export const submitEnquiry = createEnquiryService({ config: smtpConfig, provider: createSmtpProvider, validatePlan });
+// Explicit selection preserves existing SMTP deployments. HTTPS works on Render Free.
+export function enquiryEmailConfig() {
+  const provider = process.env.EMAIL_PROVIDER || 'smtp';
+  if (provider === 'smtp') return { provider, ...smtpConfig() } as const;
+  if (provider !== 'resend' || process.env.EMAIL_ENABLED !== 'true') throw new AppError('Email is unavailable', 503);
+  const email = z.string().email().max(160);
+  const from = email.safeParse(process.env.EMAIL_FROM), to = email.safeParse(process.env.EMAIL_TO);
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  if (!from.success || !to.success || !apiKey || /[\r\n]/.test(apiKey)) throw new AppError('Email is unavailable', 503);
+  return { provider, from: from.data, to: to.data, apiKey } as const;
+}
+
+export function createEnquiryEmailProvider(config: ReturnType<typeof enquiryEmailConfig>): EmailProvider {
+  if (config.provider === 'smtp') {
+    const { provider: _provider, ...smtp } = config;
+    return createSmtpProvider(smtp);
+  }
+  return { async send(message, requestId) {
+    // Do not log provider responses, credentials or customer contact details.
+    try {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json',
+          ...(requestId ? { 'Idempotency-Key': `enquiry/${requestId}` } : {}) },
+        body: JSON.stringify({ from: `BuffetQR <${config.from}>`, to: [config.to],
+          reply_to: message.replyTo, subject: message.subject, text: message.text, html: message.html }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) throw new Error('Delivery rejected');
+      const result: unknown = await response.json();
+      if (!result || typeof result !== 'object' || !('id' in result) || typeof result.id !== 'string' || !result.id.trim()) {
+        throw new Error('Delivery not confirmed');
+      }
+    } catch {
+      throw new Error('Email delivery could not be confirmed');
+    }
+  } };
+}
+
+export const submitEnquiry = createEnquiryService({ config: enquiryEmailConfig, provider: createEnquiryEmailProvider, validatePlan });

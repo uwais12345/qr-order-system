@@ -65,7 +65,8 @@ export function getSocketOrigin(
 export function submitPublicEnquiry(payload: unknown) {
   return requestJson<{ reference: string }>('/public/enquiries', {
     method: 'POST', authMode: 'none', retryOn401: false,
-    body: JSON.stringify(payload), signal: AbortSignal.timeout(25000),
+    // Render Free can take about a minute to wake up before handling the request.
+    body: JSON.stringify(payload), signal: AbortSignal.timeout(90000),
   });
 }
 
