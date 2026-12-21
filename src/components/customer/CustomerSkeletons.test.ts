@@ -240,5 +240,33 @@ test('CustomerOrderTrackingView displays skeleton only on initial load and never
   assert.match(liveHtml, /Order 201/);
   assert.match(liveHtml, /Order 202/);
   assert.match(liveHtml, /Your food is being prepared/);
+  assert.match(liveHtml, /Your Orders/);
+  assert.match(liveHtml, /Order Status Timeline/);
+  assert.match(liveHtml, /aria-label="Tracking details for Order 201"/);
   assert.match(liveHtml, /role="tablist"/);
+
+  const cancelledHtml = renderToStaticMarkup(
+    React.createElement(CustomerOrderTrackingView, {
+      restaurant: mockRestaurant,
+      tableNumber: 'T01',
+      currencySymbol: '₹',
+      orders: [activeOrder, cancelledOrder],
+      selectedOrderId: 'ord-2',
+      onSelectOrder: () => {},
+      confirmedOrder: null,
+      ordersLoading: false,
+      ordersError: null,
+      socketConnected: true,
+      backendMode: true,
+      soundMuted: false,
+      onToggleSoundMuted: () => {},
+      retryingOrderId: null,
+      retryPaymentError: null,
+      onRetryOnlinePayment: () => {},
+      onBrowseMenu: () => {},
+      pwa: basePwa,
+    })
+  );
+  assert.match(cancelledHtml, /Sold out/);
+  assert.doesNotMatch(cancelledHtml, /Order Status Timeline/);
 });
