@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import pino from 'pino';
 import { createProcessLifecycle } from '../../src/utils/processLifecycle.js';
 
 describe('Process Lifecycle & Fatal Error Handling', () => {
@@ -84,6 +85,34 @@ describe('Process Lifecycle & Fatal Error Handling', () => {
     expect(logger.error).toHaveBeenCalledWith(
       { signal: 'SIGTERM' },
       'Graceful shutdown timed out; forcing exit'
+    );
+  });
+
+  it('preserves Pino logger receiver context when logging fatal errors', async () => {
+    const exitMock = vi.fn();
+    const pinoLogger = pino({ level: 'silent' });
+    const fatalSpy = vi.spyOn(pinoLogger, 'fatal');
+
+    const lifecycle = createProcessLifecycle({
+      closeIo: async () => {},
+      closeServer: async () => {},
+      disconnectDb: async () => {},
+      exit: exitMock,
+      logger: pinoLogger,
+    });
+
+    expect(() =>
+      lifecycle.handleFatalError('uncaughtException', new Error('listen EADDRINUSE: address already in use :::5000'))
+    ).not.toThrow();
+
+    await vi.waitFor(() => expect(exitMock).toHaveBeenCalledWith(1));
+    expect(fatalSpy).toHaveBeenCalledWith(
+      {
+        kind: 'uncaughtException',
+        errName: 'Error',
+        errMessage: 'listen EADDRINUSE: address already in use :::5000',
+      },
+      'Fatal process error; initiating shutdown'
     );
   });
 });

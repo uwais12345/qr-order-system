@@ -264,6 +264,105 @@ export class OtpService {
       throw new BadRequestError('Verification OTP has already been used.');
     }
   }
+
+  /**
+   * Verifies a PENDING OTP challenge (persisting failed attempts, lockouts, and expiry outside the
+   * commit transaction) and, only once the code matches, atomically claims + consumes the challenge
+   * inside `prisma.$transaction` alongside the caller's state-mutating callback.
+   */
+  async verifyAndConsumeChallengeAtomic<T>(
+    params: VerifyOtpParams,
+    onVerifiedTx: (
+      tx: Prisma.TransactionClient,
+      ctx: { challengeId: string; target: string; verifiedAt: Date }
+    ) => Promise<T>
+  ): Promise<T> {
+    const now = new Date();
+    const target = normalizeOtpTarget(params.purpose, params.rawTarget);
+    const cleanCode = params.code.trim();
+
+    const challenge = await prisma.otpChallenge.findFirst({
+      where: {
+        purpose: params.purpose,
+        target,
+        status: OtpStatus.PENDING,
+        ...(params.guestSessionId ? { guestSessionId: params.guestSessionId } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!challenge) {
+      throw new BadRequestError('No active verification OTP found. Please request a new OTP.');
+    }
+
+    if (challenge.expiresAt <= now) {
+      await prisma.otpChallenge.update({
+        where: { id: challenge.id },
+        data: { status: OtpStatus.EXPIRED },
+      });
+      throw new BadRequestError('This OTP has expired. Please request a new OTP.');
+    }
+
+    if (challenge.attempts >= challenge.maxAttempts) {
+      await prisma.otpChallenge.update({
+        where: { id: challenge.id },
+        data: { status: OtpStatus.LOCKED },
+      });
+      throw new TooManyRequestsError(
+        'Maximum OTP verification attempts exceeded. Please request a new OTP.'
+      );
+    }
+
+    const isMatch = verifyOtpHash(params.purpose, target, cleanCode, challenge.codeHash);
+    if (!isMatch) {
+      const nextAttempts = challenge.attempts + 1;
+      const locked = nextAttempts >= challenge.maxAttempts;
+      await prisma.otpChallenge.update({
+        where: { id: challenge.id },
+        data: {
+          attempts: nextAttempts,
+          status: locked ? OtpStatus.LOCKED : OtpStatus.PENDING,
+        },
+      });
+      if (locked) {
+        throw new TooManyRequestsError(
+          'Maximum OTP verification attempts exceeded. Please request a new OTP.'
+        );
+      }
+      const remaining = challenge.maxAttempts - nextAttempts;
+      throw new BadRequestError(`Invalid OTP code. ${remaining} attempt(s) remaining.`);
+    }
+
+    return prisma.$transaction(async (tx) => {
+      const claimed = await tx.otpChallenge.updateMany({
+        where: {
+          id: challenge.id,
+          purpose: params.purpose,
+          target,
+          status: OtpStatus.PENDING,
+          consumedAt: null,
+          expiresAt: { gt: now },
+        },
+        data: {
+          status: OtpStatus.VERIFIED,
+          verifiedAt: now,
+          consumedAt: now,
+        },
+      });
+
+      if (claimed.count !== 1) {
+        throw new BadRequestError(
+          'This verification OTP has already been used or superseded. Please request a new OTP.'
+        );
+      }
+
+      return onVerifiedTx(tx, {
+        challengeId: challenge.id,
+        target,
+        verifiedAt: now,
+      });
+    });
+  }
 }
 
 export const otpService = new OtpService();
