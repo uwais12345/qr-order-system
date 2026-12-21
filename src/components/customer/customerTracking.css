@@ -51,3 +51,21 @@
 .tracking-empty button { color: #007a5e; padding: 0 16px; }
 @media (prefers-reduced-motion: reduce) { .tracking-step::after { transition: none !important; } }
 @media (max-height: 620px) { .tracking-view { gap: 8px; } .tracking-progress { padding-block: 4px; } .tracking-step { min-height: 40px; } .tracking-step:not(:last-child)::after { top: 31px; height: 18px; } }
+
+/* Compact status icons keep the tracking page readable on short screens. */
+.tracking-view { gap: 10px; }
+.tracking-progress { border-radius: 12px; padding: 4px 14px; }
+.tracking-step { min-height: 45px; }
+.tracking-marker { width: 32px; height: 32px; color: #8a99a8; border-color: #e8ecf0; background: #f7f8fa; transition: color 240ms ease, background-color 240ms ease, border-color 240ms ease, box-shadow 240ms ease; }
+.tracking-step:not(:last-child)::after { left: 15px; top: 37px; height: 17px; }
+.is-complete .tracking-marker { color: #007a5e; background: #eaf5f0; border-color: #d3eadf; }
+.is-current .tracking-marker { color: #fff; background: #007a5e; border-color: #007a5e; box-shadow: 0 0 0 4px #e8f5ef; }
+.tracking-step-label { transition: color 240ms ease; }
+@media (prefers-reduced-motion: no-preference) {
+  .tracking-view { animation: tracking-enter 260ms ease-out both; }
+  .tracking-step.is-current .tracking-marker { animation: tracking-current 420ms cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes tracking-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes tracking-current { from { transform: scale(.88); } to { transform: scale(1); } }
+}
+@media (prefers-reduced-motion: reduce) { .tracking-marker, .tracking-step-label { transition: none; } }
+@media (max-height: 620px) { .tracking-view { gap: 8px; } .tracking-step { min-height: 40px; } .tracking-step:not(:last-child)::after { top: 34px; height: 13px; } }

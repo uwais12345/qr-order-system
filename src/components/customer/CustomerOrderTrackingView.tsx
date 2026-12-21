@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronRight, Circle, ClipboardList, Volume2, VolumeX, X } from 'lucide-react';
+import { BellRing, ChefHat, ChevronRight, ClipboardCheck, ClipboardList, CookingPot, UtensilsCrossed, Volume2, VolumeX, X } from 'lucide-react';
 import { formatCustomerCancellationNotice, formatCurrency, formatOrderDisplayId } from '../../domain/serveqrLogic';
 import type { Order, Restaurant } from '../../domain/types';
 import type { PwaInstallGuide, PwaInstallStatus } from '../../hooks/usePwaInstall';
@@ -43,6 +43,8 @@ interface CustomerOrderTrackingViewProps {
     clearInstallError: () => void;
   };
 }
+
+const stageIcons = [ClipboardList, ClipboardCheck, CookingPot, BellRing, UtensilsCrossed] as const;
 
 export const CustomerOrderTrackingView: React.FC<CustomerOrderTrackingViewProps> = ({
   restaurant, currencySymbol, orders, selectedOrderId, onSelectOrder, confirmedOrder,
@@ -110,8 +112,9 @@ export const CustomerOrderTrackingView: React.FC<CustomerOrderTrackingViewProps>
               const completed = index < presentation.stepIndex || (presentation.stepIndex === CUSTOMER_PROGRESS_STAGES.length - 1 && index === presentation.stepIndex);
               const current = index === presentation.stepIndex && !completed;
               const time = formatTrackingTime(times[stage.backendStatus]);
+              const StageIcon = stageIcons[index] ?? ChefHat;
               return <li key={stage.backendStatus} className={`tracking-step ${completed ? 'is-complete' : current ? 'is-current' : ''}`} aria-current={current ? 'step' : undefined}>
-                <span className="tracking-marker" aria-hidden="true">{completed ? <Check size={14} strokeWidth={3} /> : <Circle size={current ? 10 : 9} fill={current ? 'currentColor' : 'none'} />}</span>
+                <span className="tracking-marker" aria-hidden="true"><StageIcon size={18} strokeWidth={1.8} /></span>
                 <span className="tracking-step-label">{stage.shortLabel === 'Placed' ? 'Order placed' : stage.shortLabel}</span>
                 {time && <time className="tracking-time" dateTime={times[stage.backendStatus] ?? undefined}>{time}</time>}
               </li>;

@@ -1620,8 +1620,8 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
 
   return (
     <div
-      className={`min-h-screen bg-[#F7F9FC] flex flex-col ${
-        showStickyCartBar ? 'pb-32' : 'pb-20'
+      className={`min-h-[100dvh] bg-[#F7F9FC] flex flex-col ${
+        activeTab === 'orders' ? 'pb-[calc(56px+env(safe-area-inset-bottom,0px))]' : showStickyCartBar ? 'pb-32' : 'pb-20'
       }`}
     >
       {/* iOS-Inspired Live Order Update Notification Popup */}
@@ -1684,7 +1684,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-4 py-3.5 sm:py-4 space-y-3.5">
+      <main className={`flex-1 max-w-5xl w-full mx-auto px-3 sm:px-4 space-y-3.5 ${activeTab === 'orders' ? 'py-2 sm:py-4' : 'py-3.5 sm:py-4'}`}>
         <AnimatePresence mode="wait">
           <motion.div
             key={activeTab === 'search' || activeTab === 'categories' ? 'menu-group' : activeTab}

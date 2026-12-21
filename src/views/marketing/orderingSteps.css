@@ -79,6 +79,12 @@
 @media (max-width: 767px) {
   .ordering-steps-grid { grid-template-columns: minmax(0, 1fr); }
   .saas-design-scope .ordering-step, .ordering-step-visual { border-radius: 22px; }
+  .saas-design-scope .ordering-step { background: #25223a; border-color: #25223a; box-shadow: none; }
+  .saas-design-scope .ordering-step-visual { background: #39334f; border-color: #39334f; }
+  .saas-design-scope .ordering-step-visual--product img { border-color: #39334f; }
+  .saas-design-scope .ordering-step-label { color: #c3a9ff; }
+  .saas-design-scope .ordering-step h3 { color: #f5f1ff; }
+  .saas-design-scope .ordering-step-description { color: #d6cfe6; }
 }
 
 /* Restore the original alternating, side-by-side desktop presentation. */

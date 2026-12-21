@@ -244,6 +244,9 @@ test('CustomerOrderTrackingView displays skeleton only on initial load and never
   assert.match(liveHtml, /Payment paid/);
   assert.match(liveHtml, /aria-label="Tracking details for Order 201"/);
   assert.match(liveHtml, /<select/);
+  assert.match(liveHtml, /lucide-cooking-pot/);
+  assert.match(liveHtml, /lucide-bell-ring/);
+  assert.match(liveHtml, /lucide-utensils-crossed/);
 
   for (const [status, backendStatus, expectedLabel] of [
     ['Pending', 'PENDING', 'Order placed'], ['Accepted', 'ACCEPTED', 'Accepted'],
