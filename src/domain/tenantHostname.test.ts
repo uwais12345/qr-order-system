@@ -16,3 +16,12 @@ test('new QR URL preserves the existing signed QR parameters', () => {
   assert.equal(url.searchParams.get('token'), 'example');
   assert.equal(url.searchParams.get('branch'), 'b1');
 });
+
+test('XYZ Hotel QR uses the hyphenated tenant host', () => {
+  const url = new URL(resolveRestaurantQrUrl('https://buffetqr.in', 'xyz-hotel', '/menu/xyz-hotel?table=T01&token=example&branch=b1'));
+  assert.equal(url.hostname, 'xyz-hotel.buffetqr.in');
+  assert.equal(restaurantSlugFromHostname(url.hostname), 'xyz-hotel');
+  assert.equal(url.pathname, '/table/T01');
+  assert.equal(url.searchParams.get('token'), 'example');
+  assert.equal(url.searchParams.get('branch'), 'b1');
+});

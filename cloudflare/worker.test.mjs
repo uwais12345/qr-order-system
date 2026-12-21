@@ -92,23 +92,25 @@ test('application opt-in does not enable other hosts, methods or arbitrary paths
 
 test('XYZ Hotel pilot serves only customer routes and assets when enabled', async () => {
   const config = { ...env, FULL_APP_ENABLED: 'true' };
-  assert.equal((await request('https://xyzhotel.buffetqr.in/menu')).status, 404);
-  for (const path of ['/', '/menu', '/table/T01?token=test', '/assets/app.js']) {
-    const response = await request('https://xyzhotel.buffetqr.in' + path, 'GET', config);
-    assert.equal(response.status, 200, path);
-    assert.equal(response.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+  for (const host of ['xyzhotel.buffetqr.in', 'xyz-hotel.buffetqr.in']) {
+    assert.equal((await request(`https://${host}/menu`)).status, 404);
+    for (const path of ['/', '/menu', '/table/T01?token=test', '/assets/app.js']) {
+      const response = await request(`https://${host}${path}`, 'GET', config);
+      assert.equal(response.status, 200, `${host}${path}`);
+      assert.equal(response.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+    }
+    for (const path of ['/super-admin', '/restaurant/login', '/login', '/billing', '/index.html', '/sitemap.xml', '/table/T01/extra']) {
+      assert.equal((await request(`https://${host}${path}`, 'GET', config)).status, 404, `${host}${path}`);
+    }
+    assert.equal((await request(`https://${host}/table/T01`, 'HEAD', config)).status, 200);
+    assert.equal((await request(`https://${host}/table/T01`, 'POST', config)).status, 405);
   }
-  for (const path of ['/super-admin', '/restaurant/login', '/login', '/billing', '/index.html', '/sitemap.xml', '/table/T01/extra']) {
-    assert.equal((await request('https://xyzhotel.buffetqr.in' + path, 'GET', config)).status, 404, path);
-  }
-  assert.equal((await request('https://xyzhotel.buffetqr.in/table/T01', 'HEAD', config)).status, 200);
-  assert.equal((await request('https://xyzhotel.buffetqr.in/table/T01', 'POST', config)).status, 405);
   assert.equal((await request('https://otherhotel.buffetqr.in/menu', 'GET', config)).status, 404);
   assert.equal((await request('https://buffetqr.in/table/T01', 'GET', config)).status, 404);
 });
 
 test('XYZ Hotel pilot loads the app shell without forwarding signed QR tokens to assets', async () => {
-  const req = new Request('https://xyzhotel.buffetqr.in/table/T01?token=signed-test-token&branch=test');
+  const req = new Request('https://xyz-hotel.buffetqr.in/table/T01?token=signed-test-token&branch=test');
   let forwarded;
   const response = await worker.fetch(req, { ...env, FULL_APP_ENABLED: 'true', ASSETS: { fetch: async (request) => {
     forwarded = request;
