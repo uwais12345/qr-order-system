@@ -14,6 +14,8 @@
 @media (max-width: 767px) {
   .how-prepare-grid { grid-template-columns: minmax(0, 1fr); gap: 28px; }
   .how-page .ordering-steps { width: 90%; }
+  .saas-design-scope .how-page .ordering-step .ordering-step-label { color: #c3a9ff; }
+  .saas-design-scope .how-page .ordering-step .ordering-step-description { color: #d6cfe6; }
 }
 @media (min-width: 768px) {
   .saas-design-scope .how-page .ordering-step .ordering-step-description { color: #555; font-size: 15px; }
