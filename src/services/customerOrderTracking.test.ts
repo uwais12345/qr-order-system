@@ -196,7 +196,7 @@ test('processCustomerRealtimeOrderEvent updates matching order, isolates others,
   assert.ok(res.notification);
   assert.equal(res.notification.orderId, 'ord-1');
   assert.equal(res.notification.orderDisplayId, 'Order 101');
-  assert.equal(res.notification.title, 'Preparing your food');
+  assert.equal(res.notification.title, 'Your food is being prepared');
 });
 
 test('processCustomerRealtimeOrderEvent blocks duplicates, unchanged status, invalid status, out-of-order timestamps, regressions, and foreign orders', () => {
@@ -396,6 +396,6 @@ test('buildOrderStatusNotification skips AWAITING_PAYMENT and produces customer-
   );
   const readyNotif = buildOrderStatusNotification(order, 'READY', '2026-12-08T10:10:00.000Z');
   assert.ok(readyNotif);
-  assert.equal(readyNotif.title, 'Order is ready!');
+  assert.equal(readyNotif.title, 'Your order is ready');
   assert.equal(readyNotif.orderDisplayId, 'Order 101');
 });
