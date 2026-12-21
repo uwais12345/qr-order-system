@@ -9,6 +9,21 @@ assert.ok(tour.length > 12 && tour.subarray(4, 8).toString() === 'ftyp', 'Produc
 const titles = new Set();
 const descriptions = new Set();
 assert.match(robots,/Sitemap: https:\/\/buffetqr\.in\/sitemap\.xml/);
+// Google applies robots rules by path prefix, with $ matching the end of a URL.
+const rules = [...robots.matchAll(/^(Allow|Disallow):\s*(\S+)\s*$/gm)].map(([, action, pattern]) => {
+  const anchored = pattern.endsWith('$');
+  const prefix = anchored ? pattern.slice(0, -1) : pattern;
+  return {action, prefix, anchored};
+});
+function isCrawlAllowed(path) {
+  const matches = rules.filter(({prefix, anchored}) => anchored ? path === prefix : path.startsWith(prefix));
+  matches.sort((a, b) => b.prefix.length - a.prefix.length || (a.action === 'Allow' ? -1 : 1));
+  return matches.length === 0 || matches[0].action === 'Allow';
+}
+for (const path of paths) assert.ok(isCrawlAllowed(path), 'Public page blocked in robots.txt: ' + path);
+for (const path of ['/restaurant', '/restaurant/login', '/restaurant/dashboard']) {
+  assert.equal(isCrawlAllowed(path), false, 'Restaurant workspace should remain disallowed: ' + path);
+}
 for (const path of paths) {
   const html = readFileSync(join('dist', path.slice(1), 'index.html'),'utf8');
   assert.ok(html.includes('rel="canonical" href="https://buffetqr.in' + path + '"'), path);
