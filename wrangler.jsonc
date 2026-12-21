@@ -3,7 +3,10 @@
   "compatibility_date": "2026-12-18",
   "main": "cloudflare/worker.mjs",
   "workers_dev": true,
-  "vars": { "PREFLIGHT_HOST": "" },
+  "vars": {
+    "PREFLIGHT_HOST": "",
+    "FULL_APP_ENABLED": "true"
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

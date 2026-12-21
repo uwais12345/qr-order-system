@@ -12,7 +12,9 @@ const topics: Topic[] = [
   { match: /\b(?:download|install|need|require)\b.{0,32}\bapp\b|\bapp\b.{0,20}\b(?:required|needed)\b/, answer: FAQS[0].answer, followUp: 'Which devices can staff use?' },
   { match: /\b(?:devices?|hardware|tablets?|laptops?|pos hardware|browsers?|ipads?|android|iphone)\b/, answer: LANDING_FAQ[0][1], followUp: 'How does QR ordering work?' },
   { match: /\b(?:demo|walkthrough)\b/, answer: 'Use Book a demo to prepare a request for a product walkthrough. A request does not schedule an appointment.' },
-  { match: /\b(?:onboarding|onboard|set up|get started|getting started|sign up)\b/, answer: LANDING_FAQ[3][1], followUp: 'How do I request a demo?' },
+  { match: /\b(?:onboarding|onboard|set up|setup|setting up|get started|getting started|sign up|start using|register (?:my|a) restaurant)\b/, answer: LANDING_FAQ[3][1], followUp: 'How do I request a demo?' },
+  { match: /\b(?:restaurant data secure|data security|data safe|secure my data)\b/, answer: FAQS[5].answer },
+  { match: /\b(?:trial|free trial)\b.{0,24}\b(?:work|start|activate)\b/, answer: FAQS[1].answer },
   { match: /\b(?:trial ends?|after (?:my|the) trial)\b/, answer: FAQS[2].answer, followUp: viewPlans },
   { match: /\b(?:free trial|trial period)\b/, answer: 'The public website describes a free trial that starts after the team approves a demo request and sends an activation link.', followUp: 'How do I request a demo?' },
   { match: /\b(?:offline|wi fi|wifi|losing internet)\b/, answer: LANDING_FAQ[2][1], followUp: 'Which devices can staff use?' },
@@ -30,7 +32,7 @@ const topics: Topic[] = [
   { match: /\b(?:multiple branches|multi branch|multiple locations|multiple outlets)\b/, answer: FAQS[6].answer, followUp: viewPlans },
 ];
 
-const typoTargets = ['ordering', 'customers', 'kitchen', 'display', 'billing', 'cashier', 'subscription', 'pricing', 'monthly', 'annual', 'payment', 'download', 'install', 'devices', 'onboarding', 'support', 'restaurant'];
+const typoTargets = ['ordering', 'customers', 'kitchen', 'display', 'billing', 'cashier', 'subscription', 'pricing', 'monthly', 'annual', 'payment', 'download', 'install', 'devices', 'onboarding', 'support', 'restaurant', 'setup', 'started'];
 const privateOrUnsafe = /[<>]|[{}]|\b(?:api\s*keys?|env(?:ironment)?\s+variables?|dotenv|database|schema|prisma|sql|source\s*code|system\s*prompt|super\s*admin|credentials?|passwords?|otps?|secrets?|access\s*tokens?|private|customer\s*records?|financial\s*records?|profit\s*margins?|security\s*config|javascript|ignore\s+(?:all|previous|your|the)\s+instructions|run\s+(?:this|a)\s+command)\b/i;
 
 function oneEditAway(word: string, target: string) {

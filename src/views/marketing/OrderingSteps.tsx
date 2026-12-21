@@ -21,7 +21,7 @@ const steps = [
     description: 'Guests can browse, customize dishes, add notes, and place orders immediately from their phone.',
     image: marketingImages.qrcodescan,
     alt: 'A guest scanning a restaurant table QR code with a phone',
-    width: 1402, height: 1122,
+    width: 1600, height: 900,
   },
   {
     title: 'Orders go live to your Kitchen Display (KDS) & Cashier.',

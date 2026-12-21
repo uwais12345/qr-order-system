@@ -1,6 +1,8 @@
 const marketingHosts = new Set(['buffetqr.in', 'www.buffetqr.in']);
 const preflightPattern = /^buffetqr\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/;
 const pages = new Set(['/', '/features', '/how-it-works', '/pricing', '/about', '/contact', '/privacy']);
+// Explicit opt-in for the application release. Marketing stays the default.
+const appPath = /^\/(?:login|restaurant|super-admin|book-demo|activate-account|subscription|subscription-expired|payment-success|payment-failed)(?:\/|$)/;
 const resources = new Set(['/robots.txt', '/sitemap.xml', '/favicon.ico', '/mark.svg', '/mark-light.svg', '/index.html', '/social-preview.png', '/manifest.webmanifest', '/sw.js', '/offline.html']);
 
 export default {
@@ -14,7 +16,8 @@ export default {
     const path = url.pathname;
     const normalized = path === '/' ? '/' : path.replace(/\/$/, '');
     const asset = resources.has(path) || /^\/(?:assets|src\/assets|icons|images|img)\//.test(path) || /^\/(?:workbox-[\w-]+\.js)$/.test(path);
-    if (!pages.has(normalized) && !asset) return new Response('Not found', { status: 404, headers: { 'X-Robots-Tag': 'noindex' } });
+    const application = env.FULL_APP_ENABLED === 'true' && marketingHosts.has(host) && appPath.test(normalized);
+    if (!pages.has(normalized) && !asset && !application) return new Response('Not found', { status: 404, headers: { 'X-Robots-Tag': 'noindex' } });
     if (host === 'www.buffetqr.in' || (pages.has(normalized) && path !== normalized)) {
       url.hostname = preflight ? host : 'buffetqr.in';
       url.pathname = normalized;
@@ -23,6 +26,7 @@ export default {
     const response = await env.ASSETS.fetch(request);
     const headers = new Headers(response.headers);
     if (preflight) headers.set('X-Robots-Tag', 'noindex, nofollow');
+    if (application) headers.set('X-Robots-Tag', 'noindex, nofollow');
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
 };

@@ -19,6 +19,7 @@ import {
 } from './MarketingSections';
 import { usePageMeta } from './usePageMeta';
 import { AboutPage } from './AboutPage';
+import { ContactPage } from './ContactPage';
 import { FeaturesPage } from './FeaturesPage';
 import { PricingPage } from './PricingPage';
 import { PrivacyPage } from './PrivacyPage';
@@ -63,6 +64,8 @@ const MarketingPages: React.FC<MarketingSiteProps> = ({ page, pathname, onNaviga
   const content =
     page === 'home' ? (
       <SaasDesignLanding page="/" onNavigate={onNavigate} />
+    ) : page === 'contact' && !marketingOnly ? (
+      <LandingShell page="/contact" onNavigate={onNavigate}><ContactPage /></LandingShell>
     ) : page === 'about' ? (
       <LandingShell page="/about" onNavigate={onNavigate}><AboutPage /></LandingShell>
     ) : page === 'features' ? (
@@ -85,12 +88,6 @@ const MarketingPages: React.FC<MarketingSiteProps> = ({ page, pathname, onNaviga
             <HowItWorksSection asPageHeading />
             <FaqSection />
             <FinalCtaSection onNavigate={onNavigate} />
-          </>
-        )}
-        {page === 'contact' && (
-          <>
-            <ContactSection onNavigate={onNavigate} asPageHeading />
-            <FaqSection />
           </>
         )}
       </MarketingLayout>

@@ -17,6 +17,12 @@
   line-height: 1.65;
 }
 
+.saas-design-scope .about-page p:not(.about-eyebrow),
+.saas-design-scope .about-values dd {
+  text-align: justify;
+  text-align-last: left;
+}
+
 .saas-design-scope .about-hero {
   padding: clamp(50px, 7vw, 96px) 0 clamp(46px, 6vw, 84px);
 }
