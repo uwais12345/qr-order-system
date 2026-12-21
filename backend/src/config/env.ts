@@ -121,7 +121,7 @@ const envSchema = z
     TWILIO_AUTH_TOKEN: z.string().trim().optional().default(''),
     TWILIO_FROM_NUMBER: z.string().trim().optional().default(''),
     RESEND_API_KEY: z.string().trim().optional().default(''),
-    OTP_EMAIL_FROM: z.string().trim().optional().default('ServeQR <noreply@serveqr.app>'),
+    OTP_EMAIL_FROM: z.string().trim().optional().default('Buffet QR <noreply@buffetqr.in>'),
     ENABLE_PUBLIC_DEMO_QRS: z.enum(['true', 'false']).optional().default('false'),
     DEMO_QR_SLUGS: z.string().trim().optional().default('abc-restaurant'),
     ENABLE_CUSTOMER_ONLINE_PAYMENTS: z.enum(['true', 'false']).optional().default('false'),

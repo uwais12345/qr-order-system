@@ -66,6 +66,7 @@ const {
     if (Object.prototype.hasOwnProperty.call(where, 'consumedAt') && where.consumedAt === null) {
       if (row.consumedAt !== null) return false;
     }
+    if (where.expiresAt?.gt && !(row.expiresAt > where.expiresAt.gt)) return false;
     return true;
   };
 
@@ -266,7 +267,15 @@ vi.mock('../../src/config/prisma.js', () => ({
     restaurant: txClient.restaurant,
     subscriptionPlan: txClient.subscriptionPlan,
     auditLog: txClient.auditLog,
-    $transaction: vi.fn(async (cb: any) => cb(txClient)),
+    $transaction: vi.fn(async (cb: any) => {
+      const snapshot = challenges.map((c) => ({ ...c }));
+      try {
+        return await cb(txClient);
+      } catch (err) {
+        challenges.splice(0, challenges.length, ...snapshot);
+        throw err;
+      }
+    }),
     $queryRaw: vi.fn(async () => [{ '?column?': 1 }]),
   },
 }));
@@ -470,6 +479,9 @@ describe('OTP Verification End-to-End Scenarios', () => {
   });
 
   it('requires Super Admin auth for onboarding email OTP and atomically prevents verificationId replay', async () => {
+    const emailSpy = vi
+      .spyOn(otpNotifier, 'sendEmailOtp')
+      .mockImplementation(async (_email, code) => ({ provider: 'console', devOtp: code }));
     const unauthorized = await request(app)
       .post('/api/v1/super-admin/otp/email/send')
       .set('Authorization', `Bearer ${staffToken}`)
@@ -480,6 +492,7 @@ describe('OTP Verification End-to-End Scenarios', () => {
       .post('/api/v1/super-admin/otp/email/send')
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({ email: 'Priya@GreenLeaf.in' });
+    emailSpy.mockRestore();
     expect(sendRes.status).toBe(200);
     expect(sendRes.body.data.devOtp).toMatch(/^\d{6}$/);
 
@@ -621,6 +634,86 @@ describe('OTP Verification End-to-End Scenarios', () => {
     expect(changedOk.status).toBe(200);
     expect(await verifyPassword('FinalPassword#22', updatedUser.passwordHash)).toBe(true);
     expect(auditLogs.some((l) => l.action === 'PASSWORD_CHANGED')).toBe(true);
+  });
+
+  it('prevents enumeration when email provider fails, persists lockout attempts, and handles concurrent & rollback reset safely', async () => {
+    // 1. Provider failure on active account still returns identical enumeration-safe 200 response
+    const failSpy = vi
+      .spyOn(otpNotifier, 'sendEmailOtp')
+      .mockRejectedValueOnce(new Error('Resend 502 gateway error'));
+    const failKnownRes = await request(app)
+      .post('/api/v1/auth/password-reset/request')
+      .send({ email: 'owner@abc.in' });
+    const unknownRes = await request(app)
+      .post('/api/v1/auth/password-reset/request')
+      .send({ email: 'missing@abc.in' });
+    expect(failKnownRes.status).toBe(200);
+    expect(failKnownRes.body.data).toEqual(unknownRes.body.data);
+    failSpy.mockRestore();
+
+    // Clear challenge from failed dispatch so cooldown doesn't block next test step
+    challenges.length = 0;
+
+    // 2. Resend invalidates previous OTP, and 5 wrong attempts lock the new OTP
+    const emailSpy = vi
+      .spyOn(otpNotifier, 'sendEmailOtp')
+      .mockImplementation(async () => ({ provider: 'resend' }));
+    await request(app).post('/api/v1/auth/password-reset/request').send({ email: 'owner@abc.in' });
+    const firstCode = emailSpy.mock.calls[0][1];
+
+    // Simulate cooldown elapsed so resend issues a new OTP and supersedes the first
+    challenges[0].lastSentAt = new Date(Date.now() - 31_000);
+    await request(app).post('/api/v1/auth/password-reset/request').send({ email: 'owner@abc.in' });
+    const secondCode = emailSpy.mock.calls[1][1];
+    expect(challenges[0].status).toBe('SUPERSEDED');
+
+    // Old OTP is rejected even though it was previously valid
+    const oldOtpRes = await request(app)
+      .post('/api/v1/auth/password-reset/confirm')
+      .send({ email: 'owner@abc.in', code: firstCode, newPassword: 'NewPassword#111' });
+    expect(oldOtpRes.status).toBe(400);
+
+    // 3. Transient DB error during reset keeps OTP PENDING (does not strand in VERIFIED)
+    const userUpdateSpy = vi
+      .spyOn(txClient.user, 'update')
+      .mockRejectedValueOnce(new Error('Transient DB error'));
+    const failedTxRes = await request(app)
+      .post('/api/v1/auth/password-reset/confirm')
+      .send({ email: 'owner@abc.in', code: secondCode, newPassword: 'NewPassword#111' });
+    expect(failedTxRes.status).toBe(500);
+    expect(challenges[1].status).toBe('PENDING');
+    expect(challenges[1].consumedAt).toBeNull();
+    userUpdateSpy.mockRestore();
+
+    // 4. Concurrent valid confirmPasswordReset requests: strictly 1 succeeds, 1 is rejected
+    const [r1, r2] = await Promise.all([
+      request(app)
+        .post('/api/v1/auth/password-reset/confirm')
+        .send({ email: 'owner@abc.in', code: secondCode, newPassword: 'ConcurrentPass#1' }),
+      request(app)
+        .post('/api/v1/auth/password-reset/confirm')
+        .send({ email: 'owner@abc.in', code: secondCode, newPassword: 'ConcurrentPass#2' }),
+    ]);
+    const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([200, 400]);
+
+    // 5. Failed-attempt counter & 5-attempt lockout persist cleanly
+    challenges.length = 0;
+    await request(app).post('/api/v1/auth/password-reset/request').send({ email: 'owner@abc.in' });
+    const thirdCode = emailSpy.mock.calls[2][1];
+    const wrongCode = thirdCode === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 4; i += 1) {
+      const wrongRes = await request(app)
+        .post('/api/v1/auth/password-reset/confirm')
+        .send({ email: 'owner@abc.in', code: wrongCode, newPassword: 'LockoutPass#1' });
+      expect(wrongRes.status).toBe(400);
+    }
+    const fifthRes = await request(app)
+      .post('/api/v1/auth/password-reset/confirm')
+      .send({ email: 'owner@abc.in', code: wrongCode, newPassword: 'LockoutPass#1' });
+    expect(fifthRes.status).toBe(429);
+    expect(challenges[0].status).toBe('LOCKED');
+    emailSpy.mockRestore();
   });
 });
 
