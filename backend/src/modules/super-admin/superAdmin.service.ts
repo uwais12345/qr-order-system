@@ -783,6 +783,17 @@ export class SuperAdminService {
       throw new NotFoundError('Restaurant not found');
     }
 
+    const slugChanged = input.slug !== undefined && input.slug !== existing.slug;
+    if (slugChanged) {
+      if (!input.confirmSlugChange) {
+        throw new ConflictError('Confirm the URL change before saving. Existing links and QR codes may stop working.');
+      }
+      const occupiedSlug = await prisma.restaurant.findUnique({ where: { slug: input.slug } });
+      if (occupiedSlug) {
+        throw new ConflictError('This restaurant URL is already in use.');
+      }
+    }
+
     const nextAccountStatus =
       input.accountStatus ??
       (input.status ? (input.status === RestaurantStatus.ACTIVE ? 'ACTIVE' : 'INACTIVE') : undefined);
@@ -822,6 +833,7 @@ export class SuperAdminService {
         where: { id: restaurantId },
         data: {
           ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(slugChanged ? { slug: input.slug } : {}),
           ...(input.logoUrl !== undefined ? { logoUrl: input.logoUrl } : {}),
           ...(input.businessType !== undefined ? { businessType: input.businessType } : {}),
           ...(input.contactEmail !== undefined ? { contactEmail: input.contactEmail } : {}),
@@ -922,6 +934,7 @@ export class SuperAdminService {
           previousStatus: existing.status,
           newStatus: updatedRestaurant.status,
           accountStatus: updatedRestaurant.accountStatus,
+          ...(slugChanged ? { previousSlug: existing.slug, newSlug: updatedRestaurant.slug } : {}),
           changes: input as Prisma.InputJsonValue,
         },
       });

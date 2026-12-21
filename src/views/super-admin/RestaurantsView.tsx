@@ -13,6 +13,7 @@ import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
 import { StatusLabel } from '../../components/StatusText';
 import { useConfirm } from '../../components/common/ConfirmDialog';
 import { SuperAdminLogoField } from './SuperAdminLogoField';
+import { restaurantSlugFromHostname } from '../../domain/tenantHostname';
 
 interface RestaurantsViewProps {
   onOpenAddRestaurant: () => void;
@@ -112,6 +113,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
   const [busyRestaurantId, setBusyRestaurantId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({
     name: '',
+    slug: '',
     logoImageUrl: undefined as string | undefined,
     ownerName: '',
     ownerEmail: '',
@@ -168,6 +170,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
     setEditingRestaurant(rest);
     setEditForm({
       name: rest.name,
+      slug: rest.slug,
       logoImageUrl: rest.logoImageUrl,
       ownerName: rest.ownerName,
       ownerEmail: rest.ownerEmail,
@@ -193,11 +196,28 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRestaurant || !editForm.name.trim() || editSaving) return;
+    const { slug: rawSlug, ...profile } = editForm;
+    const slug = rawSlug.trim();
+    if (restaurantSlugFromHostname(`${slug}.buffetqr.in`) !== slug) {
+      setEditError('Enter a valid, non-reserved URL name using lowercase letters, numbers or hyphens.');
+      return;
+    }
+    const slugChanged = slug !== editingRestaurant.slug;
+    if (slugChanged) {
+      const approved = await confirm({
+        title: 'Change restaurant URL?',
+        description: `Change ${editingRestaurant.slug}.buffetqr.in to ${slug}.buffetqr.in? Existing links and printed QR codes may stop working and need to be replaced.`,
+        variant: 'warning',
+        confirmLabel: 'Change URL',
+      });
+      if (!approved) return;
+    }
     setEditSaving(true);
     setEditError(null);
     try {
       const res = await updateRestaurantProfile(editingRestaurant.id, {
-        ...editForm,
+        ...profile,
+        ...(slugChanged ? { slug } : {}),
         logoImageUrl: editForm.logoImageUrl ?? '',
       });
       if (!res.ok) {
@@ -666,6 +686,24 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                     onChange={(e) => setEditForm({ ...editForm, city: e.target.value })}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="edit-r-slug" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Customer URL name
+                  </label>
+                  <div className="flex items-center gap-2 text-sm text-slate-600">
+                    <input
+                      id="edit-r-slug"
+                      type="text"
+                      required
+                      maxLength={63}
+                      value={editForm.slug}
+                      onChange={(e) => setEditForm({ ...editForm, slug: e.target.value.toLowerCase() })}
+                      className="min-w-0 flex-1 px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                    <span>.buffetqr.in</span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">Changing this may invalidate existing links and QR codes.</p>
                 </div>
                 <div>
                   <label htmlFor="edit-r-owner" className="block text-xs font-semibold text-slate-700 mb-1">

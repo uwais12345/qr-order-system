@@ -10,6 +10,8 @@ try {
   const { SEO_PAGES, renderHead, SITE_URL } = await server.ssrLoadModule('/src/views/marketing/seo.ts');
   const { MotionConfig } = await server.ssrLoadModule('motion/react');
   const template = await readFile('dist/index.html', 'utf8');
+  // Tenant pages need the application shell without the marketing prerender.
+  await writeFile('dist/tenant-shell.html', template);
   for (const [page, meta] of Object.entries(SEO_PAGES)) {
     const markup = renderToString(React.createElement(MotionConfig, { reducedMotion: 'always' },
       React.createElement(MarketingSite, { page, pathname: meta.path, onNavigate() {} })));

@@ -258,6 +258,7 @@ interface ServeQRContextValue {
       Pick<
         Restaurant,
         | 'name'
+        | 'slug'
         | 'logoImageUrl'
         | 'businessType'
         | 'email'
@@ -1787,6 +1788,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         Pick<
           Restaurant,
           | 'name'
+          | 'slug'
           | 'logoImageUrl'
           | 'businessType'
           | 'email'
@@ -1840,6 +1842,10 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (auth.superAdminLoggedIn) {
           const payload: Record<string, unknown> = {};
           if (updates.name?.trim()) payload.name = updates.name.trim();
+          if (updates.slug !== undefined) {
+            payload.slug = updates.slug;
+            payload.confirmSlugChange = true;
+          }
           if (updates.logoImageUrl !== undefined) {
             payload.logoUrl = updates.logoImageUrl?.trim() ? updates.logoImageUrl.trim() : null;
           }
@@ -1861,8 +1867,11 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
           }
           if (Object.keys(payload).length > 0) {
             try {
-              await serveqrApi.superAdmin.updateRestaurant(restaurantId, payload);
+              const updated = await serveqrApi.superAdmin.updateRestaurant(restaurantId, payload);
               await refreshFromBackend();
+              if (updates.slug !== undefined && updated?.slug !== updates.slug) {
+                return { ok: false, error: 'The backend has not confirmed the URL change. Check the deployed backend version.' };
+              }
               return { ok: true };
             } catch (err) {
               const msg = getFriendlyStoreError(err, 'Failed to save restaurant profile.');
