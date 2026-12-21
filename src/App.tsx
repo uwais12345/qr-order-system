@@ -268,6 +268,7 @@ function MarketingOnlyApp() {
     </div></main>;
   }
   return <MotionConfig reducedMotion="user"><AppErrorBoundary>
+    <MarketingAnalytics pathname={path} />
     <MarketingSite page={page} pathname={path} onNavigate={to => window.location.assign(to)} />
   </AppErrorBoundary></MotionConfig>;
 }

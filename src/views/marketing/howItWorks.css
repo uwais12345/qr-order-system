@@ -1,0 +1,20 @@
+.how-page .ordering-steps { border-top: 1px solid #dbe3df; }
+.saas-design-scope .how-page .ordering-step .ordering-step-label { margin: 0 0 10px; color: #c3a9ff; font-size: 12px; font-weight: 700; line-height: 1.5; }
+.saas-design-scope .how-page .ordering-step .ordering-step-description { color: #d6cfe6; font-size: 16px; line-height: 1.55; }
+.how-prepare { padding-block: clamp(40px, 6vw, 80px); border-top: 1px solid #dbe3df; }
+.how-prepare-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin-top: 32px; }
+.saas-design-scope .how-page .how-prepare h3 { font-size: 19px; line-height: 1.4; letter-spacing: -.02em; font-weight: 600; margin: 0 0 12px; }
+.saas-design-scope .how-page p:not(.about-eyebrow) { text-align: left; }
+.how-questions { max-width: 820px; padding-block: 24px 72px; }
+.how-questions h2 { margin-bottom: 24px; }
+.how-questions details { border-bottom: 1px solid #dbe3df; padding: 22px 0; }
+.saas-design-scope .how-questions summary { display: list-item; font-weight: 600; font-size: 18px; line-height: 1.5; }
+.how-questions summary:focus-visible { outline: 2px solid #087f5b; outline-offset: 6px; }
+.saas-design-scope .how-questions details p { padding-top: 16px; font-size: 16px; }
+@media (max-width: 767px) {
+  .how-prepare-grid { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .how-page .ordering-steps { width: 90%; }
+}
+@media (min-width: 768px) {
+  .saas-design-scope .how-page .ordering-step .ordering-step-description { color: #555; font-size: 15px; }
+}
