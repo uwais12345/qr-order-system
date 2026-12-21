@@ -7,14 +7,16 @@ const steps = [
     description: 'Organize categories, add dish modifiers, and keep live stock synced so guests always see an app-like mobile menu.',
     image: marketingImages.menuStep1,
     alt: 'BuffetQR Menu Management showing dishes and categories',
-    width: 1609, height: 850,
+    productPreview: true,
+    width: 1400, height: 788,
   },
   {
     title: 'Generate and print your table QR codes.',
     description: 'Each QR code is uniquely mapped to one of your dining tables, counters, or ordering locations.',
     image: marketingImages.qrStep2,
     alt: 'BuffetQR QR Code Management with a table QR preview',
-    width: 1521, height: 871,
+    productPreview: true,
+    width: 1400, height: 794,
   },
   {
     title: 'Diners scan QR codes to open your ordering page.',
@@ -38,7 +40,7 @@ export function OrderingSteps() {
     <div className="ordering-steps-grid">
       {steps.map((step, index) => <article className="ordering-step" key={step.title}
         data-marketing-reveal style={{ '--step-delay': (index % 2) * 90 + 'ms' } as React.CSSProperties}>
-        <div className="ordering-step-visual">
+        <div className={`ordering-step-visual${step.productPreview ? ' ordering-step-visual--product' : ''}`}>
           <img {...step.image} alt={step.alt} width={step.width} height={step.height}
             loading="lazy" fetchPriority={index === 0 ? "auto" : "low"} decoding="async" />
         </div>

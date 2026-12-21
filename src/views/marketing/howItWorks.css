@@ -1,6 +1,6 @@
 .how-page .ordering-steps { border-top: 1px solid #dbe3df; }
-.saas-design-scope .how-page .ordering-step .ordering-step-label { margin: 0 0 10px; color: #c3a9ff; font-size: 12px; font-weight: 700; line-height: 1.5; }
-.saas-design-scope .how-page .ordering-step .ordering-step-description { color: #d6cfe6; font-size: 16px; line-height: 1.55; }
+.saas-design-scope .how-page .ordering-step .ordering-step-label { margin: 0 0 10px; color: #087f5b; font-size: 12px; font-weight: 700; line-height: 1.5; }
+.saas-design-scope .how-page .ordering-step .ordering-step-description { color: #4b5d53; font-size: 16px; line-height: 1.55; }
 .how-prepare { padding-block: clamp(40px, 6vw, 80px); border-top: 1px solid #dbe3df; }
 .how-prepare-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin-top: 32px; }
 .saas-design-scope .how-page .how-prepare h3 { font-size: 19px; line-height: 1.4; letter-spacing: -.02em; font-weight: 600; margin: 0 0 12px; }
