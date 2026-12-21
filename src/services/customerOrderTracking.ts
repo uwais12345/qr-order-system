@@ -334,10 +334,10 @@ export function buildOrderStatusNotification(
   const orderDisplayId = formatOrderDisplayId(order);
 
   const shortTitleByBackend: Record<string, string> = {
-    PENDING: 'Order received',
+    PENDING: 'Order placed successfully',
     ACCEPTED: 'Order accepted',
-    PREPARING: 'Preparing your food',
-    READY: 'Order is ready!',
+    PREPARING: 'Your food is being prepared',
+    READY: 'Your order is ready',
     SERVED: 'Order served',
     REJECTED: 'Order declined',
     CANCELLED: 'Order cancelled',

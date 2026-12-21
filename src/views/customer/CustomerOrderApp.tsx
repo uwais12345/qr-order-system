@@ -63,12 +63,14 @@ import {
   type NotificationQueueState,
 } from '../../components/customer/CustomerOrderNotificationBanner';
 import { CustomerOrderTrackingView } from '../../components/customer/CustomerOrderTrackingView';
+import '../../components/customer/customerTracking.css';
 import {
   CustomerPageSkeleton,
   MenuCategorySkeleton,
   MenuItemSkeleton,
 } from '../../components/customer/CustomerSkeletons';
 import {
+  buildOrderStatusNotification,
   createRealtimeTrackingState,
   processCustomerRealtimeOrderEvent,
   reconcileHydratedOrdersSnapshot,
@@ -752,6 +754,16 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     }
   }, [backendMode, mySessionOrders]);
 
+  const showOrderPlacedNotification = (order: Order) => {
+    const notification = buildOrderStatusNotification(order, 'PENDING', order.createdAt, `placed:${order.id}`);
+    if (!notification) return;
+    setNotificationQueue((previous) => enqueueOrderNotification(previous, {
+      ...notification,
+      title: 'Order placed successfully',
+    }));
+    void playOrderUpdateChime({ eventKey: notification.dedupeKey, muted: soundMutedRef.current });
+  };
+
   const confirmedOrder = confirmedOrderId
     ? mySessionOrders.find((o) => o.id === confirmedOrderId) ??
       state.orders.find((o) => o.id === confirmedOrderId) ??
@@ -1151,6 +1163,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
           setCheckoutErrors({});
     setPaymentCheckoutError(null);
           setShowDemoPaymentModal(false);
+          showOrderPlacedNotification(mappedOrder);
           setConfirmedOrderId(mappedOrder.id);
           setSelectedOrderId(mappedOrder.id);
           setActiveTab('orders');
@@ -1184,6 +1197,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     setCheckoutErrors({});
     setPaymentCheckoutError(null);
     setShowDemoPaymentModal(false);
+    showOrderPlacedNotification(placed);
     setConfirmedOrderId(placed.id);
     setSelectedOrderId(placed.id);
     setActiveTab('orders');
