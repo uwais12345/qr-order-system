@@ -133,7 +133,7 @@ export function Booking({ enquiryType = "Book a demo" }: { enquiryType?: "Book a
   const reducedMotion = useReducedMotion();
 
   return (
-    <form className={reference ? "demo-booking-sent" : undefined} onSubmit={async event => {
+    <form className={reference ? "demo-booking-sent" : undefined} aria-busy={sending} onSubmit={async event => {
       event.preventDefault();
       if (sending || reference) return;
       const form = event.currentTarget;
@@ -196,15 +196,17 @@ export function Booking({ enquiryType = "Book a demo" }: { enquiryType?: "Book a
             <label key={key}>
               {label}
               <input name={key} type={fields[key].input} autoComplete={autoComplete}
-                required maxLength={fields[key].max} disabled={sending}
+                required maxLength={fields[key].max} readOnly={sending}
                 placeholder={key === "phone" ? "+91 98765 43210" : undefined} />
             </label>
           ))}
-          {enquiryType === "Contact sales" && <label>Message (optional)<textarea name="message" rows={4} maxLength={2000} /></label>}
-          <button className="btn" disabled={sending} aria-busy={sending}>
+          {enquiryType === "Contact sales" && <label>Message (optional)<textarea name="message" rows={4} maxLength={2000} readOnly={sending} /></label>}
+          <button type="submit" className="btn" aria-disabled={sending} aria-busy={sending}>
             {sending ? "Sending…" : enquiryType === "Book a demo" ? "Send demo request" : "Send enquiry"} <ArrowRight size={17} />
           </button>
-          {error && <small role="alert">{error}</small>}
+          <small className="demo-form-status" role="status" aria-live="polite" aria-atomic="true">
+            {error || (sending ? "Sending your request. This may take a minute while our service wakes up." : "")}
+          </small>
           <small>{enquiryType === "Book a demo" ? "We’ll use your details to arrange your demo." : "We’ll use your details to respond to your enquiry."} <a href="/privacy"><u>Privacy Policy</u></a></small>
         </div>
       )}
