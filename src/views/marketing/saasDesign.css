@@ -403,6 +403,8 @@ body:has(dialog[open]) {
   background: white;
   border-top: 1px solid #e2e7e4;
 }
+.saas-design-scope .logo .brand-wordmark { display: block; width: 160px; height: auto; flex-shrink: 0; }
+.footer-wordmark img { display: block; width: 100%; height: auto; }
 .footer-inner {
   container-type: inline-size;
   padding-bottom: max(68px, calc(48px + env(safe-area-inset-bottom)));

@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import { UseCasesSection } from "./MarketingSections";
 import { OrderingSteps } from "./OrderingSteps";
+import { isSubPageRoute, landingDestination } from './marketingNavigation';
 import { PrivacyFooterLinks } from "./PrivacyFooterLinks";
 import { QrCodeDisplay } from "../../components/QrCodeDisplay";
 import "./saasDesignBase.css";
@@ -92,8 +93,7 @@ const features = [
 
 const logo = (
   <a className="logo" href="#top">
-    <img src="/mark.svg" width="34" height="34" alt="" />
-    BuffetQR
+    <img className="brand-wordmark" src="/images/buffetqr-logo.svg" width="160" height="34" alt="BuffetQR" />
   </a>
 );
 function CallbackForm() {
@@ -795,20 +795,8 @@ function PhoneMockup() {
   );
 }
 
-function isSubPageRoute(page: string) {
-  return page === "/about" || page === "/features" || page === "/pricing" || page === "/privacy" || page === "/contact";
-}
-
 const navigationPages = Object.entries(pages).filter(([key]) => key !== "contact");
 
-function landingDestination(key: string, page: string) {
-  if (key === "") return isSubPageRoute(page) ? "/" : "#top";
-  if (key === "company") return "/about";
-  if (key === "features") return "/features";
-  if (!isSubPageRoute(page)) return "#" + key;
-  if (key === "pricing") return "/pricing";
-  return "/#" + key;
-}
 
 function navigateLink(event: React.MouseEvent<HTMLAnchorElement>, navigate?: (path: string) => void) {
   const href = event.currentTarget.getAttribute("href");
@@ -916,7 +904,7 @@ function MobileNavigation({ page, onNavigate }: {
         } else {
           navigateLink(event, onNavigate);
         }
-      }}><img src="/mark.svg" width="34" height="34" alt="" />BuffetQR</a>
+      }}><img className="brand-wordmark" src="/images/buffetqr-logo.svg" width="160" height="34" alt="BuffetQR" /></a>
       <button
         ref={toggleButton}
         className="burger"
@@ -1019,7 +1007,7 @@ export function LandingShell({ page, onNavigate, children }: {
     <MotionConfig reducedMotion="user">
       <header>
         <div className="wrap bar">
-          {isSubPageRoute(page) ? <a className="logo" href="/" onClick={event => navigateLink(event, onNavigate)}><img src="/mark.svg" width="34" height="34" alt="" />BuffetQR</a> : logo}
+          {isSubPageRoute(page) ? <a className="logo" href="/" onClick={event => navigateLink(event, onNavigate)}><img className="brand-wordmark" src="/images/buffetqr-logo.svg" width="160" height="34" alt="BuffetQR" /></a> : logo}
           <nav>{nav}</nav>
           <div className="actions">
             {!marketingOnly && <a
@@ -1045,7 +1033,7 @@ export function LandingShell({ page, onNavigate, children }: {
         <div className="wrap footer-inner">
           <div className="footer-columns">
             <div>
-              {isSubPageRoute(page) ? <a className="logo" href="/" onClick={event => navigateLink(event, onNavigate)}><img src="/mark.svg" width="34" height="34" alt="" />BuffetQR</a> : logo}
+              {isSubPageRoute(page) ? <a className="logo" href="/" onClick={event => navigateLink(event, onNavigate)}><img className="brand-wordmark" src="/images/buffetqr-logo.svg" width="160" height="34" alt="BuffetQR" /></a> : logo}
               <p>
                 QR ordering, kitchen display
                 <br />
@@ -1057,7 +1045,13 @@ export function LandingShell({ page, onNavigate, children }: {
               <b>Platform</b>
               <a href={landingDestination("product", page)} onClick={event => navigateLink(event, onNavigate)}>Product overview</a>
               <a href="/features" aria-current={page === "/features" ? "page" : undefined} onClick={event => navigateLink(event, onNavigate)}>Features</a>
+              <a href="/qr-ordering-software-india" onClick={event => navigateLink(event, onNavigate)}>Restaurant ordering in India</a>
+              <a href="/restaurant-software-tamil-nadu" onClick={event => navigateLink(event, onNavigate)}>Tamil Nadu</a>
+              <a href="/restaurant-software-tirunelveli" onClick={event => navigateLink(event, onNavigate)}>Tirunelveli & nearby districts</a>
+              <a href="/hotel-restaurant-qr-ordering" onClick={event => navigateLink(event, onNavigate)}>Hotel dining</a>
+              <a href="/cinema-food-ordering" onClick={event => navigateLink(event, onNavigate)}>Cinema food counters</a>
               <a href={landingDestination("demo", page)}>Interactive demo</a>
+              <a href="/how-it-works" onClick={event => navigateLink(event, onNavigate)}>How it works</a>
               <a href={landingDestination("pricing", page)} onClick={event => navigateLink(event, onNavigate)}>Plans & pricing</a>
             </div>
             <div>
@@ -1072,7 +1066,7 @@ export function LandingShell({ page, onNavigate, children }: {
               <CallbackForm />
             </div>
           </div>
-          <div className="footer-wordmark" aria-hidden="true">BuffetQR</div>
+          <div className="footer-wordmark" aria-hidden="true"><img src="/images/buffetqr-logo.svg" width="2400" height="512" alt="" /></div>
         </div>
       </footer>
     </MotionConfig>

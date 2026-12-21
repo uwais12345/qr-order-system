@@ -1,4 +1,6 @@
-import { SEO_PAGES } from './seo';
+import { SEO_PAGES, marketStructuredData } from './seo';
+import { MARKET_PAGES, type MarketPage as MarketPageKey } from './marketPages';
+import { MarketPage } from './MarketPage';
 import { marketingOnly } from '../../config/frontendMode';
 import { PublicPlansProvider } from './PublicPlans';
 import { MarketingAssistant, useAssistant } from './MarketingAssistant';
@@ -7,16 +9,8 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { MarketingPage } from '../../domain/portalRoutes';
 import { getPageTransition } from './marketingMotion';
 import { MarketingMotionScope } from './MarketingMotionScope';
-import { MarketingLayout, type NavigateFn } from './MarketingLayout';
-import {
-  ContactSection,
-  FAQ_JSON_LD,
-  FaqSection,
-  FeaturesSection,
-  FinalCtaSection,
-  HowItWorksSection,
-  PricingSection,
-} from './MarketingSections';
+import type { NavigateFn } from './MarketingLayout';
+import { HowItWorksPage } from './HowItWorksPage';
 import { usePageMeta } from './usePageMeta';
 import { AboutPage } from './AboutPage';
 import { ContactPage } from './ContactPage';
@@ -53,19 +47,24 @@ const MarketingPages: React.FC<MarketingSiteProps> = ({ page, pathname, onNaviga
     else navigate(to, options);
   };
   const meta = PAGE_META[page];
+  const market = Object.prototype.hasOwnProperty.call(MARKET_PAGES, page) ? page as MarketPageKey : undefined;
   usePageMeta({
     ...meta,
-    jsonLd: page === 'home' ? ORGANIZATION_JSON_LD : page === 'pricing' || page === 'howItWorks' ? FAQ_JSON_LD : undefined,
+    jsonLd: market ? marketStructuredData(market) : page === 'home' ? ORGANIZATION_JSON_LD : undefined,
   });
 
   const reduced = useReducedMotion();
   const pageMotion = getPageTransition(reduced);
 
   const content =
-    page === 'home' ? (
+    market ? (
+      <LandingShell page={meta.path} onNavigate={onNavigate}><MarketPage page={market} /></LandingShell>
+    ) : page === 'home' ? (
       <SaasDesignLanding page="/" onNavigate={onNavigate} />
     ) : page === 'contact' && !marketingOnly ? (
       <LandingShell page="/contact" onNavigate={onNavigate}><ContactPage /></LandingShell>
+    ) : page === 'howItWorks' ? (
+      <LandingShell page="/how-it-works" onNavigate={onNavigate}><HowItWorksPage /></LandingShell>
     ) : page === 'about' ? (
       <LandingShell page="/about" onNavigate={onNavigate}><AboutPage /></LandingShell>
     ) : page === 'features' ? (
@@ -81,17 +80,7 @@ const MarketingPages: React.FC<MarketingSiteProps> = ({ page, pathname, onNaviga
           <p role="status">Online enquiries are temporarily unavailable. Please check back later.</p>
         </div></main>
       </LandingShell>
-    ) : (
-      <MarketingLayout pathname={pathname} onNavigate={onNavigate}>
-        {page === 'howItWorks' && (
-          <>
-            <HowItWorksSection asPageHeading />
-            <FaqSection />
-            <FinalCtaSection onNavigate={onNavigate} />
-          </>
-        )}
-      </MarketingLayout>
-    );
+    ) : null;
 
   return (
     <AnimatePresence mode="wait">

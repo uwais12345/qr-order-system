@@ -1,15 +1,30 @@
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync, statSync} from 'node:fs';
 import {join} from 'node:path';
-const paths = ['/', '/features', '/how-it-works', '/pricing', '/about', '/contact', '/privacy'];
+const paths = ['/', '/features', '/how-it-works', '/pricing', '/about', '/contact', '/privacy', '/qr-ordering-software-india', '/restaurant-software-tamil-nadu', '/restaurant-software-tirunelveli', '/hotel-restaurant-qr-ordering', '/cinema-food-ordering'];
 const sitemap = readFileSync('dist/sitemap.xml','utf8');
 const robots = readFileSync('dist/robots.txt','utf8');
+const tour = readFileSync('dist/tour.mp4');
+assert.ok(tour.length > 12 && tour.subarray(4, 8).toString() === 'ftyp', 'Product tour MP4 is included in the build');
+const titles = new Set();
+const descriptions = new Set();
 assert.match(robots,/Sitemap: https:\/\/buffetqr\.in\/sitemap\.xml/);
 for (const path of paths) {
   const html = readFileSync(join('dist', path.slice(1), 'index.html'),'utf8');
   assert.ok(html.includes('rel="canonical" href="https://buffetqr.in' + path + '"'), path);
   assert.equal((html.match(/<h1(?:\s|>)/g) || []).length, 1, path);
   assert.match(html, /property="og:image"/);
+  const title = html.match(/<title>(.*?)<\/title>/)?.[1];
+  const description = html.match(/<meta name="description" content="([^"]+)"/)?.[1];
+  assert.ok(title && !titles.has(title), 'Unique title for ' + path);
+  assert.ok(description && !descriptions.has(description), 'Unique description for ' + path);
+  titles.add(title); descriptions.add(description);
+  assert.doesNotMatch(html, /<meta name="robots" content="noindex/);
+  if (paths.indexOf(path) >= 7) {
+    assert.match(html, /BreadcrumbList/);
+    assert.ok(html.includes('href="/pricing"'), 'Useful internal links for ' + path);
+    assert.ok(html.includes('<h2>'), 'Rendered page content for ' + path);
+  }
   assert.ok(sitemap.includes('<loc>https://buffetqr.in' + path + '</loc>'));
 }
 assert.equal((sitemap.match(/<loc>/g) || []).length, paths.length);

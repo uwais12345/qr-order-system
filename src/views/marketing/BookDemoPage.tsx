@@ -3,7 +3,8 @@ import { motion } from 'motion/react';
 import { CalendarCheck2, CheckCircle2, Loader2, Mail, ShieldCheck, Sparkles } from 'lucide-react';
 import { ApiError, isBackendApiEnabled, serveqrApi } from '../../services/apiClient';
 import { reportMarketingLead } from '../../services/marketingAnalytics';
-import { MarketingLayout, MarketingLink, type NavigateFn } from './MarketingLayout';
+import { MarketingLink, type NavigateFn } from './MarketingLayout';
+import { PublicPageLayout } from './PublicPageLayout';
 import { RESTAURANT_TYPES } from './marketingContent';
 import { usePageMeta } from './usePageMeta';
 
@@ -184,7 +185,8 @@ export const BookDemoPage: React.FC<{ pathname: string; onNavigate: NavigateFn }
     errors[key] ? `demo-${key}-error` : hasHint ? `demo-${key}-hint` : undefined;
 
   return (
-    <MarketingLayout pathname={pathname} onNavigate={onNavigate}>
+    <PublicPageLayout page={pathname} onNavigate={onNavigate}>
+      <main id="main-content" className="demo-request-page">
       <section className="relative overflow-hidden bg-[#F7FAF9]">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(8,127,91,0.10),transparent_55%)]" />
         <div className="relative mx-auto grid max-w-7xl gap-12 px-4 py-14 sm:px-6 lg:grid-cols-5 lg:px-8 lg:py-20">
@@ -379,7 +381,8 @@ export const BookDemoPage: React.FC<{ pathname: string; onNavigate: NavigateFn }
           </motion.div>
         </div>
       </section>
-    </MarketingLayout>
+      </main>
+    </PublicPageLayout>
   );
 };
 
@@ -407,7 +410,8 @@ export const BookDemoSuccessPage: React.FC<{ pathname: string; onNavigate: Navig
   if (!submission) return null;
 
   return (
-    <MarketingLayout pathname={pathname} onNavigate={onNavigate}>
+    <PublicPageLayout page={pathname} onNavigate={onNavigate}>
+      <main id="main-content" className="demo-request-page">
       <section className="bg-[#F7FAF9] px-4 py-16 sm:py-24">
         <motion.div
           initial={{ opacity: 0, scale: 0.97 }}
@@ -450,6 +454,7 @@ export const BookDemoSuccessPage: React.FC<{ pathname: string; onNavigate: Navig
           </MarketingLink>
         </motion.div>
       </section>
-    </MarketingLayout>
+      </main>
+    </PublicPageLayout>
   );
 };

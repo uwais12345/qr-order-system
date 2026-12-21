@@ -1,6 +1,7 @@
 import React from 'react';
 import { Compass } from 'lucide-react';
-import { MarketingLayout, MarketingLink, PrimaryCta, type NavigateFn } from './MarketingLayout';
+import { MarketingLink, PrimaryCta, type NavigateFn } from './MarketingLayout';
+import { PublicPageLayout } from './PublicPageLayout';
 import { usePageMeta } from './usePageMeta';
 
 export const NotFoundPage: React.FC<{ pathname: string; onNavigate: NavigateFn }> = ({ pathname, onNavigate }) => {
@@ -13,7 +14,8 @@ export const NotFoundPage: React.FC<{ pathname: string; onNavigate: NavigateFn }
   const looksLikeQrLink = pathname.startsWith('/menu');
 
   return (
-    <MarketingLayout pathname={pathname} onNavigate={onNavigate}>
+    <PublicPageLayout page={pathname} onNavigate={onNavigate}>
+      <main id="main-content">
       <section className="px-4 py-24 text-center sm:py-32">
         <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50">
           <Compass className="h-8 w-8 text-[#087F5B]" aria-hidden="true" />
@@ -38,6 +40,7 @@ export const NotFoundPage: React.FC<{ pathname: string; onNavigate: NavigateFn }
           <PrimaryCta onNavigate={onNavigate} />
         </div>
       </section>
-    </MarketingLayout>
+      </main>
+    </PublicPageLayout>
   );
 };
