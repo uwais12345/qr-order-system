@@ -1,5 +1,5 @@
 const marketingHosts = new Set(['buffetqr.in', 'www.buffetqr.in']);
-const pilotHost = 'xyzhotel.buffetqr.in';
+const pilotHosts = new Set(['xyzhotel.buffetqr.in', 'xyz-hotel.buffetqr.in']);
 const preflightPattern = /^buffetqr\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/;
 const pages = new Set(['/', '/features', '/how-it-works', '/pricing', '/about', '/contact', '/privacy', '/qr-ordering-software-india', '/restaurant-software-tamil-nadu', '/restaurant-software-tirunelveli', '/hotel-restaurant-qr-ordering', '/cinema-food-ordering']);
 // Explicit opt-in for the application release. Marketing stays the default.
@@ -12,7 +12,7 @@ export default {
     const host = url.hostname.toLowerCase();
     const configuredHost = typeof env.PREFLIGHT_HOST === 'string' ? env.PREFLIGHT_HOST.trim().toLowerCase() : '';
     const preflight = preflightPattern.test(configuredHost) && host === configuredHost;
-    const pilot = env.FULL_APP_ENABLED === 'true' && host === pilotHost;
+    const pilot = env.FULL_APP_ENABLED === 'true' && pilotHosts.has(host);
     if (!marketingHosts.has(host) && !preflight && !pilot) return new Response('Not found', { status: 404 });
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405 });
     const path = url.pathname;
