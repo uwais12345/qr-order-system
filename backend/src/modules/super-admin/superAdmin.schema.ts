@@ -111,12 +111,25 @@ export const createPlanSchema = z.object({
 
 export const updatePlanSchema = z.object({
   publicListing: listingSchema.optional(),
-  name: z.string().min(2).max(60).optional(),
-  price: z.number().nonnegative('Price cannot be negative').optional(),
-  annualPrice: z.number().nonnegative('Annual price cannot be negative').optional(),
+  featureConfigPatch: z.object({
+    maxTables: z.number().int().min(1).max(100000).nullable().optional(),
+    maxBranches: z.number().int().min(1).max(100000).nullable().optional(),
+    digitalMenu: z.boolean().optional(),
+    orderTracking: z.boolean().optional(),
+    billing: z.boolean().optional(),
+    kdsAccess: z.boolean().optional(),
+    customBranding: z.boolean().optional(),
+    multiBranch: z.boolean().optional(),
+    analytics: z.enum(['basic', 'advanced', 'comprehensive']).nullable().optional(),
+  }).strict().optional(),
+  name: z.string().trim().min(2).max(60).optional(),
+  price: z.number().min(0).max(99999999.99).multipleOf(0.01).optional(),
+  annualPrice: z.number().min(0).max(99999999.99).multipleOf(0.01).nullable().optional(),
   billingPeriod: z.enum(['MONTHLY', 'ANNUAL']).optional(),
   featureConfig: z.record(z.string(), z.unknown()).optional(),
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
+}).refine(data => !(data.featureConfig && data.featureConfigPatch), {
+  message: 'Use either a feature configuration or a feature update',
 });
 
 export const assignSubscriptionSchema = z

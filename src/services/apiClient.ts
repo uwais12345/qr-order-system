@@ -1346,6 +1346,7 @@ export interface PublicPlanDto {
   annualPriceInr: number | null;
   description: string;
   features: string[];
+  displayFeatures?: string[];
   featureConfig: Record<string, unknown>;
 }
 

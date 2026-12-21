@@ -48,14 +48,6 @@ import {
   SuperAdminRecordPaymentModal,
 } from './BillingGatewayAndPaymentsPanels';
 
-const PRO_PLAN_DISPLAY_NAME = 'Pro';
-const PRO_PLAN_FEATURES = [
-  'Real-time Kitchen Display System (KDS)',
-  'Individual & combined table billing',
-  'Detailed item, table, and payment analytics',
-  'Custom restaurant logo & QR branding',
-];
-
 export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | 'payments' | 'gateway' }> = ({
   initialTab = 'overview',
 }) => {
@@ -286,9 +278,6 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
   const subRowByRestId = new Map(
     (adminOverview?.subscriptions ?? []).map((row) => [row.restaurantId, row])
   );
-  const extraCatalogPlans = (adminOverview?.plans ?? []).filter(
-    (p: any) => !['PROFESSIONAL', 'BASIC', 'ENTERPRISE'].includes(String(p?.code || '').toUpperCase())
-  );
 
   return (
     <div className="space-y-6">
@@ -501,16 +490,19 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                 )}
               </div>
 
-              <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
+              {backendMode ? (
+                adminOverview ? <PublicListingSettings plans={adminOverview.plans} reload={loadBillingOverview} cycle={billingView} /> :
+                  <p role="status" className="text-xs text-slate-600">{overviewLoading ? 'Loading plans…' : 'Plan catalogue unavailable.'}</p>
+              ) : <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="font-display text-lg font-bold text-[#172B4D]">
-                      {PRO_PLAN_DISPLAY_NAME}
+                      {proPlan.name}
                     </h4>
                     <button
                       type="button"
                       onClick={() => openEditPlan(proPlan)}
-                      aria-label={`Edit ${PRO_PLAN_DISPLAY_NAME} standard price`}
+                      aria-label={`Edit ${proPlan.name} standard price`}
                       className="inline-flex items-center gap-1 text-xs font-semibold text-[#087F5B] hover:text-[#06674A] cursor-pointer"
                     >
                       <Pencil className="w-3 h-3" />
@@ -526,7 +518,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                   </p>
 
                   <ul className="mt-4 space-y-2 text-xs sm:text-sm text-slate-700 border-t border-slate-100 pt-4">
-                    {PRO_PLAN_FEATURES.map((feat) => (
+                    {proPlan.features.map((feat) => (
                       <li key={feat} className="flex items-start gap-2">
                         <Check className="w-4 h-4 text-[#087F5B] shrink-0 mt-0.5" />
                         <span>{feat}</span>
@@ -543,33 +535,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                     {proActiveCount} tenant{proActiveCount === 1 ? '' : 's'}
                   </span>
                 </div>
-              </article>
-
-              {backendMode && adminOverview && (
-                <PublicListingSettings plans={adminOverview.plans} reload={loadBillingOverview} />
-              )}
-              {extraCatalogPlans.length > 0 && (
-                <div className="space-y-2">
-                  {extraCatalogPlans.map((p: any) => (
-                    <div
-                      key={p.code}
-                      className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between text-xs"
-                    >
-                      <div>
-                        <p className="font-bold text-[#172B4D]">
-                          {p.name} <span className="font-mono text-slate-400">({p.code})</span>
-                        </p>
-                        <p className="text-slate-500 font-mono mt-0.5">
-                          {p._count?.subscriptions ?? 0} subscriptions
-                        </p>
-                      </div>
-                      <span className="font-mono font-bold text-sm text-[#087F5B]">
-                        {formatCurrency(Number(p.price ?? 0))}/mo
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
+              </article>}
             </div>
 
             <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
@@ -902,7 +868,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                 className="font-display text-lg font-bold text-[#172B4D]"
               >
                 Edit Standard{' '}
-                {editingPlan.name === 'Professional' ? PRO_PLAN_DISPLAY_NAME : editingPlan.name}{' '}
+                {editingPlan.name}{' '}
                 Pricing
               </h3>
               <button

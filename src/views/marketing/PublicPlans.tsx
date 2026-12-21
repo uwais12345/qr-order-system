@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Check } from 'lucide-react';
 import { MARKETING_DURATIONS, MARKETING_EASE } from './marketingMotion';
-import { serveqrApi, type PublicPlanDto, type PublicPlanCatalogDto } from '../../services/apiClient';
+import { resolveBackendOrigin, serveqrApi, type PublicPlanDto, type PublicPlanCatalogDto } from '../../services/apiClient';
 import { describePlanFeatures } from './marketingContent';
 import { marketingOnly } from '../../config/frontendMode';
 import './publicPlans.css';
@@ -25,17 +25,20 @@ function validCatalogue(data: PublicPlanCatalogDto) {
     return typeof plan.code === 'string' && typeof plan.name === 'string' &&
       prices.some(p => p !== null) && prices.every(p => p === null || (Number.isFinite(p) && p >= 0)) &&
       typeof plan.description === 'string' && Array.isArray(plan.features) &&
-      plan.features.every(f => typeof f === 'string');
+      plan.features.every(f => typeof f === 'string') &&
+      (plan.displayFeatures === undefined || (Array.isArray(plan.displayFeatures) && plan.displayFeatures.every(f => typeof f === 'string')));
   });
 }
 
 // One in-memory catalogue per marketing site. Never use tenant or demo store prices.
 export function PublicPlansProvider({ children }: { children: ReactNode }) {
-  const [catalogue, set] = useState<Catalogue>({ status: marketingOnly ? 'unavailable' : 'loading', plans: [] });
+  // A marketing-only build can read the public catalogue when its API URL is configured.
+  const catalogueAvailable = !marketingOnly || resolveBackendOrigin() !== null;
+  const [catalogue, set] = useState<Catalogue>({ status: catalogueAvailable ? 'loading' : 'unavailable', plans: [] });
   const fetching = useRef(false);
   const invalidated = useRef(false);
   const refresh = useCallback(async () => {
-    if (marketingOnly || fetching.current) return;
+    if (!catalogueAvailable || fetching.current) return;
     fetching.current = true;
     set(prev => prev.status === 'error' ? { status: 'loading', plans: [] } : prev);
     try {
@@ -51,9 +54,9 @@ export function PublicPlansProvider({ children }: { children: ReactNode }) {
         void refresh();
       }
     }
-  }, []);
+  }, [catalogueAvailable]);
   useEffect(() => {
-    if (marketingOnly) return;
+    if (!catalogueAvailable) return;
     const check = () => { if (!document.hidden) void refresh(); };
     const timer = window.setInterval(check, 30000);
     let channel: BroadcastChannel | undefined;
@@ -75,7 +78,7 @@ export function PublicPlansProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', check);
       window.removeEventListener('focus', check);
     };
-  }, [refresh]);
+  }, [catalogueAvailable, refresh]);
   return <Context.Provider value={{ ...catalogue, refresh }}>{children}</Context.Provider>;
 }
 
@@ -104,7 +107,7 @@ export function PublicPlans({ compact = false, onSelect, selected }: {
   );
   return <div className={compact ? 'public-plans compact' : 'public-plans'}>
     {plans.map(plan => {
-      const features = [...new Set([...describePlanFeatures(plan.featureConfig, true), ...plan.features])];
+      const features = plan.displayFeatures ?? [...new Set([...describePlanFeatures(plan.featureConfig, true), ...plan.features])];
       const list = <ul>{features.map(feature => <li key={feature}>{compact && <Check size={15} aria-hidden />}{feature}</li>)}</ul>;
       return <div className="public-plan" key={plan.code} data-selected={plan.code === selected}>
         <strong>{plan.name}</strong>
