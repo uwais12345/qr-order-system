@@ -66,6 +66,8 @@ export const createRestaurantSchema = z.object({
 
 export const updateRestaurantSchema = z.object({
   name: z.string().min(2).max(120).optional(),
+  slug: z.string().refine(isRestaurantSubdomain, 'Enter a valid, available restaurant subdomain').optional(),
+  confirmSlugChange: z.literal(true).optional(),
   logoUrl: safeMediaUrlSchema('logo URL').optional().nullable(),
   businessType: z.string().min(2).max(100).optional(),
   contactEmail: z.string().email().optional(),
