@@ -8,6 +8,26 @@ const env = {
 };
 const request = (url, method = 'GET', config = env) => worker.fetch(new Request(url, { method }), config);
 
+test('product tour serves byte ranges and HEAD requests without allowing arbitrary media paths', async () => {
+  let forwarded;
+  const assets = { fetch: async req => {
+    forwarded = req;
+    return new Response(req.method === 'HEAD' ? null : 'video bytes', { status: req.headers.has('Range') ? 206 : 200, headers: { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Range': 'bytes 0-10/100' } });
+  } };
+  const req = new Request('https://buffetqr.in/tour.mp4?v=workflow-1', { headers: { Range: 'bytes=0-10' } });
+  const response = await worker.fetch(req, { ...env, ASSETS: assets });
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get('Content-Type'), 'video/mp4');
+  assert.equal(response.headers.get('Content-Range'), 'bytes 0-10/100');
+  assert.equal(forwarded.headers.get('Range'), 'bytes=0-10');
+  assert.equal(new URL(forwarded.url).search, '?v=workflow-1');
+  const head = await worker.fetch(new Request('https://buffetqr.in/tour.mp4', { method: 'HEAD' }), { ...env, ASSETS: assets });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+  assert.equal((await request('https://buffetqr.in/other-video.mp4')).status, 404);
+  assert.equal((await request('https://buffetqr.in/tour.mp4', 'POST')).status, 405);
+});
+
 test('regional and industry guides are public and keep canonical redirects', async () => {
   for (const path of ['/qr-ordering-software-india', '/restaurant-software-tamil-nadu', '/restaurant-software-tirunelveli', '/hotel-restaurant-qr-ordering', '/cinema-food-ordering']) {
     assert.equal((await request('https://buffetqr.in' + path)).status, 200);

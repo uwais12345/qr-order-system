@@ -4,6 +4,8 @@ import {join} from 'node:path';
 const paths = ['/', '/features', '/how-it-works', '/pricing', '/about', '/contact', '/privacy', '/qr-ordering-software-india', '/restaurant-software-tamil-nadu', '/restaurant-software-tirunelveli', '/hotel-restaurant-qr-ordering', '/cinema-food-ordering'];
 const sitemap = readFileSync('dist/sitemap.xml','utf8');
 const robots = readFileSync('dist/robots.txt','utf8');
+const tour = readFileSync('dist/tour.mp4');
+assert.ok(tour.length > 12 && tour.subarray(4, 8).toString() === 'ftyp', 'Product tour MP4 is included in the build');
 const titles = new Set();
 const descriptions = new Set();
 assert.match(robots,/Sitemap: https:\/\/buffetqr\.in\/sitemap\.xml/);

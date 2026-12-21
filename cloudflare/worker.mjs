@@ -3,7 +3,7 @@ const preflightPattern = /^buffetqr\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.worke
 const pages = new Set(['/', '/features', '/how-it-works', '/pricing', '/about', '/contact', '/privacy', '/qr-ordering-software-india', '/restaurant-software-tamil-nadu', '/restaurant-software-tirunelveli', '/hotel-restaurant-qr-ordering', '/cinema-food-ordering']);
 // Explicit opt-in for the application release. Marketing stays the default.
 const appPath = /^\/(?:login|restaurant|super-admin|book-demo|activate-account|subscription|subscription-expired|payment-success|payment-failed)(?:\/|$)/;
-const resources = new Set(['/robots.txt', '/sitemap.xml', '/favicon.ico', '/mark.svg', '/mark-light.svg', '/index.html', '/social-preview.png', '/manifest.webmanifest', '/sw.js', '/offline.html']);
+const resources = new Set(['/robots.txt', '/sitemap.xml', '/favicon.ico', '/mark.svg', '/mark-light.svg', '/index.html', '/social-preview.png', '/manifest.webmanifest', '/sw.js', '/offline.html', '/tour.mp4']);
 
 export default {
   async fetch(request, env) {

@@ -9,6 +9,7 @@ The release combines the application and UI work merged in PR #33 with the SEO g
 - Replace the old `/how-it-works` layout with the current site header, footer and ordering-step presentation. Preserve the indexed URL.
 - Use the current navigation on demo request, confirmation and application error pages. Preserve existing form handling.
 - Correct cross-page section links for all public subpages, including the five SEO guides. Remove FAQ structured data from pages where that FAQ content is no longer rendered.
+- Allow the exact `/tour.mp4` asset through the Worker so the product video can load. Preserve byte-range and HEAD requests for video playback and seeking.
 
 ## Verification
 
@@ -17,6 +18,7 @@ The release combines the application and UI work merged in PR #33 with the SEO g
 - Demo request, confirmation and application error layouts were checked locally in full mode at both widths. The confirmation check used synthetic browser-session data. No real enquiry was submitted.
 - Five cross-page navigation anchors were checked against their target pages.
 - Privacy section links and cookie preference controls were checked in a browser.
+- All eight Worker tests passed, including video range forwarding, media response headers and HEAD handling. The actual 40-second tour played through the Worker in a local browser at desktop and mobile widths. Modal playback, seeking, close-to-pause and inline playback passed. Build validation checks that the MP4 asset is present.
 - The Render backend returned healthy status with a connected production database. Public pricing was accessible from the actual `https://buffetqr.in` browser origin. Login and enquiry preflight requests returned 204 with the correct allowed origin. The Engine.IO polling handshake returned 200 with the correct CORS headers.
 
 Live permission and handshake checks do not establish successful staff authentication, enquiry persistence, email delivery, authenticated Socket.IO events or tenant isolation in production. Those workflows have not been exercised against production customer data. Physical-device verification remains separate from browser emulation.
