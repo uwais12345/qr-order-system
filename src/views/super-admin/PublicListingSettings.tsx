@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Check, Pencil } from 'lucide-react';
 import { serveqrApi, type PublicPlanDto } from '../../services/apiClient';
 import { ADMIN_INPUT, ADMIN_TEXTAREA, ADMIN_BTN_PRIMARY } from '../../components/restaurant/AdminUi';
-import { describePlanFeatures } from '../marketing/marketingContent';
 
 export interface CataloguePlan {
   code: string;
@@ -107,7 +106,7 @@ function PlanEditor({ plan, onClose, reload }: {
     <label>Website description
       <input className={ADMIN_INPUT} name="description" maxLength={300} defaultValue={plan.publicListing.description} />
     </label>
-    <label>Additional website features, one per line
+    <label>Website features, one per line
       <textarea className={ADMIN_TEXTAREA} name="features" rows={4} defaultValue={plan.publicListing.features.join('\n')} />
     </label>
     <fieldset className="grid gap-3">
@@ -148,9 +147,7 @@ function PlanCard({ plan, reload, cycle }: { plan: CataloguePlan; reload: () => 
   const [editing, setEditing] = useState(false);
   const preview = plan.publicPreview;
   const editable = Boolean(plan.publicPreview) && ['ACTIVE', 'INACTIVE'].includes(plan.status) && plan.code !== 'FREE_TRIAL';
-  const features = preview?.displayFeatures ?? [...new Set([
-    ...describePlanFeatures(plan.featureConfig, true), ...plan.publicListing.features,
-  ])];
+  const features = preview?.displayFeatures ?? plan.publicListing.features;
   const amount = preview ? cycle === 'Monthly' ? preview.monthlyPriceInr : preview.annualPriceInr
     : cycle === 'Monthly' ? plan.billingPeriod === 'MONTHLY' ? Number(plan.price) : null
     : plan.annualPrice != null ? Number(plan.annualPrice) : plan.billingPeriod === 'ANNUAL' ? Number(plan.price) : null;

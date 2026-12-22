@@ -43,26 +43,12 @@ export function publicPlanPreview(plan: Plan) {
     featureConfig.analytics = analytics;
   }
   const annualOnly = plan.billingPeriod === 'ANNUAL';
-  const displayFeatures: string[] = [];
-  if (typeof featureConfig.maxTables === 'number') displayFeatures.push(`Up to ${featureConfig.maxTables} tables with QR codes`);
-  if (featureConfig.digitalMenu) displayFeatures.push('Live digital menu & QR ordering');
-  if (featureConfig.kdsAccess) displayFeatures.push('Kitchen display system');
-  if (featureConfig.orderTracking) displayFeatures.push('Real-time order tracking');
-  if (featureConfig.billing) displayFeatures.push('Billing with GST-ready taxes');
-  if (typeof featureConfig.analytics === 'string') {
-    displayFeatures.push(`${featureConfig.analytics[0].toUpperCase()}${featureConfig.analytics.slice(1)} reports & analytics`);
-  }
-  if (featureConfig.customBranding) displayFeatures.push('Custom restaurant branding');
-  if (featureConfig.multiBranch) displayFeatures.push('Multi-branch management');
-  if (typeof featureConfig.maxBranches === 'number') {
-    displayFeatures.push(`Up to ${featureConfig.maxBranches} branch${featureConfig.maxBranches === 1 ? '' : 'es'}`);
-  }
   return {
     code: plan.code,
     name: plan.name,
     description: listing.description,
     features: listing.features,
-    displayFeatures: listing.features.length ? [...new Set(listing.features)] : displayFeatures,
+    displayFeatures: [...new Set(listing.features)],
     monthlyPriceInr: annualOnly ? null : Number(plan.price),
     annualPriceInr: plan.annualPrice != null ? Number(plan.annualPrice) : annualOnly ? Number(plan.price) : null,
     featureConfig,

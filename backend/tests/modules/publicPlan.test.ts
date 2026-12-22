@@ -39,6 +39,15 @@ describe('Public subscription plan projection', () => {
       .toEqual({ visible: true, description: '', features: [] });
   });
 
+  it('never substitutes entitlement labels for an empty saved website feature list', () => {
+    const result = publicPlanPreview({ ...plan, featureConfig: {
+      maxTables: 30, kdsAccess: true, analytics: 'advanced',
+      publicListing: { visible: true, description: 'Saved description', features: [] },
+    } });
+    expect(result).toMatchObject({ description: 'Saved description', features: [], displayFeatures: [] });
+    expect(result?.featureConfig).toMatchObject({ maxTables: 30, kdsAccess: true });
+  });
+
   it('previews hidden plans without publishing them or leaking private configuration', () => {
     const hidden = { ...plan, code: 'CUSTOM', featureConfig: {
       privateToken: 'secret', maxBranches: 2, publicListing: { visible: false, features: ['Support'] },
