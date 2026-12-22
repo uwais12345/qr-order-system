@@ -37,6 +37,8 @@ export function PublicPlansProvider({ children }: { children: ReactNode }) {
   const [catalogue, set] = useState<Catalogue>({ status: catalogueAvailable ? 'loading' : 'unavailable', plans: [] });
   const fetching = useRef(false);
   const invalidated = useRef(false);
+  const retryTimer = useRef<number | undefined>(undefined);
+  const retryCount = useRef(0);
   const refresh = useCallback(async () => {
     if (!catalogueAvailable || fetching.current) return;
     fetching.current = true;
@@ -44,9 +46,18 @@ export function PublicPlansProvider({ children }: { children: ReactNode }) {
     try {
       const data = await serveqrApi.saas.getPublicPlans();
       if (!validCatalogue(data)) throw new Error('Invalid plan catalogue');
+      retryCount.current = 0;
       set({ status: 'ready', plans: data.plans, trialDays: data.trialDays });
     } catch {
-      set({ status: 'error', plans: [] });
+      set(previous => previous.status === 'ready' && previous.plans.length
+        ? previous : { status: 'error', plans: [] });
+      if (retryCount.current < 2 && retryTimer.current === undefined) {
+        const delay = [2000, 5000][retryCount.current++];
+        retryTimer.current = window.setTimeout(() => {
+          retryTimer.current = undefined;
+          if (!document.hidden) void refresh();
+        }, delay);
+      }
     } finally {
       fetching.current = false;
       if (invalidated.current) {
@@ -74,6 +85,7 @@ export function PublicPlansProvider({ children }: { children: ReactNode }) {
     void refresh();
     return () => {
       window.clearInterval(timer);
+      if (retryTimer.current !== undefined) window.clearTimeout(retryTimer.current);
       channel?.close();
       document.removeEventListener('visibilitychange', check);
       window.removeEventListener('focus', check);

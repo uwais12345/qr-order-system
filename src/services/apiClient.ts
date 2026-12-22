@@ -1279,7 +1279,7 @@ export const serveqrApi = {
 
   saas: {
     getPublicPlans: () =>
-      requestJson<PublicPlanCatalogDto>('/public/plans', { authMode: 'none', cache: 'no-store', signal: AbortSignal.timeout(10000) }),
+      requestJson<PublicPlanCatalogDto>('/public/plans', { authMode: 'none', cache: 'no-store', signal: AbortSignal.timeout(60000) }),
     submitDemoRequest: (payload: DemoRequestPayload) =>
       requestJson<{ referenceCode: string; status: string; createdAt: string; duplicate?: boolean }>(
         '/public/demo-requests',
