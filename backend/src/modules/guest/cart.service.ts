@@ -35,20 +35,35 @@ async function fetchActiveTaxRules(restaurantId: string, branchId: string) {
 
 export class CartService {
   async ensureActiveCart(guestSessionId: string) {
-    const existing = await prisma.cart.findFirst({
+    const fastExisting = await prisma.cart.findFirst({
       where: { guestSessionId, status: CartStatus.ACTIVE },
       orderBy: { createdAt: 'desc' },
     });
 
-    if (existing) {
-      return existing;
+    if (fastExisting) {
+      return fastExisting;
     }
 
-    return prisma.cart.create({
-      data: {
-        guestSessionId,
-        status: CartStatus.ACTIVE,
-      },
+    return prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$executeRaw === 'function') {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${guestSessionId}))`;
+      }
+
+      const existing = await tx.cart.findFirst({
+        where: { guestSessionId, status: CartStatus.ACTIVE },
+        orderBy: { createdAt: 'desc' },
+      });
+
+      if (existing) {
+        return existing;
+      }
+
+      return tx.cart.create({
+        data: {
+          guestSessionId,
+          status: CartStatus.ACTIVE,
+        },
+      });
     });
   }
 

@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  acquireCheckoutLock,
+  buildCheckoutPayloadDigest,
   buildGuestContextKey,
   clearGuestAccessTokenForContext,
   isGuestSessionExpired,
   loadGuestSessionRecord,
+  releaseCheckoutLock,
   saveGuestSessionRecord,
   shouldReuseStoredAccessToken,
   type StorageLike,
@@ -161,4 +164,64 @@ test('Scenario 8: Checkout confirmation state & orders tab persist across refres
   const restored = loadGuestSessionRecord('abc-restaurant', 'T01', storage);
   assert.equal(restored?.activeTab, 'orders');
   assert.equal(restored?.confirmedOrderId, 'ORD-9912');
+});
+
+test('Scenario 9 (CP-001): pendingCheckout persists across refresh and clears only on explicit null', () => {
+  const storage = createMemoryStorage();
+  const digest = buildCheckoutPayloadDigest({
+    customerPhone: '+91 98765 43210',
+    paymentMethod: 'PAY_AT_RESTAURANT',
+    items: [
+      { menuItemId: 'item-b', quantity: 1, modifierOptionIds: ['m2', 'm1'], notes: ' hot ' },
+      { menuItemId: 'item-a', quantity: 2, modifierOptionIds: [], notes: '' },
+    ],
+  });
+  const digestReordered = buildCheckoutPayloadDigest({
+    customerPhone: '9876543210',
+    paymentMethod: 'PAY_AT_RESTAURANT',
+    items: [
+      { menuItemId: 'item-a', quantity: 2 },
+      { menuItemId: 'item-b', quantity: 1, modifierOptionIds: ['m1', 'm2'], notes: 'hot' },
+    ],
+  });
+  assert.equal(digest, digestReordered);
+
+  saveGuestSessionRecord(
+    'abc-restaurant',
+    'T01',
+    {
+      pendingCheckout: {
+        idempotencyKey: 'ord_persist_123',
+        payloadDigest: digest,
+        customerName: 'Asha',
+        customerPhone: '9876543210',
+        quotedGrandTotal: '336.00',
+        createdAt: '2026-12-22T00:00:00.000Z',
+      },
+    },
+    storage
+  );
+
+  const restored = loadGuestSessionRecord('abc-restaurant', 'T01', storage);
+  assert.equal(restored?.pendingCheckout?.idempotencyKey, 'ord_persist_123');
+  assert.equal(restored?.pendingCheckout?.quotedGrandTotal, '336.00');
+
+  saveGuestSessionRecord('abc-restaurant', 'T01', { pendingCheckout: null }, storage);
+  const cleared = loadGuestSessionRecord('abc-restaurant', 'T01', storage);
+  assert.equal(cleared?.pendingCheckout, undefined);
+});
+
+test('Scenario 10 (CP-001): cross-tab checkout lock prevents simultaneous checkout and expires after TTL', () => {
+  const storage = createMemoryStorage();
+  const now = 1_700_000_000_000;
+
+  assert.equal(acquireCheckoutLock('abc-restaurant', 'T01', 'tab-1', now, storage), true);
+  assert.equal(acquireCheckoutLock('abc-restaurant', 'T01', 'tab-2', now + 5000, storage), false);
+  assert.equal(acquireCheckoutLock('abc-restaurant', 'T01', 'tab-2', now + 31_000, storage), true);
+
+  releaseCheckoutLock('abc-restaurant', 'T01', 'tab-1', storage);
+  assert.equal(acquireCheckoutLock('abc-restaurant', 'T01', 'tab-3', now + 32_000, storage), false);
+
+  releaseCheckoutLock('abc-restaurant', 'T01', 'tab-2', storage);
+  assert.equal(acquireCheckoutLock('abc-restaurant', 'T01', 'tab-3', now + 32_000, storage), true);
 });

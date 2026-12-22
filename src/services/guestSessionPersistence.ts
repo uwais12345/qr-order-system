@@ -1,5 +1,14 @@
 export type PersistedCustomerTab = 'menu' | 'categories' | 'search' | 'cart' | 'orders';
 
+export interface PendingCheckoutAttempt {
+  idempotencyKey: string;
+  payloadDigest: string;
+  customerName: string;
+  customerPhone: string;
+  quotedGrandTotal?: string;
+  createdAt: string;
+}
+
 export interface PersistedGuestSessionRecord {
   restaurantSlug: string;
   tableNumber: string;
@@ -10,6 +19,7 @@ export interface PersistedGuestSessionRecord {
   enteredMenu: boolean;
   activeTab: PersistedCustomerTab;
   confirmedOrderId?: string | null;
+  pendingCheckout?: PendingCheckoutAttempt | null;
   updatedAt: string;
 }
 
@@ -122,6 +132,12 @@ export function saveGuestSessionRecord(
         : existing?.activeTab ?? 'menu',
     confirmedOrderId:
       patch.confirmedOrderId !== undefined ? patch.confirmedOrderId : existing?.confirmedOrderId,
+    pendingCheckout:
+      patch.pendingCheckout === null
+        ? undefined
+        : patch.pendingCheckout !== undefined
+          ? patch.pendingCheckout
+          : existing?.pendingCheckout,
     updatedAt: new Date().toISOString(),
   };
 
@@ -160,4 +176,78 @@ export function shouldReuseStoredAccessToken(
     return false;
   }
   return true;
+}
+
+const CHECKOUT_LOCK_PREFIX = 'serveqr_guest_checkout_lock_v1:';
+const CHECKOUT_LOCK_TTL_MS = 30_000;
+
+export function buildCheckoutPayloadDigest(input: {
+  customerPhone: string;
+  paymentMethod: string;
+  items: { menuItemId: string; quantity: number; modifierOptionIds?: string[]; notes?: string }[];
+}): string {
+  const normalizedPhone = input.customerPhone.replace(/\D/g, '').slice(-10);
+  const normalizedItems = input.items
+    .map((item) => ({
+      menuItemId: item.menuItemId,
+      quantity: item.quantity,
+      modifierOptionIds: [...(item.modifierOptionIds ?? [])].sort(),
+      notes: (item.notes ?? '').trim(),
+    }))
+    .sort((a, b) => a.menuItemId.localeCompare(b.menuItemId));
+  return JSON.stringify({
+    phone: normalizedPhone,
+    method: input.paymentMethod,
+    items: normalizedItems,
+  });
+}
+
+export function acquireCheckoutLock(
+  restaurantSlug: string,
+  tableNumber: string,
+  ownerId: string,
+  nowMs: number = Date.now(),
+  storage: StorageLike | undefined = getDefaultStorage()
+): boolean {
+  if (!storage) return true;
+  const key = `${CHECKOUT_LOCK_PREFIX}${buildGuestContextKey(restaurantSlug, tableNumber)}`;
+  try {
+    const raw = storage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { ownerId?: string; expiresAt?: number };
+      if (parsed.ownerId && parsed.ownerId !== ownerId && (parsed.expiresAt ?? 0) > nowMs) {
+        return false;
+      }
+    }
+    storage.setItem(
+      key,
+      JSON.stringify({ ownerId, expiresAt: nowMs + CHECKOUT_LOCK_TTL_MS })
+    );
+    const verify = storage.getItem(key);
+    if (!verify) return true;
+    const parsedVerify = JSON.parse(verify) as { ownerId?: string };
+    return parsedVerify.ownerId === ownerId;
+  } catch {
+    return true;
+  }
+}
+
+export function releaseCheckoutLock(
+  restaurantSlug: string,
+  tableNumber: string,
+  ownerId: string,
+  storage: StorageLike | undefined = getDefaultStorage()
+): void {
+  if (!storage) return;
+  const key = `${CHECKOUT_LOCK_PREFIX}${buildGuestContextKey(restaurantSlug, tableNumber)}`;
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { ownerId?: string };
+    if (parsed.ownerId === ownerId) {
+      storage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage lock cleanup failures
+  }
 }

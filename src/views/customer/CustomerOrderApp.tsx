@@ -40,9 +40,12 @@ import type {
 import { useServeQR } from '../../store/ServeQRStore';
 import { ApiError, serveqrApi, tokenStore } from '../../services/apiClient';
 import {
+  acquireCheckoutLock,
+  buildCheckoutPayloadDigest,
   clearGuestAccessTokenForContext,
   isGuestSessionExpired,
   loadGuestSessionRecord,
+  releaseCheckoutLock,
   saveGuestSessionRecord,
   shouldReuseStoredAccessToken,
 } from '../../services/guestSessionPersistence';
@@ -294,15 +297,21 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
 
     let active = true;
     const unsubs: (() => void)[] = [];
+    const bootController = new AbortController();
     setSessionBootState('loading');
     setSessionErrorMessage(null);
+
+    const isAbortError = (err: unknown) =>
+      err instanceof DOMException
+        ? err.name === 'AbortError'
+        : err instanceof Error && err.name === 'AbortError';
 
     const hydrateGuestOrders = async (mode: 'initial' | 'refresh' | 'reconnect' = 'initial') => {
       if (active && mode === 'initial' && liveOrdersRef.current.length === 0) {
         setOrdersLoading(true);
       }
       try {
-        const ordersDto = await serveqrApi.guest.listOrders();
+        const ordersDto = await serveqrApi.guest.listOrders({ signal: bootController.signal });
         if (!active) return;
         const mapped = ordersDto.map(mapBackendOrderToUi);
         const reconciled = reconcileHydratedOrdersSnapshot(trackerStateRef.current, mapped, {
@@ -313,12 +322,37 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
         setLiveBackendOrders(mapped);
         setOrdersError(null);
 
-        for (const order of mapped) {
-          if (order.status !== 'Served' && order.status !== 'Completed' && order.status !== 'Cancelled') {
-            void serveqrSocket.subscribeOrder(order.id);
+        const storedSession = loadGuestSessionRecord(restaurantSlug, tableNumber);
+        const pendingKey = storedSession?.pendingCheckout?.idempotencyKey;
+        if (pendingKey) {
+          const recoveredDto = ordersDto.find((o: any) => o.idempotencyKey === pendingKey);
+          if (recoveredDto) {
+            const recoveredOrder = mapped.find((o) => o.id === recoveredDto.id);
+            saveGuestSessionRecord(restaurantSlug, tableNumber, {
+              pendingCheckout: null,
+              confirmedOrderId: recoveredDto.id,
+              activeTab: 'orders',
+            });
+            setGuestCart(String(recoveredDto.restaurantId ?? restaurantSlug), tableNumber, []);
+            setPendingCheckoutNotice(null);
+            setConfirmedOrderId(recoveredDto.id);
+            setSelectedOrderId(recoveredDto.id);
+            setActiveTab('orders');
+            if (recoveredOrder) {
+              showOrderPlacedNotification(recoveredOrder);
+            }
+          }
+        }
+
+        if (serveqrSocket.isConnected()) {
+          for (const order of mapped) {
+            if (order.status !== 'Served' && order.status !== 'Completed' && order.status !== 'Cancelled') {
+              void serveqrSocket.subscribeOrder(order.id);
+            }
           }
         }
       } catch (err) {
+        if (isAbortError(err)) return;
         if (active && liveOrdersRef.current.length === 0) {
           setOrdersError(
             err instanceof Error ? err.message : 'Unable to load your table orders right now.'
@@ -333,11 +367,12 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
 
     const hydrateGuestMenu = async () => {
       try {
-        const menuDto = await serveqrApi.guest.getMenu();
+        const menuDto = await serveqrApi.guest.getMenu({ signal: bootController.signal });
         if (active) {
           applyMenuDto(menuDto);
         }
       } catch (err) {
+        if (isAbortError(err)) return;
         if (active && err instanceof ApiError && (err.statusCode === 401 || err.statusCode === 403)) {
           clearGuestAccessTokenForContext(restaurantSlug, tableNumber);
           tokenStore.setGuestToken(null);
@@ -415,7 +450,6 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
 
         if (accessToken) {
           const activeRestId = String(menuDto.restaurant.id);
-          serveqrSocket.connectAsGuest(accessToken);
 
           const handleRealtimeOrderEvent = (event: RealtimeOrderEnvelope<Record<string, unknown>>) => {
             if (!active) return;
@@ -451,7 +485,15 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
 
           unsubs.push(
             serveqrSocket.onConnectionChange((connected) => {
-              if (active) setSocketConnected(connected);
+              if (!active) return;
+              setSocketConnected(connected);
+              if (connected) {
+                for (const order of liveOrdersRef.current) {
+                  if (order.status !== 'Served' && order.status !== 'Completed' && order.status !== 'Cancelled') {
+                    void serveqrSocket.subscribeOrder(order.id);
+                  }
+                }
+              }
             }),
             serveqrSocket.onOrderCreated(() => {
               void hydrateGuestOrders('refresh');
@@ -467,14 +509,32 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
             })
           );
 
-          // Safe fallback API refetch when Socket.IO is unavailable/disconnected
+          serveqrSocket.connectAsGuest(accessToken);
+
+          // Safe fallback API refetch when Socket.IO is unavailable/disconnected (paused while tab is hidden)
           const fallbackInterval = window.setInterval(() => {
-            if (!serveqrSocket.isConnected() && (typeof navigator === 'undefined' || navigator.onLine)) {
+            const isHidden = typeof document !== 'undefined' && document.hidden;
+            if (
+              !isHidden &&
+              !serveqrSocket.isConnected() &&
+              (typeof navigator === 'undefined' || navigator.onLine)
+            ) {
               void hydrateGuestMenu();
               void hydrateGuestOrders('refresh');
             }
           }, 15000);
           unsubs.push(() => window.clearInterval(fallbackInterval));
+
+          if (typeof document !== 'undefined') {
+            const handleVisibilityChange = () => {
+              if (!document.hidden && active && !serveqrSocket.isConnected()) {
+                void hydrateGuestMenu();
+                void hydrateGuestOrders('refresh');
+              }
+            };
+            document.addEventListener('visibilitychange', handleVisibilityChange);
+            unsubs.push(() => document.removeEventListener('visibilitychange', handleVisibilityChange));
+          }
         }
       } catch (err) {
         if (!active) return;
@@ -495,6 +555,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
 
     return () => {
       active = false;
+      bootController.abort();
       unsubs.forEach((u) => u());
     };
   }, [backendMode, branchId, qrToken, restaurantSlug, tableNumber]);
@@ -606,8 +667,23 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     return stored?.confirmedOrderId ?? null;
   });
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
+  const [pendingCheckoutNotice, setPendingCheckoutNotice] = useState<string | null>(null);
+  const [priceChangePrompt, setPriceChangePrompt] = useState<{
+    previousTotal: number;
+    updatedSubtotal: number;
+    updatedTaxTotal: number;
+    updatedGrandTotal: number;
+    quoteFingerprint?: string;
+    priceChanges: { name: string; previousUnitPrice: string; currentUnitPrice: string }[];
+    method: OrderCheckoutPaymentMethod;
+    paymentStatus: 'Paid' | 'Pending';
+    onlinePaymentRef?: string;
+  } | null>(null);
   const submittingOrderRef = useRef(false);
-  const checkoutIdempotencyKeyRef = useRef<string | null>(null);
+  const tabOwnerIdRef = useRef(`tab_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+  const checkoutIdempotencyKeyRef = useRef<string | null>(
+    loadGuestSessionRecord(restaurantSlug, tableNumber)?.pendingCheckout?.idempotencyKey ?? null
+  );
 
   // Restore scoped UI state when switching between different restaurant/table QR routes
   const contextKeyRef = useRef(`${restaurantSlug}::${tableNumber.toUpperCase()}`);
@@ -1107,7 +1183,8 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
   const finalizeOrder = (
     method: OrderCheckoutPaymentMethod,
     paymentStatus: 'Paid' | 'Pending',
-    onlinePaymentRef?: string
+    onlinePaymentRef?: string,
+    options?: { acceptPriceChanges?: boolean; quotedGrandTotal?: string; quoteFingerprint?: string }
   ) => {
     if (backendMode) {
       if (!liveSessionReady || !tokenStore.getGuestToken()) {
@@ -1117,33 +1194,97 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
         return;
       }
       if (submittingOrderRef.current) return;
+      if (!acquireCheckoutLock(restaurantSlug, table.tableNumber, tabOwnerIdRef.current)) {
+        setCheckoutErrors({
+          customerName: 'Checkout is already in progress in another tab for this table.',
+        });
+        return;
+      }
       submittingOrderRef.current = true;
       setIsSubmittingOrder(true);
-      if (!checkoutIdempotencyKeyRef.current) {
-        checkoutIdempotencyKeyRef.current =
-          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-            ? `ord_${crypto.randomUUID()}`
-            : `ord_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-      }
-      const idempotencyKey = checkoutIdempotencyKeyRef.current;
+      setPendingCheckoutNotice(null);
 
       void (async () => {
         try {
-          await serveqrApi.guest.clearCart();
-          for (const ci of cart) {
-            await serveqrApi.guest.addCartItem({
-              menuItemId: ci.menuItemId,
-              quantity: ci.quantity,
-              modifierOptionIds: ci.selectedCustomizations.map((sc) => sc.choiceId),
-              notes: ci.specialInstructions,
-            });
+          const backendMethod = method === 'Pay at Restaurant' ? 'PAY_AT_RESTAURANT' : 'ONLINE';
+          const checkoutItems = cart.map((ci) => ({
+            menuItemId: ci.menuItemId,
+            quantity: ci.quantity,
+            modifierOptionIds: ci.selectedCustomizations.map((sc) => sc.choiceId),
+            notes: ci.specialInstructions,
+          }));
+          const payloadDigest = buildCheckoutPayloadDigest({
+            customerPhone,
+            paymentMethod: backendMethod,
+            items: checkoutItems,
+          });
+          const existingRecord = loadGuestSessionRecord(restaurantSlug, table.tableNumber);
+          const existingPending = existingRecord?.pendingCheckout;
+
+          let idempotencyKey: string | null = null;
+          if (existingPending) {
+            if (existingPending.payloadDigest === payloadDigest) {
+              idempotencyKey = existingPending.idempotencyKey;
+            } else {
+              // Reconcile any unresolved previous attempt before issuing a new key
+              try {
+                const ordersDto = await serveqrApi.guest.listOrders();
+                const recoveredDto = ordersDto.find(
+                  (o: any) => o.idempotencyKey === existingPending.idempotencyKey
+                );
+                if (recoveredDto) {
+                  const mappedRecovered = mapBackendOrderToUi(recoveredDto);
+                  saveGuestSessionRecord(restaurantSlug, table.tableNumber, {
+                    pendingCheckout: null,
+                    confirmedOrderId: mappedRecovered.id,
+                    activeTab: 'orders',
+                  });
+                  checkoutIdempotencyKeyRef.current = null;
+                  setGuestCart(restaurant.id, table.tableNumber, []);
+                  setLiveBackendOrders(ordersDto.map(mapBackendOrderToUi));
+                  showOrderPlacedNotification(mappedRecovered);
+                  setConfirmedOrderId(mappedRecovered.id);
+                  setSelectedOrderId(mappedRecovered.id);
+                  setActiveTab('orders');
+                  return;
+                }
+              } catch {
+                setPendingCheckoutNotice(
+                  'A previous order submission is still awaiting confirmation. Please wait until connectivity returns before submitting a different cart.'
+                );
+                return;
+              }
+            }
           }
+
+          if (!idempotencyKey) {
+            idempotencyKey =
+              typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+                ? `ord_${crypto.randomUUID()}`
+                : `ord_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+          }
+          checkoutIdempotencyKeyRef.current = idempotencyKey;
+          const quotedGrandTotal = options?.quotedGrandTotal ?? pricing.totalAmount.toFixed(2);
+          saveGuestSessionRecord(restaurantSlug, table.tableNumber, {
+            pendingCheckout: {
+              idempotencyKey,
+              payloadDigest,
+              customerName: customerName.trim(),
+              customerPhone: customerPhone.trim(),
+              quotedGrandTotal,
+              createdAt: existingPending?.createdAt ?? new Date().toISOString(),
+            },
+          });
+
           const res = await serveqrApi.guest.placeOrder({
             customerName,
             customerPhone,
-            paymentMethod: method === 'Pay at Restaurant' ? 'PAY_AT_RESTAURANT' : 'ONLINE',
+            paymentMethod: backendMethod,
             idempotencyKey,
-            acceptPriceChanges: true,
+            acceptPriceChanges: options?.acceptPriceChanges ?? false,
+            quotedGrandTotal,
+            quoteFingerprint: options?.quoteFingerprint,
+            items: checkoutItems,
           });
           const mappedOrder = mapBackendOrderToUi(res.order);
           setLiveBackendOrders((prev) => {
@@ -1157,23 +1298,97 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
             liveOrdersRef.current = nextList;
             return nextList;
           });
-          void serveqrSocket.subscribeOrder(mappedOrder.id);
+          if (serveqrSocket.isConnected()) {
+            void serveqrSocket.subscribeOrder(mappedOrder.id);
+          }
           checkoutIdempotencyKeyRef.current = null;
+          saveGuestSessionRecord(restaurantSlug, table.tableNumber, {
+            pendingCheckout: null,
+            confirmedOrderId: mappedOrder.id,
+            activeTab: 'orders',
+          });
           setGuestCart(restaurant.id, table.tableNumber, []);
+          setPriceChangePrompt(null);
+          setPendingCheckoutNotice(null);
           setCheckoutErrors({});
-    setPaymentCheckoutError(null);
+          setPaymentCheckoutError(null);
           setShowDemoPaymentModal(false);
           showOrderPlacedNotification(mappedOrder);
           setConfirmedOrderId(mappedOrder.id);
           setSelectedOrderId(mappedOrder.id);
           setActiveTab('orders');
         } catch (err) {
-          setCheckoutErrors({
-            customerName:
-              err instanceof Error ? err.message : 'Unable to submit order. Please try again.',
-          });
+          const apiErr = err instanceof ApiError ? err : null;
+          const errDetails = (apiErr?.details ?? {}) as Record<string, any>;
+          if (apiErr?.statusCode === 409 && errDetails.code === 'PRICE_CHANGED') {
+            const updatedPricing = errDetails.updatedPricing ?? {};
+            setPriceChangePrompt({
+              previousTotal: pricing.totalAmount,
+              updatedSubtotal: Number(updatedPricing.subtotal ?? pricing.subtotal),
+              updatedTaxTotal: Number(updatedPricing.taxTotal ?? pricing.taxAmount),
+              updatedGrandTotal: Number(updatedPricing.grandTotal ?? pricing.totalAmount),
+              quoteFingerprint:
+                typeof updatedPricing.quoteFingerprint === 'string'
+                  ? updatedPricing.quoteFingerprint
+                  : undefined,
+              priceChanges: Array.isArray(errDetails.priceChanges) ? errDetails.priceChanges : [],
+              method,
+              paymentStatus,
+              onlinePaymentRef,
+            });
+            setShowDemoPaymentModal(false);
+            return;
+          }
+
+          if (
+            apiErr &&
+            apiErr.statusCode >= 400 &&
+            apiErr.statusCode < 500 &&
+            apiErr.statusCode !== 408 &&
+            apiErr.statusCode !== 429
+          ) {
+            saveGuestSessionRecord(restaurantSlug, table.tableNumber, { pendingCheckout: null });
+            checkoutIdempotencyKeyRef.current = null;
+            setCheckoutErrors({
+              customerName: apiErr.message || 'Unable to submit order. Please review your cart.',
+            });
+          } else {
+            // Outcome unknown (network failure, timeout, 5xx): attempt immediate reconciliation
+            try {
+              const ordersDto = await serveqrApi.guest.listOrders();
+              const recoveredDto = ordersDto.find(
+                (o: any) => o.idempotencyKey === checkoutIdempotencyKeyRef.current
+              );
+              if (recoveredDto) {
+                const mappedRecovered = mapBackendOrderToUi(recoveredDto);
+                saveGuestSessionRecord(restaurantSlug, table.tableNumber, {
+                  pendingCheckout: null,
+                  confirmedOrderId: mappedRecovered.id,
+                  activeTab: 'orders',
+                });
+                checkoutIdempotencyKeyRef.current = null;
+                setGuestCart(restaurant.id, table.tableNumber, []);
+                setLiveBackendOrders(ordersDto.map(mapBackendOrderToUi));
+                showOrderPlacedNotification(mappedRecovered);
+                setConfirmedOrderId(mappedRecovered.id);
+                setSelectedOrderId(mappedRecovered.id);
+                setActiveTab('orders');
+                return;
+              }
+            } catch {
+              // Keep pendingCheckout persisted for safe retry
+            }
+            setPendingCheckoutNotice(
+              'Connection interrupted while submitting your order. Tap Place Order again to safely retry without creating a duplicate.'
+            );
+            setCheckoutErrors({
+              customerName:
+                err instanceof Error ? err.message : 'Unable to confirm order submission. Please retry.',
+            });
+          }
           setShowDemoPaymentModal(false);
         } finally {
+          releaseCheckoutLock(restaurantSlug, table.tableNumber, tabOwnerIdRef.current);
           submittingOrderRef.current = false;
           setIsSubmittingOrder(false);
         }
@@ -2744,6 +2959,108 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
           onClose={() => setShowDemoPaymentModal(false)}
           onPaymentSuccess={(ref) => finalizeOrder('Online Payment', 'Paid', ref)}
         />
+      )}
+
+      {/* Explicit Price-Change Confirmation Modal (CP-002) */}
+      {priceChangePrompt && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="price-change-modal-title"
+        >
+          <div className="w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl bg-white p-5 shadow-2xl border border-stone-200 space-y-4">
+            <div>
+              <h3 id="price-change-modal-title" className="text-lg font-bold text-stone-900">
+                Menu prices updated
+              </h3>
+              <p className="text-sm text-stone-600 mt-1">
+                Prices changed since you added items to your cart. Please review and confirm the updated total before placing your order.
+              </p>
+            </div>
+
+            {priceChangePrompt.priceChanges.length > 0 && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-1.5 text-xs text-amber-900">
+                {priceChangePrompt.priceChanges.map((pc, idx) => (
+                  <div key={idx} className="flex items-center justify-between gap-2">
+                    <span className="font-medium truncate">{pc.name}</span>
+                    <span className="tabular-nums shrink-0">
+                      <span className="line-through text-stone-500 mr-1.5">
+                        {formatCurrency(Number(pc.previousUnitPrice), cur)}
+                      </span>
+                      <span className="font-semibold">
+                        {formatCurrency(Number(pc.currentUnitPrice), cur)}
+                      </span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="rounded-xl bg-stone-50 border border-stone-200 p-3.5 space-y-2 text-sm">
+              <div className="flex items-center justify-between text-stone-500">
+                <span>Previous Total</span>
+                <span className="line-through tabular-nums">
+                  {formatCurrency(priceChangePrompt.previousTotal, cur)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-stone-600 text-xs">
+                <span>Updated Subtotal</span>
+                <span className="tabular-nums">
+                  {formatCurrency(priceChangePrompt.updatedSubtotal, cur)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-stone-600 text-xs">
+                <span>Updated Taxes</span>
+                <span className="tabular-nums">
+                  {formatCurrency(priceChangePrompt.updatedTaxTotal, cur)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between font-bold text-stone-900 pt-1.5 border-t border-stone-200">
+                <span>Updated Total</span>
+                <span className="tabular-nums text-[#087F5B]">
+                  {formatCurrency(priceChangePrompt.updatedGrandTotal, cur)}
+                </span>
+              </div>
+            </div>
+
+            {pendingCheckoutNotice && (
+              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                {pendingCheckoutNotice}
+              </p>
+            )}
+
+            <div className="flex items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setPriceChangePrompt(null)}
+                disabled={isSubmittingOrder}
+                className="flex-1 py-2.5 px-4 rounded-xl border border-stone-300 text-sm font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingOrder}
+                onClick={() =>
+                  finalizeOrder(
+                    priceChangePrompt.method,
+                    priceChangePrompt.paymentStatus,
+                    priceChangePrompt.onlinePaymentRef,
+                    {
+                      acceptPriceChanges: true,
+                      quotedGrandTotal: priceChangePrompt.updatedGrandTotal.toFixed(2),
+                      quoteFingerprint: priceChangePrompt.quoteFingerprint,
+                    }
+                  )
+                }
+                className="flex-1 py-2.5 px-4 rounded-xl bg-[#087F5B] text-white text-sm font-semibold hover:bg-[#076c4d] disabled:opacity-50"
+              >
+                {isSubmittingOrder ? 'Confirming…' : 'Confirm Updated Total'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

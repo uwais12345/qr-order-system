@@ -59,6 +59,90 @@ async function withCheckoutRetry<T>(fn: () => Promise<T>): Promise<T> {
   throw lastError;
 }
 
+function computeCheckoutQuoteFingerprint(
+  preparedItems: {
+    menuItemId: string;
+    quantity: number;
+    unitPrice: Decimal;
+    lineTotal: Decimal;
+    modifiers: { modifierNameSnapshot: string; optionNameSnapshot: string; priceDelta: Decimal }[];
+  }[],
+  financials: { subtotal: Decimal; taxTotal: Decimal; grandTotal: Decimal }
+): string {
+  const canonical = {
+    subtotal: financials.subtotal.toFixed(2),
+    taxTotal: financials.taxTotal.toFixed(2),
+    grandTotal: financials.grandTotal.toFixed(2),
+    items: preparedItems
+      .map((item) => ({
+        menuItemId: item.menuItemId,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice.toFixed(2),
+        lineTotal: item.lineTotal.toFixed(2),
+        modifiers: item.modifiers
+          .map((m) => `${m.modifierNameSnapshot}:${m.optionNameSnapshot}:${m.priceDelta.toFixed(2)}`)
+          .sort(),
+      }))
+      .sort((a, b) => a.menuItemId.localeCompare(b.menuItemId)),
+  };
+  return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+}
+
+function assertCompatibleIdempotentOrder(
+  existingPayment: {
+    method: PaymentMethod;
+    order: {
+      guestSessionId: string | null;
+      customerPhone: string;
+      notes: string | null;
+      items: { menuItemId: string | null; quantity: number }[];
+    };
+  },
+  guestSessionId: string,
+  normalizedPhone: string,
+  input: PlaceOrderInput
+) {
+  if (existingPayment.order.guestSessionId !== guestSessionId) {
+    throw new ConflictError('Idempotency key has already been used by another session');
+  }
+
+  const normalizedInputNotes = (input.notes ?? '').trim();
+  const normalizedOrderNotes = (existingPayment.order.notes ?? '').trim();
+  if (
+    existingPayment.order.customerPhone !== normalizedPhone ||
+    (existingPayment.method && existingPayment.method !== input.paymentMethod) ||
+    normalizedInputNotes !== normalizedOrderNotes
+  ) {
+    throw new ConflictError('Idempotency key was already used with a different checkout payload', {
+      code: 'IDEMPOTENCY_PAYLOAD_MISMATCH',
+    });
+  }
+
+  if (input.items && input.items.length > 0) {
+    const incomingCounts = new Map<string, number>();
+    for (const item of input.items) {
+      incomingCounts.set(item.menuItemId, (incomingCounts.get(item.menuItemId) ?? 0) + item.quantity);
+    }
+    const existingCounts = new Map<string, number>();
+    for (const item of existingPayment.order.items) {
+      const key = item.menuItemId ?? '';
+      existingCounts.set(key, (existingCounts.get(key) ?? 0) + item.quantity);
+    }
+    if (incomingCounts.size !== existingCounts.size) {
+      throw new ConflictError('Idempotency key was already used with a different cart payload', {
+        code: 'IDEMPOTENCY_PAYLOAD_MISMATCH',
+      });
+    }
+    for (const [menuItemId, qty] of incomingCounts.entries()) {
+      if (existingCounts.get(menuItemId) !== qty) {
+        throw new ConflictError('Idempotency key was already used with a different cart payload', {
+          code: 'IDEMPOTENCY_PAYLOAD_MISMATCH',
+        });
+      }
+    }
+  }
+}
+
 export class CheckoutService {
   async placeOrder(guestSession: GuestSessionContext, input: PlaceOrderInput) {
     const normalizedPhone = normalizeIndianMobile(input.customerPhone);
@@ -120,9 +204,7 @@ export class CheckoutService {
       });
 
       if (existingPayment) {
-        if (existingPayment.order.guestSessionId !== guestSession.id) {
-          throw new ConflictError('Idempotency key has already been used by another session');
-        }
+        assertCompatibleIdempotentOrder(existingPayment, guestSession.id, normalizedPhone, input);
         return {
           idempotentReplay: true,
           order: serializeOrder(existingPayment.order),
@@ -199,7 +281,11 @@ export class CheckoutService {
             }
           }
 
-          const activeCart = await tx.cart.findFirst({
+          if (typeof (tx as any).$executeRaw === 'function') {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${guestSession.id}))`;
+          }
+
+          let activeCart = await tx.cart.findFirst({
             where: { guestSessionId: guestSession.id, status: CartStatus.ACTIVE },
             orderBy: { createdAt: 'desc' },
             include: {
@@ -226,10 +312,6 @@ export class CheckoutService {
               },
             },
           });
-
-          if (!activeCart || activeCart.items.length === 0) {
-            throw new BadRequestError('Cannot place order with an empty cart');
-          }
 
           const taxRules = await tx.taxRule.findMany({
             where: {
@@ -258,6 +340,13 @@ export class CheckoutService {
             quantity: number;
             unitPrice: Decimal;
             lineTotal: Decimal;
+            notes?: string;
+            validatedMods: {
+              optionId: string;
+              modifierGroupName: string;
+              optionName: string;
+              priceDelta: Decimal;
+            }[];
             modifiers: {
               modifierNameSnapshot: string;
               optionNameSnapshot: string;
@@ -265,68 +354,181 @@ export class CheckoutService {
             }[];
           }[] = [];
 
-          for (const ci of activeCart.items) {
-            const isItemValid =
-              ci.menuItem.availabilityStatus === ItemAvailability.AVAILABLE &&
-              ci.menuItem.category.isActive &&
-              ci.menuItem.category.restaurantId === guestSession.restaurantId;
-
-            if (!isItemValid) {
-              unavailableItems.push({ cartItemId: ci.id, name: ci.menuItem.name });
-              continue;
-            }
-
-            const groupSpecs: ModifierGroupSpec[] = ci.menuItem.modifierGroups.map((mg) => ({
-              id: mg.modifierGroup.id,
-              name: mg.modifierGroup.name,
-              minSelect: mg.modifierGroup.minSelect,
-              maxSelect: mg.modifierGroup.maxSelect,
-              isRequired: mg.modifierGroup.isRequired,
-              options: mg.modifierGroup.options.map((opt) => ({
-                id: opt.id,
-                name: opt.name,
-                priceDelta: opt.priceDelta,
-                isAvailable: opt.isAvailable,
-              })),
-            }));
-
-            const validatedMods = validateModifierSelections(
-              groupSpecs,
-              ci.selectedModifiers.map((m) => m.modifierOptionId)
-            );
-
-            const previousCalc = calculateLineItemPricing(
-              ci.unitPriceAtAdd,
-              ci.quantity,
-              ci.selectedModifiers.map((m) => ({ priceDelta: m.priceDeltaAtAdd }))
-            );
-            const currentCalc = calculateLineItemPricing(
-              ci.menuItem.price,
-              ci.quantity,
-              validatedMods.map((m) => ({ priceDelta: m.priceDelta }))
-            );
-
-            if (!previousCalc.unitPrice.equals(currentCalc.unitPrice)) {
-              priceChanges.push({
-                cartItemId: ci.id,
-                name: ci.menuItem.name,
-                previousUnitPrice: previousCalc.unitPrice.toFixed(2),
-                currentUnitPrice: currentCalc.unitPrice.toFixed(2),
+          if (input.items && input.items.length > 0) {
+            if (!activeCart) {
+              activeCart = await tx.cart.create({
+                data: {
+                  guestSessionId: guestSession.id,
+                  status: CartStatus.ACTIVE,
+                },
+                include: {
+                  items: {
+                    include: {
+                      menuItem: {
+                        include: {
+                          category: true,
+                          modifierGroups: {
+                            include: {
+                              modifierGroup: { include: { options: true } },
+                            },
+                          },
+                        },
+                      },
+                      selectedModifiers: {
+                        include: {
+                          modifierOption: {
+                            include: { modifierGroup: true },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
               });
             }
 
-            preparedItems.push({
-              menuItemId: ci.menuItem.id,
-              itemNameSnapshot: ci.menuItem.name,
-              quantity: ci.quantity,
-              unitPrice: currentCalc.unitPrice,
-              lineTotal: currentCalc.lineTotal,
-              modifiers: validatedMods.map((m) => ({
-                modifierNameSnapshot: m.modifierGroupName,
-                optionNameSnapshot: m.optionName,
-                priceDelta: roundMoney(m.priceDelta),
-              })),
+            const requestedMenuItemIds = [...new Set(input.items.map((item) => item.menuItemId))];
+            const menuItems = await tx.menuItem.findMany({
+              where: {
+                id: { in: requestedMenuItemIds },
+                category: { restaurantId: guestSession.restaurantId },
+              },
+              include: {
+                category: true,
+                modifierGroups: {
+                  include: {
+                    modifierGroup: { include: { options: true } },
+                  },
+                },
+              },
             });
+            const menuItemById = new Map(menuItems.map((m) => [m.id, m]));
+
+            for (const reqItem of input.items) {
+              const menuItem = menuItemById.get(reqItem.menuItemId);
+              const isItemValid =
+                menuItem &&
+                menuItem.availabilityStatus === ItemAvailability.AVAILABLE &&
+                menuItem.category.isActive &&
+                menuItem.category.restaurantId === guestSession.restaurantId;
+
+              if (!isItemValid) {
+                unavailableItems.push({
+                  cartItemId: reqItem.menuItemId,
+                  name: menuItem?.name || 'Unavailable item',
+                });
+                continue;
+              }
+
+              const groupSpecs: ModifierGroupSpec[] = menuItem.modifierGroups.map((mg) => ({
+                id: mg.modifierGroup.id,
+                name: mg.modifierGroup.name,
+                minSelect: mg.modifierGroup.minSelect,
+                maxSelect: mg.modifierGroup.maxSelect,
+                isRequired: mg.modifierGroup.isRequired,
+                options: mg.modifierGroup.options.map((opt) => ({
+                  id: opt.id,
+                  name: opt.name,
+                  priceDelta: opt.priceDelta,
+                  isAvailable: opt.isAvailable,
+                })),
+              }));
+
+              const validatedMods = validateModifierSelections(
+                groupSpecs,
+                reqItem.modifierOptionIds || []
+              );
+
+              const currentCalc = calculateLineItemPricing(
+                menuItem.price,
+                reqItem.quantity,
+                validatedMods.map((m) => ({ priceDelta: m.priceDelta }))
+              );
+
+              preparedItems.push({
+                menuItemId: menuItem.id,
+                itemNameSnapshot: menuItem.name,
+                quantity: reqItem.quantity,
+                unitPrice: currentCalc.unitPrice,
+                lineTotal: currentCalc.lineTotal,
+                notes: reqItem.notes,
+                validatedMods,
+                modifiers: validatedMods.map((m) => ({
+                  modifierNameSnapshot: m.modifierGroupName,
+                  optionNameSnapshot: m.optionName,
+                  priceDelta: roundMoney(m.priceDelta),
+                })),
+              });
+            }
+          } else {
+            if (!activeCart || activeCart.items.length === 0) {
+              throw new BadRequestError('Cannot place order with an empty cart');
+            }
+
+            for (const ci of activeCart.items) {
+              const isItemValid =
+                ci.menuItem.availabilityStatus === ItemAvailability.AVAILABLE &&
+                ci.menuItem.category.isActive &&
+                ci.menuItem.category.restaurantId === guestSession.restaurantId;
+
+              if (!isItemValid) {
+                unavailableItems.push({ cartItemId: ci.id, name: ci.menuItem.name });
+                continue;
+              }
+
+              const groupSpecs: ModifierGroupSpec[] = ci.menuItem.modifierGroups.map((mg) => ({
+                id: mg.modifierGroup.id,
+                name: mg.modifierGroup.name,
+                minSelect: mg.modifierGroup.minSelect,
+                maxSelect: mg.modifierGroup.maxSelect,
+                isRequired: mg.modifierGroup.isRequired,
+                options: mg.modifierGroup.options.map((opt) => ({
+                  id: opt.id,
+                  name: opt.name,
+                  priceDelta: opt.priceDelta,
+                  isAvailable: opt.isAvailable,
+                })),
+              }));
+
+              const validatedMods = validateModifierSelections(
+                groupSpecs,
+                ci.selectedModifiers.map((m) => m.modifierOptionId)
+              );
+
+              const previousCalc = calculateLineItemPricing(
+                ci.unitPriceAtAdd,
+                ci.quantity,
+                ci.selectedModifiers.map((m) => ({ priceDelta: m.priceDeltaAtAdd }))
+              );
+              const currentCalc = calculateLineItemPricing(
+                ci.menuItem.price,
+                ci.quantity,
+                validatedMods.map((m) => ({ priceDelta: m.priceDelta }))
+              );
+
+              if (!previousCalc.unitPrice.equals(currentCalc.unitPrice)) {
+                priceChanges.push({
+                  cartItemId: ci.id,
+                  name: ci.menuItem.name,
+                  previousUnitPrice: previousCalc.unitPrice.toFixed(2),
+                  currentUnitPrice: currentCalc.unitPrice.toFixed(2),
+                });
+              }
+
+              preparedItems.push({
+                menuItemId: ci.menuItem.id,
+                itemNameSnapshot: ci.menuItem.name,
+                quantity: ci.quantity,
+                unitPrice: currentCalc.unitPrice,
+                lineTotal: currentCalc.lineTotal,
+                validatedMods: [],
+                modifiers: validatedMods.map((m) => ({
+                  modifierNameSnapshot: m.modifierGroupName,
+                  optionNameSnapshot: m.optionName,
+                  priceDelta: roundMoney(m.priceDelta),
+                })),
+              });
+            }
           }
 
           if (unavailableItems.length > 0) {
@@ -336,18 +538,56 @@ export class CheckoutService {
             );
           }
 
-          if (priceChanges.length > 0 && !input.acceptPriceChanges) {
-            throw new ConflictError(
-              'Menu prices changed since you added items to your cart. Please confirm updated totals.',
-              { code: 'PRICE_CHANGED', priceChanges }
-            );
-          }
-
           const financials = calculateOrderFinancials(
             preparedItems.map((p) => p.lineTotal),
             taxRules,
             now
           );
+
+          const serverGrandTotal = financials.grandTotal.toFixed(2);
+          const serverQuoteFingerprint = computeCheckoutQuoteFingerprint(preparedItems, financials);
+          const quoteMismatch =
+            (Boolean(input.quotedGrandTotal) && serverGrandTotal !== input.quotedGrandTotal) ||
+            (Boolean(input.quoteFingerprint) && serverQuoteFingerprint !== input.quoteFingerprint);
+
+          if ((priceChanges.length > 0 && !input.acceptPriceChanges) || quoteMismatch) {
+            throw new ConflictError(
+              'Menu prices changed since you added items to your cart. Please confirm updated totals.',
+              {
+                code: 'PRICE_CHANGED',
+                priceChanges,
+                updatedPricing: {
+                  subtotal: financials.subtotal.toFixed(2),
+                  taxTotal: financials.taxTotal.toFixed(2),
+                  grandTotal: serverGrandTotal,
+                  quoteFingerprint: serverQuoteFingerprint,
+                },
+              }
+            );
+          }
+
+          if (input.items && input.items.length > 0 && activeCart) {
+            await tx.cartItem.deleteMany({ where: { cartId: activeCart.id } });
+            for (const item of preparedItems) {
+              await tx.cartItem.create({
+                data: {
+                  cartId: activeCart.id,
+                  menuItemId: item.menuItemId,
+                  quantity: item.quantity,
+                  unitPriceAtAdd: item.unitPrice,
+                  notes: item.notes?.trim() || null,
+                  selectedModifiers: item.validatedMods.length
+                    ? {
+                        create: item.validatedMods.map((mod) => ({
+                          modifierOptionId: mod.optionId,
+                          priceDeltaAtAdd: roundMoney(mod.priceDelta),
+                        })),
+                      }
+                    : undefined,
+                },
+              });
+            }
+          }
 
           const orderNumber = await generateNextOrderNumber(tx);
 
@@ -476,9 +716,7 @@ export class CheckoutService {
           },
         });
         if (existingPayment) {
-          if (existingPayment.order.guestSessionId !== guestSession.id) {
-            throw new ConflictError('Idempotency key has already been used by another session');
-          }
+          assertCompatibleIdempotentOrder(existingPayment, guestSession.id, normalizedPhone, input);
           return {
             idempotentReplay: true,
             order: serializeOrder(existingPayment.order),

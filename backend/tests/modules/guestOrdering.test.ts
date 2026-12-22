@@ -694,4 +694,154 @@ describe('Guest QR Ordering, Cart & Atomic Checkout API', () => {
     expect(trackRes.status).toBe(200);
     expect(trackRes.body.data).toEqual([]);
   });
+
+  it('rejects incompatible idempotencyKey payload reuse with 409 IDEMPOTENCY_PAYLOAD_MISMATCH (CP-001)', async () => {
+    (prisma.guestSession.findUnique as any).mockResolvedValue(activeGuestSessionRecord);
+    (prisma.payment.findUnique as any).mockResolvedValueOnce({
+      id: 'pay-mismatch',
+      method: PaymentMethod.ONLINE,
+      order: {
+        id: orderId,
+        guestSessionId: sessionId,
+        orderNumber: 'SQ-1009',
+        status: OrderStatus.PENDING,
+        customerName: 'Aarav Mehta',
+        customerPhone: '9845022190',
+        notes: null,
+        items: [{ menuItemId, quantity: 1 }],
+        taxLines: [],
+        payments: [{ idempotencyKey: 'idem-mismatch-1' }],
+        statusHistory: [],
+      },
+    });
+
+    const mismatchRes = await request(app)
+      .post('/api/v1/guest/orders')
+      .set('x-guest-token', rawGuestToken)
+      .send({
+        customerName: 'Aarav Mehta',
+        customerPhone: '9876543210',
+        paymentMethod: PaymentMethod.ONLINE,
+        idempotencyKey: 'idem-mismatch-1',
+      });
+
+    expect(mismatchRes.status).toBe(409);
+    expect(mismatchRes.body.error.details.code).toBe('IDEMPOTENCY_PAYLOAD_MISMATCH');
+  });
+
+  it('supports atomic items checkout and enforces quotedGrandTotal on PRICE_CHANGED (CP-002 & CP-003)', async () => {
+    (prisma.guestSession.findUnique as any).mockResolvedValue(activeGuestSessionRecord);
+    (prisma.payment.findUnique as any).mockResolvedValueOnce(null);
+
+    const txMock = {
+      restaurant: {
+        findUnique: vi.fn().mockResolvedValue(activeGuestSessionRecord.diningTable.branch.restaurant),
+      },
+      branch: {
+        findUnique: vi.fn().mockResolvedValue(activeGuestSessionRecord.diningTable.branch),
+      },
+      diningTable: {
+        findUnique: vi.fn().mockResolvedValue(activeGuestSessionRecord.diningTable),
+      },
+      cart: {
+        findFirst: vi.fn().mockResolvedValue({ id: cartId, status: CartStatus.ACTIVE, items: [] }),
+        update: vi.fn().mockResolvedValue({ id: cartId, status: CartStatus.CHECKED_OUT }),
+        create: vi.fn().mockResolvedValue({ id: 'new-cart-id', status: CartStatus.ACTIVE }),
+      },
+      cartItem: {
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        create: vi.fn().mockResolvedValue({ id: 'ci-atomic-1' }),
+      },
+      taxRule: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 'tax-1',
+            name: 'GST',
+            rate: '5.00',
+            calculationType: 'PERCENTAGE',
+            isActive: true,
+            effectiveFrom: new Date(Date.now() - 10000),
+            effectiveTo: null,
+          },
+        ]),
+      },
+      menuItem: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: menuItemId,
+            name: 'Royal Biryani',
+            price: '350.00',
+            availabilityStatus: ItemAvailability.AVAILABLE,
+            category: { id: 'cat-1', isActive: true, restaurantId: rstId },
+            modifierGroups: [],
+          },
+        ]),
+      },
+    };
+    (prisma.$transaction as any).mockImplementationOnce(async (cb: any) => cb(txMock));
+
+    // Stale quotedGrandTotal ('336.00' vs live '367.50') triggers 409 PRICE_CHANGED even if acceptPriceChanges is true
+    const staleQuoteRes = await request(app)
+      .post('/api/v1/guest/orders')
+      .set('x-guest-token', rawGuestToken)
+      .send({
+        customerName: 'Aarav Mehta',
+        customerPhone: '9845022190',
+        paymentMethod: PaymentMethod.ONLINE,
+        idempotencyKey: 'idem-atomic-1',
+        acceptPriceChanges: true,
+        quotedGrandTotal: '336.00',
+        items: [{ menuItemId, quantity: 1, modifierOptionIds: [] }],
+      });
+
+    expect(staleQuoteRes.status).toBe(409);
+    expect(staleQuoteRes.body.error.details.code).toBe('PRICE_CHANGED');
+    expect(staleQuoteRes.body.error.details.updatedPricing.grandTotal).toBe('367.50');
+    expect(staleQuoteRes.body.error.details.updatedPricing.quoteFingerprint).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it('rejects quoteFingerprint mismatch even when grandTotal is unchanged (CP-002)', async () => {
+    (prisma.guestSession.findUnique as any).mockResolvedValue(activeGuestSessionRecord);
+    (prisma.payment.findUnique as any).mockResolvedValueOnce(null);
+
+    const txMock = {
+      restaurant: {
+        findUnique: vi.fn().mockResolvedValue(activeGuestSessionRecord.diningTable.branch.restaurant),
+      },
+      taxRule: { findMany: vi.fn().mockResolvedValue([]) },
+      menuItem: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: menuItemId,
+            name: 'Royal Biryani',
+            price: '350.00',
+            availabilityStatus: ItemAvailability.AVAILABLE,
+            category: { id: 'cat-1', isActive: true, restaurantId: rstId },
+            modifierGroups: [],
+          },
+        ]),
+      },
+      cart: {
+        findFirst: vi.fn().mockResolvedValue({ id: cartId, status: CartStatus.ACTIVE, items: [] }),
+      },
+    };
+    (prisma.$transaction as any).mockImplementationOnce(async (cb: any) => cb(txMock));
+
+    const wrongFingerprintRes = await request(app)
+      .post('/api/v1/guest/orders')
+      .set('x-guest-token', rawGuestToken)
+      .send({
+        customerName: 'Aarav Mehta',
+        customerPhone: '9845022190',
+        paymentMethod: PaymentMethod.ONLINE,
+        idempotencyKey: 'idem-fp-1',
+        acceptPriceChanges: true,
+        quotedGrandTotal: '350.00',
+        quoteFingerprint: '0'.repeat(64),
+        items: [{ menuItemId, quantity: 1, modifierOptionIds: [] }],
+      });
+
+    expect(wrongFingerprintRes.status).toBe(409);
+    expect(wrongFingerprintRes.body.error.details.code).toBe('PRICE_CHANGED');
+  });
 });

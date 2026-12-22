@@ -49,6 +49,21 @@ const guestActionLimiter = rateLimit({
   },
 });
 
+const guestSessionLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  max: 240,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.guestSession?.id || req.ip || 'anonymous',
+  message: {
+    success: false,
+    error: {
+      message: 'Too many requests in this dining session, please wait a moment.',
+      statusCode: 429,
+    },
+  },
+});
+
 const guestOtpLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
@@ -99,51 +114,73 @@ router.post(
 );
 
 // Menu browsing & payment methods (requires active guest session + operational restaurant/subscription)
-router.get('/menu', requireGuestSession({ enforceOperational: true }), getGuestMenuHandler);
+router.get(
+  '/menu',
+  requireGuestSession({ enforceOperational: true }),
+  guestSessionLimiter,
+  getGuestMenuHandler
+);
 router.get(
   '/payment-methods',
   requireGuestSession({ enforceOperational: true }),
+  guestSessionLimiter,
   getGuestPaymentMethodsHandler
 );
 
 // Server-side cart management
-router.get('/cart', requireGuestSession({ enforceOperational: true }), getCartHandler);
+router.get(
+  '/cart',
+  requireGuestSession({ enforceOperational: true }),
+  guestSessionLimiter,
+  getCartHandler
+);
 router.post(
   '/cart/items',
   requireGuestSession({ enforceOperational: true }),
+  guestSessionLimiter,
   validateRequest({ body: addCartItemSchema }),
   addCartItemHandler
 );
 router.patch(
   '/cart/items/:cartItemId',
   requireGuestSession({ enforceOperational: true }),
+  guestSessionLimiter,
   validateRequest({ params: cartItemParams, body: updateCartItemSchema }),
   updateCartItemHandler
 );
 router.delete(
   '/cart/items/:cartItemId',
   requireGuestSession({ enforceOperational: true }),
+  guestSessionLimiter,
   validateRequest({ params: cartItemParams }),
   removeCartItemHandler
 );
-router.delete('/cart', requireGuestSession({ enforceOperational: true }), clearCartHandler);
+router.delete(
+  '/cart',
+  requireGuestSession({ enforceOperational: true }),
+  guestSessionLimiter,
+  clearCartHandler
+);
 
 // Checkout & Order tracking
 router.post(
   '/orders',
   guestActionLimiter,
   requireGuestSession({ enforceOperational: true }),
+  guestSessionLimiter,
   validateRequest({ body: placeOrderSchema }),
   placeOrderHandler
 );
 router.get(
   '/orders',
   requireGuestSession({ enforceOperational: false }),
+  guestSessionLimiter,
   listGuestOrdersHandler
 );
 router.get(
   '/orders/:orderId',
   requireGuestSession({ enforceOperational: false }),
+  guestSessionLimiter,
   validateRequest({ params: orderParams }),
   getGuestOrderHandler
 );
