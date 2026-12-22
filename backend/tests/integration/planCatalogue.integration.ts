@@ -71,7 +71,7 @@ describe('Published plan catalogue', () => {
     expect(published).toMatchObject({
       name: 'Updated plan', monthlyPriceInr: 249.5, annualPriceInr: 2495,
       description: 'Updated description',
-      displayFeatures: ['Up to 25 tables with QR codes', 'Advanced reports & analytics', 'Priority support'],
+      displayFeatures: ['Priority support'],
     });
     expect(JSON.stringify(published)).not.toContain('never-public');
     const stored = await prisma.subscriptionPlan.findUniqueOrThrow({ where: { id: planId } });

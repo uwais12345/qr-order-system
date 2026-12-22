@@ -28,14 +28,13 @@ describe('Public subscription plan projection', () => {
     expect(result).toEqual({
       code: 'BASIC', name: 'Basic', monthlyPriceInr: 100.25, annualPriceInr: null,
       featureConfig: { maxTables: 12, kdsAccess: true }, description: 'For teams', features: ['Training'],
-      displayFeatures: ['Up to 12 tables with QR codes', 'Kitchen display system', 'Training'],
+      displayFeatures: ['Training'],
     });
   });
 
-  it('preserves the former Professional card until a listing is explicitly saved', () => {
+  it('uses only saved listing copy for Professional', () => {
     const legacy = { ...plan, code: 'PROFESSIONAL' };
-    expect(publicListing(legacy)).toMatchObject({ visible: true, description: 'For busy full-service restaurants' });
-    expect(publicListing(legacy).features).toContain('Individual & combined table billing');
+    expect(publicListing(legacy)).toEqual({ visible: true, description: '', features: [] });
     expect(publicListing({ ...legacy, featureConfig: { publicListing: { visible: true, description: '', features: [] } } }))
       .toEqual({ visible: true, description: '', features: [] });
   });
@@ -46,7 +45,7 @@ describe('Public subscription plan projection', () => {
     } };
     expect(toPublicPlan(hidden)).toBeNull();
     expect(publicPlanPreview(hidden)).toMatchObject({
-      featureConfig: { maxBranches: 2 }, displayFeatures: ['Up to 2 branches', 'Support'],
+      featureConfig: { maxBranches: 2 }, displayFeatures: ['Support'],
     });
     expect(JSON.stringify(publicPlanPreview(hidden))).not.toContain('secret');
   });

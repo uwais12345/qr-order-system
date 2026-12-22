@@ -9,29 +9,17 @@ export const listingSchema = z.object({
 
 type Plan = Pick<SubscriptionPlan, 'code' | 'name' | 'price' | 'annualPrice' | 'billingPeriod' | 'featureConfig'>;
 
-// Preserve the former Super Admin card's copy until an administrator saves a listing.
-const legacyProfessionalListing = {
-  description: 'For busy full-service restaurants',
-  features: [
-    'Real-time Kitchen Display System (KDS)',
-    'Individual & combined table billing',
-    'Detailed item, table, and payment analytics',
-    'Custom restaurant logo & QR branding',
-  ],
-};
-
 // Only the original website tiers are public by default. Custom tiers require opt-in.
 export function publicListing(plan: Pick<Plan, 'code' | 'featureConfig'>) {
   const config = plan.featureConfig;
   const raw = config && typeof config === 'object' && !Array.isArray(config) ? config.publicListing : undefined;
   const parsed = listingSchema.safeParse(raw);
-  const legacy = raw === undefined && plan.code === 'PROFESSIONAL' ? legacyProfessionalListing : null;
   return {
     visible: plan.code !== 'FREE_TRIAL' && (raw === undefined
       ? ['BASIC', 'PROFESSIONAL', 'ENTERPRISE'].includes(plan.code)
       : parsed.data?.visible === true),
-    description: parsed.data?.description ?? legacy?.description ?? '',
-    features: parsed.data?.features ?? legacy?.features ?? [],
+    description: parsed.data?.description ?? '',
+    features: parsed.data?.features ?? [],
   };
 }
 
@@ -74,7 +62,7 @@ export function publicPlanPreview(plan: Plan) {
     name: plan.name,
     description: listing.description,
     features: listing.features,
-    displayFeatures: [...new Set([...displayFeatures, ...listing.features])],
+    displayFeatures: listing.features.length ? [...new Set(listing.features)] : displayFeatures,
     monthlyPriceInr: annualOnly ? null : Number(plan.price),
     annualPriceInr: plan.annualPrice != null ? Number(plan.annualPrice) : annualOnly ? Number(plan.price) : null,
     featureConfig,
