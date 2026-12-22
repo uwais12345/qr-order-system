@@ -922,15 +922,16 @@ export const serveqrApi = {
       tokenStore.setGuestToken(data.accessToken);
       return data;
     },
-    getMenu: () => requestJson<any>('/guest/menu', { authMode: 'guest' }),
-    getPaymentMethods: () =>
+    getMenu: (options?: { signal?: AbortSignal }) =>
+      requestJson<any>('/guest/menu', { authMode: 'guest', signal: options?.signal }),
+    getPaymentMethods: (options?: { signal?: AbortSignal }) =>
       requestJson<{
         restaurantId: string;
         onlinePaymentAvailable: boolean;
         payAtRestaurantAvailable: boolean;
         availablePaymentMethods: ('ONLINE' | 'PAY_AT_RESTAURANT')[];
         unavailableReason: string | null;
-      }>('/guest/payment-methods', { authMode: 'guest' }),
+      }>('/guest/payment-methods', { authMode: 'guest', signal: options?.signal }),
     getCart: () => requestJson<any>('/guest/cart', { authMode: 'guest' }),
     addCartItem: (payload: {
       menuItemId: string;
@@ -962,15 +963,24 @@ export const serveqrApi = {
       notes?: string;
       idempotencyKey?: string;
       acceptPriceChanges?: boolean;
+      quotedGrandTotal?: string;
+      quoteFingerprint?: string;
+      items?: {
+        menuItemId: string;
+        quantity: number;
+        modifierOptionIds?: string[];
+        notes?: string;
+      }[];
     }) =>
       requestJson<any>('/guest/orders', {
         method: 'POST',
         authMode: 'guest',
         body: JSON.stringify(payload),
       }),
-    listOrders: () => requestJson<any[]>('/guest/orders', { authMode: 'guest' }),
-    getOrder: (orderId: string) =>
-      requestJson<any>(`/guest/orders/${orderId}`, { authMode: 'guest' }),
+    listOrders: (options?: { signal?: AbortSignal }) =>
+      requestJson<any[]>('/guest/orders', { authMode: 'guest', signal: options?.signal }),
+    getOrder: (orderId: string, options?: { signal?: AbortSignal }) =>
+      requestJson<any>(`/guest/orders/${orderId}`, { authMode: 'guest', signal: options?.signal }),
     sendOtp: (phone: string) =>
       requestJson<{
         challengeId: string;
