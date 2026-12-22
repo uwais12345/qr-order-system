@@ -94,10 +94,20 @@
   list-style: none;
 }
 .public-plans:not(.compact) .public-plan li {
-  display: block;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   margin: 0;
   padding: 7px 0;
   line-height: 1.45;
+}
+.public-plan .plan-features {
+  list-style: none;
+  padding-inline-start: 0;
+}
+.public-plan .plan-features li svg {
+  color: #087f5b;
+  flex-shrink: 0;
 }
 .public-plans:not(.compact) .public-plan button {
   border-radius: 7px;
