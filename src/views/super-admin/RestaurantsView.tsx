@@ -13,6 +13,12 @@ import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
 import { StatusLabel } from '../../components/StatusText';
 import { useConfirm } from '../../components/common/ConfirmDialog';
 import { SuperAdminLogoField } from './SuperAdminLogoField';
+import {
+  ADMIN_BTN_PRIMARY,
+  ADMIN_BTN_SECONDARY,
+  ADMIN_INPUT,
+  AdminPageHeader,
+} from '../../components/restaurant/AdminUi';
 import { restaurantSlugFromHostname } from '../../domain/tenantHostname';
 
 interface RestaurantsViewProps {
@@ -205,6 +211,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
     const slugChanged = slug !== editingRestaurant.slug;
     if (slugChanged) {
       const approved = await confirm({
+        colorScheme: 'restaurant',
         title: 'Change restaurant URL?',
         description: `Change ${editingRestaurant.slug}.buffetqr.in to ${slug}.buffetqr.in? Existing links and printed QR codes may stop working and need to be replaced.`,
         variant: 'warning',
@@ -232,12 +239,16 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="font-display text-2xl font-bold text-[#172B4D]">Restaurants</h2>
-        <p className="text-sm text-slate-600 mt-0.5">
-          Manage all onboarded restaurant workspaces, subscriptions, and access statuses.
-        </p>
-      </div>
+      <AdminPageHeader
+        title="Restaurants"
+        subtitle="Manage all onboarded restaurant workspaces, subscriptions, and access statuses."
+        actions={
+          <button type="button" onClick={onOpenAddRestaurant} className={ADMIN_BTN_PRIMARY}>
+            <Plus className="w-4 h-4" />
+            Add Restaurant
+          </button>
+        }
+      />
 
       {actionError && (
         <div
@@ -259,8 +270,8 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
         </div>
       )}
 
-      {/* Filter Tabs + Search */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      {/* Filter Tabs + Search — stacks until xl so the status tabs never clip */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div
           role="tablist"
           aria-label="Filter restaurants by status"
@@ -281,8 +292,8 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                 onClick={() => setStatusFilter(status)}
                 className={`px-3 py-2 min-h-[38px] text-xs font-semibold rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer active:scale-95 ${
                   active
-                    ? 'bg-white text-[#172B4D] shadow-xs'
-                    : 'text-slate-600 hover:text-[#172B4D]'
+                    ? 'bg-white text-[#161412] shadow-xs'
+                    : 'text-slate-600 hover:text-[#161412]'
                 }`}
               >
                 {status} ({count})
@@ -291,14 +302,14 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
           })}
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full xl:w-auto">
           <div className="relative">
             <CreditCard className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <select
               value={paymentFilter}
               onChange={(e) => setPaymentFilter(e.target.value as PaymentFilterKey)}
               aria-label="Filter by payment status"
-              className="w-full sm:w-44 pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
+              className={`${ADMIN_INPUT} sm:w-44 pl-9`}
             >
               {PAYMENT_FILTER_LABELS.map((item) => (
                 <option key={item.key} value={item.key}>
@@ -307,7 +318,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
               ))}
             </select>
           </div>
-          <div className="relative w-full md:w-72">
+          <div className="relative w-full sm:flex-1 xl:w-72 xl:flex-none">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
@@ -315,35 +326,32 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search name, ID, owner, city..."
               aria-label="Search restaurants"
-              className="w-full pl-9 pr-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
+              className={`${ADMIN_INPUT} pl-9`}
             />
           </div>
         </div>
       </div>
 
       {/* Restaurants List Container */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-        {/* Desktop Table View (>= md) */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+      <div className="bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] overflow-hidden">
+        {/* Desktop Table View (>= xl — ten columns need the room) */}
+        <div className="hidden xl:block overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
             <thead>
-              <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 bg-slate-50">
-                <th className="py-3.5 px-5">Restaurant Name</th>
-                <th className="py-3.5 px-4">Restaurant ID</th>
+              <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#161412]">
+                <th className="py-3.5 px-5">Restaurant</th>
                 <th className="py-3.5 px-4">Owner</th>
-                <th className="py-3.5 px-4">Email</th>
                 <th className="py-3.5 px-4">Location</th>
                 <th className="py-3.5 px-4">Subscription</th>
                 <th className="py-3.5 px-4">Payments</th>
-                <th className="py-3.5 px-4">Registered</th>
                 <th className="py-3.5 px-4">Status</th>
                 <th className="py-3.5 px-5 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-sm">
+            <tbody className="divide-y divide-slate-400/80 text-sm">
               {filteredRestaurants.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-12 px-6 text-center text-slate-500">
+                  <td colSpan={7} className="py-12 px-6 text-center text-slate-500">
                     No restaurants match the selected filter.
                   </td>
                 </tr>
@@ -355,31 +363,27 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                     <td className="py-3.5 px-5">
                       <div className="flex items-center gap-3">
                         <RestaurantBrandAvatar restaurant={rest} size="sm" />
-                        <div>
-                          <p className="font-semibold text-[#172B4D] whitespace-nowrap">
-                            {rest.name}
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[#161412]">{rest.name}</p>
+                          <p className="text-xs text-slate-500">
+                            <span className="font-mono text-slate-700">{rest.publicId ?? rest.id}</span>
+                            {rest.businessType ? ` · ${rest.businessType}` : ''}
                           </p>
-                          <p className="text-xs text-slate-500">{rest.businessType}</p>
                         </div>
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 font-mono text-xs text-slate-700 whitespace-nowrap">
-                      {rest.publicId ?? rest.id}
+                    <td className="py-3.5 px-4 max-w-[220px]">
+                      <p className="text-slate-800">{rest.ownerName}</p>
+                      <p className="text-xs font-mono text-slate-500 break-all">{rest.ownerEmail}</p>
                     </td>
-                    <td className="py-3.5 px-4 text-slate-800 whitespace-nowrap">
-                      {rest.ownerName}
-                    </td>
-                    <td className="py-3.5 px-4 text-xs font-mono text-slate-600 whitespace-nowrap">
-                      {rest.ownerEmail}
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap">
-                      {rest.city}, {rest.state}
+                    <td className="py-3.5 px-4 text-slate-600">
+                      {[rest.city, rest.state].filter(Boolean).join(', ') || '—'}
                     </td>
                     <td className="py-3.5 px-4 text-xs text-slate-700 whitespace-nowrap">
                       <p>
                         {rest.subscriptionPlan} · {rest.billingCycle}
                       </p>
-                      <StatusLabel status={rest.subscriptionStatus} className="text-[11px] mt-0.5" />
+                      <StatusLabel colorScheme="restaurant" status={rest.subscriptionStatus} className="text-[11px] mt-0.5" />
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <span
@@ -393,14 +397,14 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                         </p>
                       )}
                     </td>
-                    <td className="py-3.5 px-4 font-mono text-xs text-slate-500 whitespace-nowrap tabular-nums">
-                      {rest.registeredAt}
-                    </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
-                      <StatusLabel status={rest.status} badge />
+                      <StatusLabel colorScheme="restaurant" status={rest.status} badge />
+                      <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums">
+                        Reg. {rest.registeredAt}
+                      </p>
                     </td>
-                    <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-3 text-xs font-semibold">
+                    <td className="py-3.5 px-5 text-right">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs font-semibold">
                         <button
                           type="button"
                           onClick={() => onInspectRestaurant(rest)}
@@ -411,7 +415,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => startEdit(rest)}
-                          className="text-slate-600 hover:text-[#172B4D] cursor-pointer"
+                          className="text-slate-600 hover:text-[#161412] cursor-pointer"
                         >
                           Edit
                         </button>
@@ -421,6 +425,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                             disabled={busyRestaurantId === rest.id}
                             onClick={async () => {
                               const confirmed = await confirm({
+                                colorScheme: 'restaurant',
                                 title: 'Activate Restaurant?',
                                 description: `Activate "${rest.name}" to allow dine-in guest ordering and staff access.`,
                                 variant: 'info',
@@ -441,6 +446,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                             disabled={busyRestaurantId === rest.id}
                             onClick={async () => {
                               const confirmed = await confirm({
+                                colorScheme: 'restaurant',
                                 title: 'Deactivate Restaurant?',
                                 description: `Deactivating "${rest.name}" will temporarily pause new guest QR ordering across all its branches.`,
                                 variant: 'warning',
@@ -462,6 +468,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                             disabled={busyRestaurantId === rest.id}
                             onClick={async () => {
                               const confirmed = await confirm({
+                                colorScheme: 'restaurant',
                                 title: 'Suspend Restaurant Workspace?',
                                 description: `Are you sure you want to suspend "${rest.name}"? Staff and customer access will be locked immediately.`,
                                 details: `${rest.name} (${rest.publicId ?? rest.id})`,
@@ -488,31 +495,31 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
           </table>
         </div>
 
-        {/* Mobile Cards View (< md) */}
-        <div className="block md:hidden divide-y divide-slate-100">
+        {/* Card View (< xl): one column on phones, two on tablets/laptops */}
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:hidden gap-px bg-slate-300">
           {filteredRestaurants.length === 0 ? (
-            <div className="py-12 px-6 text-center text-sm text-slate-500">
+            <div className="md:col-span-2 bg-white py-12 px-6 text-center text-sm text-slate-500">
               No restaurants match the selected filter.
             </div>
           ) : (
             filteredRestaurants.map((rest) => {
               const payMeta = classifyPaymentConfig(rest, paymentConfigsById[rest.id]);
               return (
-              <div key={rest.id} className="p-4 space-y-3 bg-white">
+              <div key={rest.id} className="p-4 space-y-3 bg-white min-w-0 flex flex-col md:[&:last-child:nth-child(odd)]:col-span-2">
                 <div className="flex items-start justify-between gap-2.5">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <RestaurantBrandAvatar restaurant={rest} size="sm" />
                     <div className="min-w-0">
-                      <p className="font-semibold text-sm text-[#172B4D] truncate">{rest.name}</p>
+                      <p className="font-semibold text-sm text-[#161412] truncate">{rest.name}</p>
                       <p className="text-xs font-mono text-slate-500 truncate">
                         {rest.publicId ?? rest.id} · {rest.city}, {rest.state}
                       </p>
                     </div>
                   </div>
-                  <StatusLabel status={rest.status} badge />
+                  <StatusLabel colorScheme="restaurant" status={rest.status} badge />
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-slate-50 text-xs text-slate-600 border border-slate-100">
+                <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-slate-50 text-xs text-slate-600 border border-slate-200">
                   <div>
                     <span className="text-[11px] text-slate-400 block">Owner</span>
                     <strong className="text-slate-800 truncate block">{rest.ownerName}</strong>
@@ -525,7 +532,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                     <strong className="text-slate-800 block">
                       {rest.subscriptionPlan} · {rest.billingCycle}
                     </strong>
-                    <StatusLabel
+                    <StatusLabel colorScheme="restaurant"
                       status={rest.subscriptionStatus}
                       className="text-[10px] mt-0.5 inline-block"
                     />
@@ -549,6 +556,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                         disabled={busyRestaurantId === rest.id}
                         onClick={async () => {
                           const confirmed = await confirm({
+                            colorScheme: 'restaurant',
                             title: 'Activate Restaurant?',
                             description: `Activate "${rest.name}" to allow dine-in guest ordering and staff access.`,
                             variant: 'info',
@@ -569,6 +577,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                         disabled={busyRestaurantId === rest.id}
                         onClick={async () => {
                           const confirmed = await confirm({
+                            colorScheme: 'restaurant',
                             title: 'Deactivate Restaurant?',
                             description: `Deactivating "${rest.name}" will temporarily pause new guest QR ordering across all its branches.`,
                             variant: 'warning',
@@ -590,6 +599,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                         disabled={busyRestaurantId === rest.id}
                         onClick={async () => {
                           const confirmed = await confirm({
+                            colorScheme: 'restaurant',
                             title: 'Suspend Restaurant Workspace?',
                             description: `Are you sure you want to suspend "${rest.name}"? Staff and customer access will be locked immediately.`,
                             details: `${rest.name} (${rest.publicId ?? rest.id})`,
@@ -609,7 +619,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => startEdit(rest)}
-                      className="px-3 py-1.5 min-h-[38px] text-xs font-medium text-[#172B4D] bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer transition-colors"
+                      className={ADMIN_BTN_SECONDARY}
                     >
                       Edit
                     </button>
@@ -618,7 +628,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onInspectRestaurant(rest)}
-                    className="px-3.5 py-1.5 min-h-[38px] text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-md cursor-pointer ml-auto"
+                    className={`${ADMIN_BTN_PRIMARY} ml-auto`}
                   >
                     View Details →
                   </button>
@@ -640,7 +650,7 @@ export const RestaurantsView: React.FC<RestaurantsViewProps> = ({
         >
           <div className="w-full max-w-lg bg-white border border-slate-200 rounded-xl p-4 sm:p-6 max-h-[90dvh] flex flex-col shadow-2xl">
             <div className="shrink-0">
-              <h3 id="edit-rest-title" className="font-display text-lg font-bold text-[#172B4D]">
+              <h3 id="edit-rest-title" className="font-display text-lg font-bold text-[#161412]">
                 Edit Restaurant Account ({editingRestaurant.publicId ?? editingRestaurant.id})
               </h3>
               <p className="text-xs text-slate-500 mt-1">

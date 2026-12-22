@@ -8,12 +8,25 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowRight, Plus } from 'lucide-react';
+import {
+  ArrowRight,
+  Building2,
+  CheckCircle2,
+  Clock,
+  IndianRupee,
+  PauseCircle,
+  ShoppingBag,
+} from 'lucide-react';
 import { computeSuperAdminMetrics, formatCurrency } from '../../domain/serveqrLogic';
 import type { Restaurant } from '../../domain/types';
 import { useServeQR } from '../../store/ServeQRStore';
 import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
 import { StatusLabel } from '../../components/StatusText';
+import {
+  ADMIN_BTN_SECONDARY,
+  AdminPageHeader,
+  AdminStatCard,
+} from '../../components/restaurant/AdminUi';
 
 interface SuperAdminDashboardProps {
   onOpenAddRestaurant: () => void;
@@ -78,47 +91,46 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   ];
 
   const kpis = [
-    { label: 'Total Restaurants', value: String(metrics.totalRestaurants) },
-    { label: 'Active Restaurants', value: String(metrics.activeRestaurants) },
-    { label: 'Inactive / Suspended', value: String(metrics.inactiveRestaurants) },
-    { label: 'Total Orders', value: String(totalOrdersCount) },
-    { label: 'Total Revenue', value: formatCurrency(totalRevenueAmount) },
-    { label: 'Pending Setups', value: String(metrics.pendingSetups) },
+    { label: 'Total Restaurants', value: String(metrics.totalRestaurants), icon: Building2 },
+    { label: 'Active Restaurants', value: String(metrics.activeRestaurants), icon: CheckCircle2 },
+    { label: 'Inactive / Suspended', value: String(metrics.inactiveRestaurants), icon: PauseCircle },
+    { label: 'Total Orders', value: String(totalOrdersCount), icon: ShoppingBag },
+    { label: 'Total Revenue', value: formatCurrency(totalRevenueAmount), icon: IndianRupee, highlight: true },
+    { label: 'Pending Setups', value: String(metrics.pendingSetups), icon: Clock },
   ];
 
   return (
     <div className="space-y-6">
-      {/* Header Row */}
-      <div>
-        <h2 className="font-display text-2xl font-bold text-[#172B4D]">Platform Overview</h2>
-        <p className="text-sm text-slate-600 mt-0.5">
-          Monitor tenant workspaces, order volume, and revenue across Buffet QR.
-        </p>
-      </div>
+      <AdminPageHeader
+        title="Platform Overview"
+        subtitle="Monitor tenant workspaces, order volume, and revenue across Buffet QR."
+        actions={
+          <button type="button" onClick={onViewAllRestaurants} className={ADMIN_BTN_SECONDARY}>
+            <Building2 className="w-4 h-4 text-[#087F5B]" />
+            Manage Restaurants
+          </button>
+        }
+      />
 
-      {/* 6 KPI Stat Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-4">
+      {/* KPI tiles — Restaurant Admin card; fixed 2/3-up grid so six tiles never leave a gap */}
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-3.5">
         {kpis.map((kpi) => (
-          <div
+          <AdminStatCard
             key={kpi.label}
-            className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 flex flex-col justify-between"
-          >
-            <p className="text-[11px] sm:text-xs font-medium text-slate-500 leading-tight">
-              {kpi.label}
-            </p>
-            <p className="mt-2 font-mono text-lg sm:text-2xl font-semibold text-[#172B4D] tabular-nums truncate">
-              {kpi.value}
-            </p>
-          </div>
+            label={kpi.label}
+            value={kpi.value}
+            icon={kpi.icon}
+            highlight={kpi.highlight}
+          />
         ))}
       </div>
 
       {/* Revenue Chart + Status Overview */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
+        <section className="lg:col-span-8 bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] p-4 sm:p-6 min-w-0 overflow-hidden">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 mb-4 sm:mb-5">
             <div>
-              <h3 className="font-display text-base font-bold text-[#172B4D]">
+              <h3 className="font-display text-base font-bold text-[#161412]">
                 Revenue &amp; Orders by Restaurant
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -155,9 +167,9 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           </div>
         </section>
 
-        <section className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 flex flex-col justify-between">
+        <section className="lg:col-span-4 bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] p-4 sm:p-6 flex flex-col justify-between">
           <div>
-            <h3 className="font-display text-base font-bold text-[#172B4D]">
+            <h3 className="font-display text-base font-bold text-[#161412]">
               Restaurant Status Overview
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -173,7 +185,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                 return (
                   <div key={row.label}>
                     <div className="flex items-center justify-between text-sm mb-1">
-                      <span className="font-medium text-[#202938] text-xs sm:text-sm">{row.label}</span>
+                      <span className="font-medium text-[#161412] text-xs sm:text-sm">{row.label}</span>
                       <span className="font-mono text-xs text-slate-600 tabular-nums">
                         {row.count} ({pct}%)
                       </span>
@@ -190,9 +202,9 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             </div>
           </div>
 
-          <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+          <div className="mt-6 pt-4 border-t border-slate-300 flex items-center justify-between text-xs text-slate-500">
             <span>Active QR Tables Platform-Wide</span>
-            <span className="font-mono font-semibold text-[#172B4D] tabular-nums">
+            <span className="font-mono font-semibold text-[#161412] tabular-nums">
               {activeTablesTotal} tables
             </span>
           </div>
@@ -201,9 +213,9 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
 
       {/* Recent Registrations + Platform Activity */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-4 sm:px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-            <h3 className="font-display text-base font-bold text-[#172B4D]">
+        <section className="lg:col-span-7 bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] overflow-hidden">
+          <div className="px-4 sm:px-6 py-4 border-b border-slate-300 flex items-center justify-between">
+            <h3 className="font-display text-base font-bold text-[#161412]">
               Recent Registrations
             </h3>
             <button
@@ -215,19 +227,19 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             </button>
           </div>
 
-          {/* Desktop Table */}
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+          {/* Desktop Table (xl and above) */}
+          <div className="hidden xl:block overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
               <thead>
-                <tr className="border-b border-slate-100 text-xs font-semibold text-slate-500 bg-slate-50/70">
+                <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#161412]">
                   <th className="py-3 px-6">Restaurant</th>
                   <th className="py-3 px-4">Owner</th>
-                  <th className="py-3 px-4">Plan</th>
+                  <th className="py-3 px-4 hidden 2xl:table-cell">Plan</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-6 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
+              <tbody className="divide-y divide-slate-400/80 text-sm">
                 {state.restaurants.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-8 px-6 text-center text-xs text-slate-500">
@@ -241,7 +253,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                         <div className="flex items-center gap-3">
                           <RestaurantBrandAvatar restaurant={rest} size="md" />
                           <div className="min-w-0">
-                            <p className="font-semibold text-[#172B4D] truncate">{rest.name}</p>
+                            <p className="font-semibold text-[#161412] truncate">{rest.name}</p>
                             <p className="text-xs font-mono text-slate-500">
                               {rest.id} · {rest.city}
                             </p>
@@ -249,11 +261,11 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                         </div>
                       </td>
                       <td className="py-3 px-4 text-slate-700">{rest.ownerName}</td>
-                      <td className="py-3 px-4 text-xs text-slate-600">
+                      <td className="py-3 px-4 text-xs text-slate-600 hidden 2xl:table-cell">
                         {rest.subscriptionPlan} · {rest.billingCycle}
                       </td>
                       <td className="py-3 px-4">
-                        <StatusLabel status={rest.status} />
+                        <StatusLabel colorScheme="restaurant" status={rest.status} />
                       </td>
                       <td className="py-3 px-6 text-right">
                         <button
@@ -271,8 +283,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             </table>
           </div>
 
-          {/* Mobile Cards View (< md) */}
-          <div className="block md:hidden divide-y divide-slate-100">
+          {/* Cards View (< xl) */}
+          <div className="block xl:hidden divide-y divide-slate-300">
             {state.restaurants.length === 0 ? (
               <p className="py-8 px-4 text-center text-xs text-slate-500">
                 No restaurants registered yet.
@@ -284,11 +296,11 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                     <div className="flex items-center gap-2.5 min-w-0">
                       <RestaurantBrandAvatar restaurant={rest} size="sm" />
                       <div className="min-w-0">
-                        <p className="font-semibold text-sm text-[#172B4D] truncate">{rest.name}</p>
+                        <p className="font-semibold text-sm text-[#161412] truncate">{rest.name}</p>
                         <p className="text-xs font-mono text-slate-500">{rest.id} · {rest.city}</p>
                       </div>
                     </div>
-                    <StatusLabel status={rest.status} badge />
+                    <StatusLabel colorScheme="restaurant" status={rest.status} badge />
                   </div>
                   <div className="flex items-center justify-between text-xs text-slate-600">
                     <span>Owner: <strong className="text-slate-800">{rest.ownerName}</strong></span>
@@ -298,7 +310,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => onInspectRestaurant(rest)}
-                      className="min-h-[40px] px-3.5 py-1.5 text-xs font-semibold text-[#087F5B] bg-emerald-50 hover:bg-emerald-100 rounded-lg cursor-pointer"
+                      className={ADMIN_BTN_SECONDARY}
                     >
                       Inspect Workspace →
                     </button>
@@ -309,11 +321,11 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           </div>
         </section>
 
-        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
-          <h3 className="font-display text-base font-bold text-[#172B4D] mb-4">
+        <section className="lg:col-span-5 bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] p-4 sm:p-6">
+          <h3 className="font-display text-base font-bold text-[#161412] mb-4">
             Recent Platform Activity
           </h3>
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-slate-300">
             {state.activities.length === 0 ? (
               <p className="py-6 text-center text-xs text-slate-500">
                 No platform activity recorded yet.
@@ -322,7 +334,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
               state.activities.slice(0, 6).map((act) => (
                 <div key={act.id} className="py-3 first:pt-0 last:pb-0">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-[#172B4D] truncate">
+                    <p className="text-sm font-semibold text-[#161412] truncate">
                       {act.restaurantName}
                     </p>
                     <span className="text-xs font-mono text-slate-400 shrink-0 tabular-nums">

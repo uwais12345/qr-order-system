@@ -293,7 +293,7 @@ export const PlanCatalogManager: React.FC<{
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h3 className="font-display text-sm font-bold text-[#172B4D]">
+          <h3 className="font-display text-sm font-bold text-[#161412]">
             Subscription Plans ({orderedPlans.length})
           </h3>
           <p className="text-[11.5px] text-slate-500">
@@ -344,7 +344,7 @@ export const PlanCatalogManager: React.FC<{
 
       <div className="space-y-2.5">
         {orderedPlans.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-5 text-center text-xs text-slate-500">
+          <div className="bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] p-5 text-center text-xs text-slate-500">
             No subscription plans found. Click <strong>Create Plan</strong> to add one.
           </div>
         ) : (
@@ -372,7 +372,7 @@ export const PlanCatalogManager: React.FC<{
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h4 className="font-display text-sm font-bold text-[#172B4D]">
+                      <h4 className="font-display text-sm font-bold text-[#161412]">
                         {plan.name}
                       </h4>
                       <span className="font-mono text-[10.5px] text-slate-500 uppercase">
@@ -403,7 +403,7 @@ export const PlanCatalogManager: React.FC<{
                   </div>
 
                   <div className="text-right shrink-0">
-                    <p className="font-mono text-lg font-bold text-[#172B4D] tabular-nums leading-tight">
+                    <p className="font-mono text-lg font-bold text-[#161412] tabular-nums leading-tight">
                       {formatCurrency(displayPrice)}
                       <span className="text-[11px] font-sans font-normal text-slate-500">
                         /{billingView === 'Annual' ? 'yr' : 'mo'}
@@ -434,7 +434,7 @@ export const PlanCatalogManager: React.FC<{
                         setModalError(null);
                         setFormState(editFormFromPlan(plan));
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#172B4D] cursor-pointer disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#161412] cursor-pointer disabled:opacity-50"
                     >
                       <Pencil className="w-3 h-3" aria-hidden="true" />
                       Edit
@@ -503,7 +503,7 @@ export const PlanCatalogManager: React.FC<{
             <div className="flex items-center justify-between gap-2">
               <h3
                 id="plan-crud-modal-title"
-                className="font-display text-lg font-bold text-[#172B4D]"
+                className="font-display text-lg font-bold text-[#161412]"
               >
                 {formState.mode === 'create'
                   ? 'Create Subscription Plan'
@@ -714,7 +714,7 @@ export const PlanCatalogManager: React.FC<{
             </div>
 
             <div className="border-t border-slate-100 pt-3 space-y-3 text-xs">
-              <label className="inline-flex items-center gap-2 font-semibold text-[#172B4D] cursor-pointer">
+              <label className="inline-flex items-center gap-2 font-semibold text-[#161412] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={formState.visible}
@@ -792,7 +792,7 @@ export const PlanCatalogManager: React.FC<{
           aria-labelledby="delete-plan-title"
         >
           <div className="w-full max-w-sm bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-2xl">
-            <h3 id="delete-plan-title" className="font-display text-base font-bold text-[#172B4D]">
+            <h3 id="delete-plan-title" className="font-display text-base font-bold text-[#161412]">
               Delete "{confirmDeletePlan.name}"?
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed">

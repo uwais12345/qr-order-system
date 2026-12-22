@@ -1,5 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, ArrowLeft, CreditCard, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ClipboardList,
+  CreditCard,
+  GitBranch,
+  IndianRupee,
+  QrCode,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  UtensilsCrossed,
+} from 'lucide-react';
+import { AdminStatCard } from '../../components/restaurant/AdminUi';
 import {
   formatCurrency,
   formatOrderDisplayId,
@@ -158,6 +171,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
       return;
     }
     const ok = await confirm({
+      colorScheme: 'restaurant',
       title: suspend ? 'Suspend Online Payments?' : 'Restore Online Payments?',
       description: suspend
         ? `Online Razorpay checkout will immediately be blocked for "${restaurant.name}". Pay at Restaurant remains governed by restaurant settings.`
@@ -207,14 +221,14 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
   if (!restaurant) {
     if (inspectionLoading) {
       return (
-        <div className="bg-white border border-slate-200 rounded-xl p-8 flex items-center justify-center gap-3 text-sm text-slate-600">
+        <div className="bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] p-8 flex items-center justify-center gap-3 text-sm text-slate-600">
           <span className="h-4 w-4 rounded-full border-2 border-[#087F5B] border-t-transparent animate-spin" />
           Loading restaurant workspace...
         </div>
       );
     }
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-4">
+      <div className="bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] p-8 text-center space-y-4">
         <p className="text-sm text-slate-700 font-medium">
           {inspectionError || 'Restaurant workspace not found.'}
         </p>
@@ -232,7 +246,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
           <button
             type="button"
             onClick={onBack}
-            className="px-4 py-2 text-sm font-semibold text-white bg-[#172B4D] rounded-lg cursor-pointer"
+            className="px-4 py-2 text-sm font-semibold text-white bg-[#161412] rounded-lg cursor-pointer"
           >
             Back to Restaurants
           </button>
@@ -296,10 +310,10 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
           <RestaurantBrandAvatar restaurant={restaurant} size="lg" />
           <div className="min-w-0">
             <div className="flex items-center gap-2.5 flex-wrap">
-              <h2 className="font-display text-xl sm:text-2xl font-bold text-[#172B4D] truncate">
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-[#161412] truncate">
                 {restaurant.name}
               </h2>
-              <StatusLabel status={restaurant.status} badge />
+              <StatusLabel colorScheme="restaurant" status={restaurant.status} badge />
             </div>
             <p className="text-xs font-mono text-slate-500 mt-0.5 truncate">
               {restaurant.publicId ?? restaurant.id} · {restaurant.businessType} · Reg:{' '}
@@ -364,7 +378,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
 
       {/* Read-only audit guardrail notice */}
       <div className="px-4 py-3 rounded-lg bg-slate-100 border border-slate-200 flex items-center gap-2.5 text-xs text-slate-700">
-        <ShieldAlert className="w-4 h-4 text-[#172B4D] shrink-0" />
+        <ShieldAlert className="w-4 h-4 text-[#161412] shrink-0" />
         <span>
           Read-only Super Admin inspection mode. Operational data (menu items, orders, and bills) is
           isolated to this restaurant workspace and cannot be modified here.
@@ -372,43 +386,24 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
       </div>
 
       {/* Operational KPI Snapshot */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4">
-          <p className="text-[11px] sm:text-xs text-slate-500">Branches</p>
-          <p className="font-mono text-lg sm:text-xl font-bold text-[#172B4D] mt-1 tabular-nums">
-            {restaurant.branches.length}
-          </p>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4">
-          <p className="text-[11px] sm:text-xs text-slate-500">Tables / QRs</p>
-          <p className="font-mono text-lg sm:text-xl font-bold text-[#172B4D] mt-1 tabular-nums">
-            {tableCount} / {activeQrCount}
-          </p>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4">
-          <p className="text-[11px] sm:text-xs text-slate-500">Menu Items</p>
-          <p className="font-mono text-lg sm:text-xl font-bold text-[#172B4D] mt-1 tabular-nums">
-            {menuItemCount}
-          </p>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4">
-          <p className="text-[11px] sm:text-xs text-slate-500">Total Orders</p>
-          <p className="font-mono text-lg sm:text-xl font-bold text-[#172B4D] mt-1 tabular-nums">
-            {totalOrdersCount}
-          </p>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 col-span-2 sm:col-span-1">
-          <p className="text-[11px] sm:text-xs text-slate-500">Gross Order Value</p>
-          <p className="font-mono text-lg sm:text-xl font-bold text-[#087F5B] mt-1 tabular-nums truncate">
-            {formatCurrency(totalRevenue, restaurant.settings.currencySymbol)}
-          </p>
-        </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+        <AdminStatCard label="Branches" icon={GitBranch} value={restaurant.branches.length} />
+        <AdminStatCard label="Tables / QRs" icon={QrCode} value={`${tableCount} / ${activeQrCount}`} />
+        <AdminStatCard label="Menu Items" icon={UtensilsCrossed} value={menuItemCount} />
+        <AdminStatCard label="Total Orders" icon={ClipboardList} value={totalOrdersCount} />
+        <AdminStatCard
+          label="Gross Order Value"
+          icon={IndianRupee}
+          highlight
+          className="col-span-2 sm:col-span-1"
+          value={formatCurrency(totalRevenue, restaurant.settings.currencySymbol)}
+        />
       </div>
 
       {/* Profile, Owner, Subscription */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
-        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
-          <h3 className="font-display text-base font-bold text-[#172B4D] mb-3 sm:mb-4">
+        <section className="bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] p-4 sm:p-6">
+          <h3 className="font-display text-base font-bold text-[#161412] mb-3 sm:mb-4">
             Restaurant Profile
           </h3>
           <dl className="space-y-3 text-sm">
@@ -445,14 +440,14 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
           </dl>
         </section>
 
-        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
-          <h3 className="font-display text-base font-bold text-[#172B4D] mb-3 sm:mb-4">
+        <section className="bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] p-4 sm:p-6">
+          <h3 className="font-display text-base font-bold text-[#161412] mb-3 sm:mb-4">
             Owner &amp; Onboarding
           </h3>
           <dl className="space-y-3 text-sm">
             <div>
               <dt className="text-xs text-slate-500">Owner Full Name</dt>
-              <dd className="font-semibold text-[#172B4D] mt-0.5">{restaurant.ownerName}</dd>
+              <dd className="font-semibold text-[#161412] mt-0.5">{restaurant.ownerName}</dd>
             </div>
             <div>
               <dt className="text-xs text-slate-500">Owner Email</dt>
@@ -496,26 +491,26 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
           </dl>
         </section>
 
-        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
-          <h3 className="font-display text-base font-bold text-[#172B4D] mb-3 sm:mb-4">
+        <section className="bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] p-4 sm:p-6">
+          <h3 className="font-display text-base font-bold text-[#161412] mb-3 sm:mb-4">
             Subscription &amp; Billing Overview
           </h3>
           <dl className="space-y-3 text-sm">
             <div>
               <dt className="text-xs text-slate-500">Plan Tier</dt>
-              <dd className="font-semibold text-[#172B4D] mt-0.5">
+              <dd className="font-semibold text-[#161412] mt-0.5">
                 {restaurant.subscriptionPlan} ({restaurant.billingCycle})
               </dd>
             </div>
             <div>
               <dt className="text-xs text-slate-500">Subscription Status</dt>
               <dd className="mt-0.5">
-                <StatusLabel status={restaurant.subscriptionStatus} badge />
+                <StatusLabel colorScheme="restaurant" status={restaurant.subscriptionStatus} badge />
               </dd>
             </div>
             <div>
               <dt className="text-xs text-slate-500">Monthly Plan Rate</dt>
-              <dd className="font-mono text-sm font-semibold text-[#172B4D] mt-0.5 tabular-nums">
+              <dd className="font-mono text-sm font-semibold text-[#161412] mt-0.5 tabular-nums">
                 {formatCurrency(restaurant.monthlyPriceInr)}/mo
               </dd>
             </div>
@@ -531,10 +526,10 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
       </div>
 
       {/* Platform Payment Governance */}
-      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-5">
+      <section className="bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] p-4 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="font-display text-base font-bold text-[#172B4D] flex items-center gap-2">
+            <h3 className="font-display text-base font-bold text-[#161412] flex items-center gap-2">
               <CreditCard className="w-4 h-4 text-[#087F5B]" />
               {paymentStatus?.customerOnlinePaymentsEnabled
                 ? 'Online Payment & Razorpay Route Governance'
@@ -550,7 +545,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
             <div className="flex items-center gap-2 flex-wrap">
               {paymentStatus.customerOnlinePaymentsEnabled ? (
                 <>
-                  <StatusLabel status={paymentStatus.onboardingStatus} badge />
+                  <StatusLabel colorScheme="restaurant" status={paymentStatus.onboardingStatus} badge />
                   {paymentStatus.platformSuspended && (
                     <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700 border border-red-200">
                       Platform Suspended
@@ -578,7 +573,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-slate-50/70 border border-slate-100 rounded-xl p-4">
             <div>
               <dt className="text-xs text-slate-500">Active Checkout Channel</dt>
-              <dd className="text-xs font-semibold text-[#172B4D] mt-0.5">
+              <dd className="text-xs font-semibold text-[#161412] mt-0.5">
                 Pay at Restaurant (Cash, External UPI, External Card Terminal)
               </dd>
             </div>
@@ -600,13 +595,13 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
             <dl className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-slate-50/70 border border-slate-100 rounded-xl p-4">
               <div>
                 <dt className="text-xs text-slate-500">Linked Account ID</dt>
-                <dd className="font-mono text-xs font-semibold text-[#172B4D] mt-0.5">
+                <dd className="font-mono text-xs font-semibold text-[#161412] mt-0.5">
                   {paymentStatus?.linkedAccountId || 'Not Connected'}
                 </dd>
               </div>
               <div>
                 <dt className="text-xs text-slate-500">Checkout Channels</dt>
-                <dd className="text-xs font-medium text-[#172B4D] mt-0.5">
+                <dd className="text-xs font-medium text-[#161412] mt-0.5">
                   Online: {paymentStatus?.onlinePaymentEnabled ? 'Enabled' : 'Disabled'} · Pay at
                   Counter: {restaurant.settings.payAtRestaurantEnabled ? 'Enabled' : 'Disabled'}
                 </dd>
@@ -686,7 +681,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
                   type="button"
                   disabled={paymentActionBusy}
                   onClick={() => void handleSaveCommercialTerms()}
-                  className="w-full px-3 py-1.5 text-xs font-semibold text-[#172B4D] bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer disabled:control-muted"
+                  className="w-full px-3 py-1.5 text-xs font-semibold text-[#161412] bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer disabled:control-muted"
                 >
                   Update Fee &amp; Hold Policy
                 </button>
@@ -739,8 +734,8 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
 
       {/* Branches & Recent Orders */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
-          <h3 className="font-display text-base font-bold text-[#172B4D] mb-4">
+        <section className="lg:col-span-5 bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] p-4 sm:p-6">
+          <h3 className="font-display text-base font-bold text-[#161412] mb-4">
             Branches &amp; QR Deployment
           </h3>
           <div className="divide-y divide-slate-100">
@@ -751,7 +746,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
               return (
                 <div key={branch.id} className="py-3 first:pt-0 last:pb-0">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="font-semibold text-sm text-[#172B4D]">{branch.name}</p>
+                    <p className="font-semibold text-sm text-[#161412]">{branch.name}</p>
                     <span className="font-mono text-xs text-slate-500">{branch.id}</span>
                   </div>
                   <p className="text-xs text-slate-600 mt-0.5">
@@ -766,18 +761,18 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
           </div>
         </section>
 
-        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <section className="lg:col-span-7 bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] overflow-hidden">
           <div className="px-4 sm:px-6 py-4 border-b border-slate-100">
-            <h3 className="font-display text-base font-bold text-[#172B4D]">
+            <h3 className="font-display text-base font-bold text-[#161412]">
               Recent Orders (Read-Only)
             </h3>
           </div>
 
           {/* Desktop Table View (>= md) */}
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
+          <div className="hidden xl:block overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-100 text-xs font-semibold text-slate-500">
+                <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#161412]">
                   <th className="py-3 px-5">Order ID</th>
                   <th className="py-3 px-4">Table</th>
                   <th className="py-3 px-4">Customer</th>
@@ -785,7 +780,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
                   <th className="py-3 px-5">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-400/80">
                 {displayRecentOrders.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-8 text-center text-xs text-slate-500">
@@ -795,7 +790,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
                 ) : (
                   displayRecentOrders.map((order) => (
                     <tr key={order.id}>
-                      <td className="py-3 px-5 font-mono text-xs font-semibold text-[#172B4D]">
+                      <td className="py-3 px-5 font-mono text-xs font-semibold text-[#161412]">
                         {order.displayId}
                       </td>
                       <td className="py-3 px-4 font-mono text-xs text-slate-700">
@@ -808,7 +803,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
                         {formatCurrency(order.totalAmount, restaurant.settings.currencySymbol)}
                       </td>
                       <td className="py-3 px-5">
-                        <StatusLabel status={order.status} />
+                        <StatusLabel colorScheme="restaurant" status={order.status} />
                       </td>
                     </tr>
                   ))
@@ -818,7 +813,7 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
           </div>
 
           {/* Mobile Orders View (< md) */}
-          <div className="block md:hidden divide-y divide-slate-100">
+          <div className="block xl:hidden divide-y divide-slate-300">
             {displayRecentOrders.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-500">
                 No dine-in orders recorded yet for this workspace.
@@ -827,14 +822,14 @@ export const RestaurantInspectionView: React.FC<RestaurantInspectionViewProps> =
               displayRecentOrders.map((order) => (
                 <div key={order.id} className="p-4 space-y-2 bg-white">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-semibold text-[#172B4D]">
+                    <span className="font-mono text-xs font-semibold text-[#161412]">
                       {order.displayId}
                     </span>
-                    <StatusLabel status={order.status} badge />
+                    <StatusLabel colorScheme="restaurant" status={order.status} badge />
                   </div>
                   <div className="flex items-center justify-between text-xs text-slate-600">
                     <span>Table {order.tableNumber} · {order.customerName}</span>
-                    <span className="font-mono text-xs font-bold text-[#172B4D]">
+                    <span className="font-mono text-xs font-bold text-[#161412]">
                       {formatCurrency(order.totalAmount, restaurant.settings.currencySymbol)}
                     </span>
                   </div>

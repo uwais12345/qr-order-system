@@ -9,6 +9,15 @@ import {
   type DemoRequestStatus,
 } from '../../services/apiClient';
 import { DialogShell } from '../../components/common/DialogShell';
+import {
+  ADMIN_BTN_SECONDARY,
+  ADMIN_INPUT,
+  ADMIN_TABLE,
+  ADMIN_TABLE_BODY,
+  ADMIN_TABLE_HEAD,
+  AdminEmptyState,
+  AdminPageHeader,
+} from '../../components/restaurant/AdminUi';
 
 type StatusFilter = DemoRequestStatus | 'ALL';
 
@@ -110,24 +119,21 @@ export const DemoRequestsView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <h2 className="font-display text-2xl font-bold text-[#172B4D]">Demo Requests</h2>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Review demo bookings from the website. Approving one creates the restaurant workspace, starts the free
-            trial and emails the owner an activation link.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          disabled={loading || !backendMode}
-          className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:control-muted cursor-pointer"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </button>
-      </div>
+      <AdminPageHeader
+        title="Demo Requests"
+        subtitle="Review demo bookings from the website. Approving one creates the restaurant workspace, starts the free trial and emails the owner an activation link."
+        actions={
+          <button
+            type="button"
+            onClick={() => void load()}
+            disabled={loading || !backendMode}
+            className={ADMIN_BTN_SECONDARY}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[#087F5B] ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        }
+      />
 
       {!backendMode && (
         <div className="px-4 py-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
@@ -175,7 +181,7 @@ export const DemoRequestsView: React.FC = () => {
                   setPage(1);
                 }}
                 className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-                  active ? 'bg-white text-[#172B4D] shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  active ? 'bg-white text-[#161412] shadow-sm' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 {tab.label}
@@ -194,73 +200,106 @@ export const DemoRequestsView: React.FC = () => {
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Business, owner, email, phone or ref…"
-            className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#087F5B]/30 focus:border-[#087F5B]"
+            className={`${ADMIN_INPUT} pl-9`}
           />
         </label>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div className="bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] overflow-hidden">
         {loading && !data ? (
           <div className="p-10 text-center text-sm text-slate-500">Loading demo requests…</div>
         ) : !data || data.items.length === 0 ? (
-          <div className="p-10 text-center">
-            <Inbox className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-            <p className="text-sm font-semibold text-slate-700">No demo requests found</p>
-            <p className="text-xs text-slate-500 mt-1">New bookings from the website will appear here.</p>
-          </div>
+          <AdminEmptyState
+            icon={<Inbox className="w-5 h-5" />}
+            title="No demo requests found"
+            description="New bookings from the website will appear here."
+          />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
-                <tr>
-                  <th className="text-left font-semibold px-4 py-2.5">Business</th>
-                  <th className="text-left font-semibold px-4 py-2.5">Owner</th>
-                  <th className="text-left font-semibold px-4 py-2.5 hidden md:table-cell">Type</th>
-                  <th className="text-left font-semibold px-4 py-2.5 hidden md:table-cell">Branches</th>
-                  <th className="text-left font-semibold px-4 py-2.5">Status</th>
-                  <th className="text-left font-semibold px-4 py-2.5 hidden lg:table-cell">Received</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {data.items.map((item) => (
-                  <tr
-                    key={item.id}
-                    onClick={() => setSelectedId(item.id)}
-                    className="hover:bg-slate-50 cursor-pointer"
-                  >
-                    <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedId(item.id);
-                        }}
-                        className="text-left font-semibold text-[#172B4D] hover:underline cursor-pointer"
-                      >
-                        {item.businessName}
-                      </button>
-                      <div className="text-[11px] text-slate-500 font-mono">{item.referenceCode}</div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="text-slate-800">{item.ownerName}</div>
-                      <div className="text-[11px] text-slate-500 break-all">{item.email}</div>
-                    </td>
-                    <td className="px-4 py-3 hidden md:table-cell text-slate-600">{item.restaurantType}</td>
-                    <td className="px-4 py-3 hidden md:table-cell text-slate-600">{item.branchCount}</td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={item.status} />
-                    </td>
-                    <td className="px-4 py-3 hidden lg:table-cell text-xs text-slate-500">
-                      {formatDateTime(item.createdAt)}
-                    </td>
+          <>
+            {/* Desktop table (md and above) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className={ADMIN_TABLE}>
+                <thead>
+                  <tr className={ADMIN_TABLE_HEAD}>
+                    <th className="px-4 py-3">Business</th>
+                    <th className="px-4 py-3">Owner</th>
+                    <th className="px-4 py-3">Type</th>
+                    <th className="px-4 py-3">Branches</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 hidden lg:table-cell">Received</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className={ADMIN_TABLE_BODY}>
+                  {data.items.map((item) => (
+                    <tr
+                      key={item.id}
+                      onClick={() => setSelectedId(item.id)}
+                      className="hover:bg-slate-50/70 transition-colors cursor-pointer"
+                    >
+                      <td className="px-4 py-3">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedId(item.id);
+                          }}
+                          className="text-left font-semibold text-[#161412] hover:underline cursor-pointer"
+                        >
+                          {item.businessName}
+                        </button>
+                        <div className="text-[11px] text-slate-500 font-mono">{item.referenceCode}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="text-slate-800">{item.ownerName}</div>
+                        <div className="text-[11px] text-slate-500 break-all">{item.email}</div>
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">{item.restaurantType}</td>
+                      <td className="px-4 py-3 text-slate-600 tabular-nums">{item.branchCount}</td>
+                      <td className="px-4 py-3">
+                        <StatusBadge status={item.status} />
+                      </td>
+                      <td className="px-4 py-3 hidden lg:table-cell text-xs text-slate-500">
+                        {formatDateTime(item.createdAt)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile cards (below md) */}
+            <ul className="md:hidden divide-y divide-slate-300">
+              {data.items.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(item.id)}
+                    className="w-full text-left p-4 space-y-2 hover:bg-slate-50/70 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm text-[#161412] truncate">{item.businessName}</p>
+                        <p className="text-[11px] text-slate-500 font-mono">{item.referenceCode}</p>
+                      </div>
+                      <StatusBadge status={item.status} />
+                    </div>
+                    <div className="text-xs text-slate-600 min-w-0">
+                      <span className="font-medium text-slate-800">{item.ownerName}</span>
+                      <span className="block text-[11px] text-slate-500 break-all">{item.email}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                      <span>{item.restaurantType}</span>
+                      <span>{item.branchCount} branch{item.branchCount === 1 ? '' : 'es'}</span>
+                      <span>{formatDateTime(item.createdAt)}</span>
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
         {data && data.total > data.pageSize && (
-          <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 text-xs text-slate-600">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center justify-between px-4 py-3 border-t border-slate-300 text-xs text-slate-600">
             <span>
               Page {data.page} of {totalPages} · {data.total} requests
             </span>
@@ -269,7 +308,7 @@ export const DemoRequestsView: React.FC = () => {
                 type="button"
                 disabled={page <= 1 || loading}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-3 py-1.5 rounded-md border border-slate-200 bg-white disabled:control-muted cursor-pointer"
+                className={ADMIN_BTN_SECONDARY}
               >
                 Previous
               </button>
@@ -277,7 +316,7 @@ export const DemoRequestsView: React.FC = () => {
                 type="button"
                 disabled={page >= totalPages || loading}
                 onClick={() => setPage((p) => p + 1)}
-                className="px-3 py-1.5 rounded-md border border-slate-200 bg-white disabled:control-muted cursor-pointer"
+                className={ADMIN_BTN_SECONDARY}
               >
                 Next
               </button>
@@ -297,8 +336,7 @@ export const DemoRequestsView: React.FC = () => {
 
 type ActionMode = 'none' | 'approve' | 'reject';
 
-const inputClass =
-  'w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#087F5B]/30 focus:border-[#087F5B]';
+const inputClass = ADMIN_INPUT;
 
 const DemoRequestDetailDialog: React.FC<{
   demoRequestId: string | null;
@@ -437,7 +475,7 @@ const DemoRequestDetailDialog: React.FC<{
     >
       <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-100 sticky top-0 bg-white z-10">
         <div className="min-w-0">
-          <h3 id="demo-request-title" className="font-display text-lg font-bold text-[#172B4D] truncate">
+          <h3 id="demo-request-title" className="font-display text-lg font-bold text-[#161412] truncate">
             {detail?.businessName ?? 'Demo request'}
           </h3>
           {detail && (
@@ -634,7 +672,7 @@ const DemoRequestDetailDialog: React.FC<{
                     type="button"
                     onClick={() => void handleApprove()}
                     disabled={busy || !slugValid || restaurantName.trim().length < 2}
-                    className="px-3 py-2 rounded-lg bg-[#087F5B] text-white text-xs font-semibold hover:bg-[#066a4c] cursor-pointer disabled:control-inverse-muted"
+                    className="px-3 py-2 rounded-lg bg-[#087F5B] text-white text-xs font-semibold hover:bg-[#06674A] cursor-pointer disabled:control-inverse-muted"
                   >
                     {busy ? 'Approving…' : 'Approve & start trial'}
                   </button>
@@ -701,7 +739,7 @@ const DemoRequestDetailDialog: React.FC<{
               <button
                 type="button"
                 onClick={() => setMode('approve')}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#087F5B] text-white text-xs font-semibold hover:bg-[#066a4c] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#087F5B] text-white text-xs font-semibold hover:bg-[#06674A] cursor-pointer"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Approve

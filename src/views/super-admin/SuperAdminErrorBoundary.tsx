@@ -50,7 +50,7 @@ export class SuperAdminErrorBoundary extends React.Component<
             <AlertTriangle className="w-5 h-5" />
           </div>
           <div className="space-y-1.5">
-            <h2 className="font-display text-lg font-bold text-[#172B4D]">
+            <h2 className="font-display text-lg font-bold text-[#161412]">
               Unable to display this console view
             </h2>
             <p className="text-sm text-slate-600">
