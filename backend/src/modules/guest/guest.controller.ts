@@ -9,6 +9,7 @@ import { evaluateGuestPaymentMethods } from '../payment/paymentValidation.servic
 export async function getPublicDemoQrsHandler(_req: Request, res: Response, next: NextFunction) {
   try {
     const result = await guestSessionService.getPublicDemoQrs();
+    res.set('Cache-Control', 'no-store');
     res.json({ success: true, data: result });
   } catch (error) {
     next(error);

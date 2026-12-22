@@ -611,6 +611,7 @@ describe('Guest QR Ordering, Cart & Atomic Checkout API', () => {
 
       const enabledRes = await request(app).get('/api/v1/guest/demo-qr');
       expect(enabledRes.status).toBe(200);
+      expect(enabledRes.headers['cache-control']).toContain('no-store');
       expect(prisma.restaurant.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {

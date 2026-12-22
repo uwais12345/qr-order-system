@@ -4,7 +4,8 @@ import type { ReactNode } from 'react';
 import { marketingOnly } from '../../config/frontendMode';
 import { useAssistant } from './MarketingAssistant';
 import { enquiries, fields, validateEnquiry, type Enquiry } from './assistant';
-import { ApiError } from '../../services/apiClient';
+import { ApiError, serveqrApi } from '../../services/apiClient';
+import { resolvePublicDemoQr } from './publicDemoQr';
 import { reportMarketingLead } from '../../services/marketingAnalytics';
 import { createRequestId } from '../../utils/requestId';
 import { PublicPlans } from './PublicPlans';
@@ -215,16 +216,19 @@ export function Booking({ enquiryType = "Book a demo" }: { enquiryType?: "Book a
 }
 function Preview() {
   const [url, setUrl] = useState("");
+  const [demoLoading, setDemoLoading] = useState(true);
   useEffect(() => {
-    setUrl(location.origin + "/demo/?table=08#try");
-    if (new URLSearchParams(location.search).get("table") === "08") {
-      go(1);
-      requestAnimationFrame(() =>
-        document
-          .querySelector(".canvas")
-          ?.scrollIntoView({ behavior: "instant" }),
-      );
+    if (window.location.origin !== 'https://buffetqr.in') {
+      setDemoLoading(false);
+      return;
     }
+    let active = true;
+    void serveqrApi.guest.getDemoQrs().then((data) => {
+      if (active) setUrl(resolvePublicDemoQr(window.location.origin, data.restaurants) ?? "");
+    }).catch(() => {
+      if (active) setUrl("");
+    }).finally(() => { if (active) setDemoLoading(false); });
+    return () => { active = false; };
   }, []);
 
   const [step, go] = useState(0),
@@ -306,7 +310,7 @@ function Preview() {
                 <strong>
                   {
                     [
-                      "Table 08",
+                      "XYZ Hotel test demo",
                       "The Olive Kitchen",
                       "Kitchen display",
                       "Cashier",
@@ -316,12 +320,14 @@ function Preview() {
                 {step === 0 ? (
                   <div className="grid justify-items-center gap-4">
                     {url ? (
-                      <QrCodeDisplay value={url} alt="Scan to try on your phone" size={136} />
-                    ) : (
-                      <div style={{ height: 136 }} />
-                    )}
-                    <span>Scan to try on your phone</span>
-                    <button onClick={() => go(1)}>Open menu →</button>
+                      <>
+                        <QrCodeDisplay value={url} alt="Scan the XYZ Hotel test menu" size={136} />
+                        <span>Scan to try the XYZ Hotel test menu</span>
+                        <small>Demo orders appear in the test restaurant dashboard.</small>
+                        <a href={url}>Open test menu →</a>
+                      </>
+                    ) : <span role="status">{demoLoading ? 'Loading demo QR…' : 'Demo QR is temporarily unavailable.'}</span>}
+                    <button onClick={() => go(1)}>Explore interactive preview →</button>
                   </div>
                 ) : step === 1 ? (
                   <>
