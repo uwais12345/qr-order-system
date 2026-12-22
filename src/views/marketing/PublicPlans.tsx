@@ -3,7 +3,6 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Check } from 'lucide-react';
 import { MARKETING_DURATIONS, MARKETING_EASE } from './marketingMotion';
 import { resolveBackendOrigin, serveqrApi, type PublicPlanDto, type PublicPlanCatalogDto } from '../../services/apiClient';
-import { describePlanFeatures } from './marketingContent';
 import { marketingOnly } from '../../config/frontendMode';
 import './publicPlans.css';
 
@@ -160,7 +159,7 @@ export function PublicPlans({ compact = false, onSelect, selected }: {
   );
   return <div className={compact ? 'public-plans compact' : 'public-plans'}>
     {plans.map(plan => {
-      const features = plan.displayFeatures ?? [...new Set([...describePlanFeatures(plan.featureConfig, true), ...plan.features])];
+      const features = plan.displayFeatures ?? plan.features;
       const list = <ul>{features.map(feature => <li key={feature}>{compact && <Check size={15} aria-hidden />}{feature}</li>)}</ul>;
       return <div className="public-plan" key={plan.code} data-selected={plan.code === selected}>
         <strong>{plan.name}</strong>

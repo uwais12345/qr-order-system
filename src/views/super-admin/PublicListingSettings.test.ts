@@ -11,7 +11,7 @@ const plan: CataloguePlan = {
   publicPreview: {
     code: 'PROFESSIONAL', name: 'Professional', monthlyPriceInr: 999, annualPriceInr: 9999,
     description: 'For full-service restaurants', features: ['Priority support'],
-    displayFeatures: ['Up to 30 tables with QR codes', 'Priority support'], featureConfig: { maxTables: 30 },
+    displayFeatures: ['Priority support'], featureConfig: { maxTables: 30 },
   },
 };
 
@@ -19,10 +19,11 @@ test('the admin card shows the same public preview and selected billing period',
   const html = renderToStaticMarkup(createElement(PublicListingSettings, {
     plans: [plan], cycle: 'Annual', reload: async () => {},
   }));
-  for (const text of ['Professional', '9,999', 'For full-service restaurants', 'Up to 30 tables with QR codes', 'Priority support', 'Edit plan']) {
+  for (const text of ['Professional', '9,999', 'For full-service restaurants', 'Priority support', 'Edit plan']) {
     assert.ok(html.includes(text), text);
   }
   assert.ok(!html.includes('₹999<'));
+  assert.ok(!html.includes('Up to 30 tables with QR codes'));
 });
 
 test('an older backend cannot silently accept unsupported catalogue edits', () => {
