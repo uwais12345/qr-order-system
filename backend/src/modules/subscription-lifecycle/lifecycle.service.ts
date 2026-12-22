@@ -297,7 +297,7 @@ export class SubscriptionLifecycleService {
   }
 
   /**
-   * Sends payment confirmation emails for gateway-verified subscription payments.
+   * Sends payment confirmation emails for recorded successful subscription payments.
    * Driven only by SUCCEEDED ledger rows (set exclusively after server-side signature /
    * webhook verification), and idempotent per payment via the dedupe key.
    */
@@ -306,8 +306,7 @@ export class SubscriptionLifecycleService {
     const payments = await prisma.subscriptionPayment.findMany({
       where: {
         status: SubscriptionChargeStatus.SUCCEEDED,
-        provider: 'RAZORPAY',
-        providerPaymentRef: { not: null },
+        OR: [{ provider: 'MANUAL' }, { provider: 'RAZORPAY', providerPaymentRef: { not: null } }],
         paidAt: { gte: new Date(now.getTime() - 3 * DAY_MS) },
         ...(options.restaurantId ? { restaurantId: options.restaurantId } : {}),
       },

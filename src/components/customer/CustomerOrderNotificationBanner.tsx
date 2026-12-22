@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   ChefHat,
   Clock,
-  Sparkles,
   X,
   XCircle,
 } from 'lucide-react';
@@ -117,7 +116,7 @@ function renderStatusIcon(backendStatus: string) {
     case 'REJECTED':
       return <XCircle className="w-4 h-4" aria-hidden="true" />;
     case 'PENDING':
-      return <Sparkles className="w-4 h-4" aria-hidden="true" />;
+      return <CheckCircle2 className="w-4 h-4" aria-hidden="true" />;
     default:
       return <Clock className="w-4 h-4" aria-hidden="true" />;
   }
@@ -133,7 +132,6 @@ interface CustomerOrderNotificationBannerProps {
 
 export const CustomerOrderNotificationBanner: React.FC<CustomerOrderNotificationBannerProps> = ({
   notification,
-  queuedCount = 0,
   durationMs = ORDER_NOTIFICATION_DURATION_MS,
   onDismiss,
   onSelectOrder,
@@ -179,10 +177,11 @@ export const CustomerOrderNotificationBanner: React.FC<CustomerOrderNotification
             exit={
               reducedMotion ? { opacity: 0 } : { opacity: 0, y: -16, scale: 0.96 }
             }
-            transition={{
-              duration: reducedMotion ? 0.08 : 0.24,
-              ease: [0.16, 1, 0.3, 1],
-            }}
+            transition={reducedMotion ? { duration: 0.08 } : { type: 'spring', stiffness: 360, damping: 32 }}
+            drag={reducedMotion ? false : 'y'}
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={0.15}
+            onDragEnd={(_, info) => { if (info.offset.y < -35) onDismiss(notification.id); }}
             className="pointer-events-auto w-full max-w-[420px] rounded-[22px] border border-black/[0.08] bg-white/95 backdrop-blur-2xl shadow-[0_14px_38px_-10px_rgba(15,23,42,0.22)] px-3.5 py-3 flex items-start gap-3"
           >
             {(() => {
@@ -203,34 +202,15 @@ export const CustomerOrderNotificationBanner: React.FC<CustomerOrderNotification
                     }}
                     className="flex-1 min-w-0 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B] rounded-lg"
                   >
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-mono text-[11px] font-bold text-[#172B4D]">
-                        {notification.orderDisplayId}
-                      </span>
-                      <span
-                        className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-bold uppercase tracking-wide ${accent.badge}`}
-                      >
-                        {notification.uiStatus}
-                      </span>
-                      {queuedCount > 0 && (
-                        <span className="text-[10px] font-semibold text-slate-400 tabular-nums">
-                          +{queuedCount} more
-                        </span>
-                      )}
-                    </div>
-                    <p className="font-display text-[13.5px] font-bold text-[#172B4D] leading-snug mt-0.5 truncate">
-                      {notification.title}
-                    </p>
-                    <p className="text-[12px] text-slate-600 leading-snug line-clamp-2 mt-0.5">
-                      {notification.description}
-                    </p>
+                    <p className="text-sm font-semibold text-[#172B4D] leading-snug truncate">{notification.title}</p>
+                    <p className="text-xs text-slate-600 mt-1 truncate">{notification.orderDisplayId}</p>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => onDismiss(notification.id)}
                     aria-label="Dismiss order notification"
-                    className="w-8 h-8 rounded-full shrink-0 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer -mr-1 -mt-0.5"
+                    className="w-11 h-11 rounded-full shrink-0 inline-flex items-center justify-center text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer -mr-1 -mt-1"
                   >
                     <X className="w-4 h-4" aria-hidden="true" />
                   </button>

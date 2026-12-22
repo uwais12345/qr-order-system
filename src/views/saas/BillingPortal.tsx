@@ -460,8 +460,7 @@ const SubscriptionPlansView: React.FC<{
             <div className="flex items-start gap-3 text-sm text-slate-600">
               <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#087F5B]" aria-hidden="true" />
               <p>
-                Secure payment via Razorpay (UPI, cards, net banking). Your plan is activated only after the payment is verified.
-                The final amount, including any custom pricing, is confirmed at checkout. GST invoice available after payment.
+                Subscription billing is managed manually. Contact the BuffetQR team to arrange payment and activation.
               </p>
             </div>
             {onlineAvailable ? (
@@ -476,7 +475,7 @@ const SubscriptionPlansView: React.FC<{
               </button>
             ) : (
               <p className="shrink-0 text-sm font-medium text-amber-700">
-                Online payment is currently unavailable.
+                Contact support for subscription billing.
                 {summary?.gateway.supportEmail ? (
                   <>
                     {' '}

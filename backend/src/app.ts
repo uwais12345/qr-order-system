@@ -8,7 +8,7 @@ import { errorHandler } from './middlewares/errorHandler.js';
 import { requestLogger } from './middlewares/requestLogger.js';
 import { openApiSpec } from './docs/openapi.js';
 import { NotFoundError } from './utils/errors.js';
-import { isAllowedCorsOrigin } from './utils/networkOrigin.js';
+import { isAllowedTenantOrigin } from './utils/tenantCors.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import superAdminRoutes from './modules/super-admin/superAdmin.routes.js';
 import restaurantRoutes from './modules/restaurant/restaurant.routes.js';
@@ -18,13 +18,10 @@ import orderRoutes from './modules/order/order.routes.js';
 import guestRoutes from './modules/guest/guest.routes.js';
 import mediaRoutes from './modules/media/media.routes.js';
 import {
-  guestPaymentRouter,
   restaurantPaymentRouter,
-  webhookPaymentRouter,
 } from './modules/payment/payment.routes.js';
 import {
   adminBillingRouter,
-  billingWebhookRouter,
   restaurantBillingRouter,
 } from './modules/billing/billing.routes.js';
 import { adminDemoRequestRouter, publicRouter } from './modules/demo/demo.routes.js';
@@ -70,11 +67,8 @@ export function createApp() {
   app.use(
     cors({
       origin(requestOrigin, callback) {
-        if (isAllowedCorsOrigin(requestOrigin, env.ALLOWED_ORIGINS, env.NODE_ENV)) {
-          callback(null, true);
-          return;
-        }
-        callback(null, false);
+        void isAllowedTenantOrigin(requestOrigin, env.ALLOWED_ORIGINS, env.NODE_ENV)
+          .then((allowed) => callback(null, allowed), () => callback(null, false));
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -82,9 +76,6 @@ export function createApp() {
     })
   );
 
-  // 2. Payment Webhooks (must receive exact raw Buffer body BEFORE express.json)
-  app.use(`${env.API_PREFIX}/webhooks`, webhookPaymentRouter);
-  app.use(`${env.API_PREFIX}/billing/webhooks`, billingWebhookRouter);
 
   // 3. Body Parser & Request Correlation Logger
   app.use(`${env.API_PREFIX}/public/enquiries`, express.json({ limit: '8kb' }));
@@ -148,7 +139,6 @@ export function createApp() {
   app.use(`${env.API_PREFIX}/restaurants/:restaurantId/payments`, restaurantPaymentRouter);
   app.use(`${env.API_PREFIX}/restaurants/:restaurantId/media`, mediaRoutes);
   app.use(`${env.API_PREFIX}/restaurants/:restaurantId`, restaurantRoutes);
-  app.use(`${env.API_PREFIX}/guest/payments`, guestPaymentRouter);
   app.use(`${env.API_PREFIX}/guest`, guestRoutes);
 
   // 6. Catch-all for unmatched routes

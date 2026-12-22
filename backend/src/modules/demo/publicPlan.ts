@@ -23,9 +23,11 @@ export function publicListing(plan: Pick<Plan, 'code' | 'featureConfig'>) {
   };
 }
 
-export function toPublicPlan(plan: Plan) {
+// Both the public API and the administrator preview use this projection.
+// Keep private entitlement settings out of the public response.
+export function publicPlanPreview(plan: Plan) {
   const listing = publicListing(plan);
-  if (!listing.visible || !['MONTHLY', 'ANNUAL'].includes(plan.billingPeriod)) return null;
+  if (!['MONTHLY', 'ANNUAL'].includes(plan.billingPeriod)) return null;
   const config = plan.featureConfig;
   const source = config && typeof config === 'object' && !Array.isArray(config) ? config : {};
   const featureConfig: Record<string, boolean | number | string> = {};
@@ -46,8 +48,13 @@ export function toPublicPlan(plan: Plan) {
     name: plan.name,
     description: listing.description,
     features: listing.features,
+    displayFeatures: [...new Set(listing.features)],
     monthlyPriceInr: annualOnly ? null : Number(plan.price),
     annualPriceInr: plan.annualPrice != null ? Number(plan.annualPrice) : annualOnly ? Number(plan.price) : null,
     featureConfig,
   };
+}
+
+export function toPublicPlan(plan: Plan) {
+  return publicListing(plan).visible ? publicPlanPreview(plan) : null;
 }

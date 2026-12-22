@@ -65,7 +65,8 @@ export function getSocketOrigin(
 export function submitPublicEnquiry(payload: unknown) {
   return requestJson<{ reference: string }>('/public/enquiries', {
     method: 'POST', authMode: 'none', retryOn401: false,
-    body: JSON.stringify(payload), signal: AbortSignal.timeout(25000),
+    // Render Free can take about a minute to wake up before handling the request.
+    body: JSON.stringify(payload), signal: AbortSignal.timeout(90000),
   });
 }
 
@@ -506,6 +507,10 @@ export const serveqrApi = {
       requestJson<any>(`/super-admin/plans/${planId}`, {
         method: 'PATCH',
         body: JSON.stringify(payload),
+      }).then(notifyPlanChange),
+    deletePlan: (planId: string) =>
+      requestJson<{ deleted: boolean; code: string; name: string }>(`/super-admin/plans/${encodeURIComponent(planId)}`, {
+        method: 'DELETE',
       }).then(notifyPlanChange),
     assignSubscription: (restaurantId: string, payload: Record<string, unknown>) =>
       requestJson<any>(`/super-admin/restaurants/${restaurantId}/subscriptions`, {
@@ -1092,8 +1097,11 @@ export const serveqrApi = {
       name: string;
       code: string;
       price: number;
+      annualPrice?: number;
       billingPeriod?: 'MONTHLY' | 'ANNUAL';
+      status?: 'ACTIVE' | 'INACTIVE';
       featureConfig?: Record<string, unknown>;
+      publicListing?: { visible: boolean; description: string; features: string[] };
     }) =>
       requestJson<any>('/billing/admin/plans', {
         method: 'POST',
@@ -1277,16 +1285,28 @@ export const serveqrApi = {
   },
 
   saas: {
-    getPublicPlans: () =>
-      requestJson<PublicPlanCatalogDto>('/public/plans', { authMode: 'none', cache: 'no-store', signal: AbortSignal.timeout(10000) }),
+    getPublicPlans: (options?: { signal?: AbortSignal }) => {
+      const timeoutSignal = AbortSignal.timeout(90000);
+      const signal =
+        options?.signal && typeof AbortSignal.any === 'function'
+          ? AbortSignal.any([options.signal, timeoutSignal])
+          : options?.signal ?? timeoutSignal;
+      return requestJson<PublicPlanCatalogDto>('/public/plans', {
+        authMode: 'none',
+        cache: 'no-store',
+        // Render Free can take up to a minute to wake up before responding.
+        signal,
+      });
+    },
     submitDemoRequest: (payload: DemoRequestPayload) =>
       requestJson<{ referenceCode: string; status: string; createdAt: string; duplicate?: boolean }>(
         '/public/demo-requests',
         { method: 'POST', authMode: 'none', body: JSON.stringify(payload) }
       ),
-    getSubscriptionAccess: (restaurantId: string) =>
+    getSubscriptionAccess: (restaurantId: string, options?: { signal?: AbortSignal }) =>
       requestJson<SubscriptionAccessDto>(
-        `/restaurants/${encodeURIComponent(restaurantId)}/subscription-access`
+        `/restaurants/${encodeURIComponent(restaurantId)}/subscription-access`,
+        options?.signal ? { signal: options.signal } : {}
       ),
     listDemoRequests: (query: { status?: DemoRequestStatus; search?: string; page?: number; pageSize?: number } = {}) => {
       const params = new URLSearchParams();
@@ -1345,6 +1365,7 @@ export interface PublicPlanDto {
   annualPriceInr: number | null;
   description: string;
   features: string[];
+  displayFeatures?: string[];
   featureConfig: Record<string, unknown>;
 }
 

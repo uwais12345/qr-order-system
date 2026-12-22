@@ -2,6 +2,7 @@ import { listingSchema } from '../demo/publicPlan.js';
 import { z } from 'zod';
 import { RestaurantStatus, SubscriptionStatus } from '@prisma/client';
 import { safeMediaUrlSchema } from '../../utils/validation.js';
+import { isRestaurantSubdomain } from '../../utils/tenantHostname.js';
 
 const accountStatusSchema = z.enum(['ACTIVE', 'INACTIVE', 'SETUP_PENDING', 'SUSPENDED']);
 const billingCycleSchema = z.enum(['MONTHLY', 'ANNUAL']);
@@ -33,7 +34,7 @@ export const createRestaurantSchema = z.object({
     .string()
     .min(2)
     .max(80)
-    .regex(/^[a-z0-9-]+$/, 'Slug must contain only lowercase letters, numbers, and hyphens')
+    .refine(isRestaurantSubdomain, 'Slug must be a valid, non-reserved subdomain')
     .optional(),
   tenantName: z.string().min(2).max(120).optional(),
   logoUrl: safeMediaUrlSchema('logo URL').optional().nullable(),
@@ -65,6 +66,8 @@ export const createRestaurantSchema = z.object({
 
 export const updateRestaurantSchema = z.object({
   name: z.string().min(2).max(120).optional(),
+  slug: z.string().refine(isRestaurantSubdomain, 'Enter a valid, available restaurant subdomain').optional(),
+  confirmSlugChange: z.literal(true).optional(),
   logoUrl: safeMediaUrlSchema('logo URL').optional().nullable(),
   businessType: z.string().min(2).max(100).optional(),
   contactEmail: z.string().email().optional(),
@@ -97,6 +100,7 @@ export const verifyOnboardingEmailOtpSchema = z.object({
 });
 
 export const createPlanSchema = z.object({
+  publicListing: listingSchema.optional(),
   name: z.string().min(2).max(60),
   code: z
     .string()
@@ -104,18 +108,33 @@ export const createPlanSchema = z.object({
     .max(40)
     .regex(/^[A-Z0-9_]+$/, 'Plan code must be uppercase alphanumeric with underscores'),
   price: z.number().nonnegative('Price cannot be negative'),
+  annualPrice: z.number().nonnegative('Annual price cannot be negative').optional(),
   billingPeriod: z.enum(['MONTHLY', 'ANNUAL']).default('MONTHLY'),
-  featureConfig: z.record(z.unknown()).optional(),
+  featureConfig: z.record(z.string(), z.unknown()).optional(),
+  status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
 });
 
 export const updatePlanSchema = z.object({
   publicListing: listingSchema.optional(),
-  name: z.string().min(2).max(60).optional(),
-  price: z.number().nonnegative('Price cannot be negative').optional(),
-  annualPrice: z.number().nonnegative('Annual price cannot be negative').optional(),
+  featureConfigPatch: z.object({
+    maxTables: z.number().int().min(1).max(100000).nullable().optional(),
+    maxBranches: z.number().int().min(1).max(100000).nullable().optional(),
+    digitalMenu: z.boolean().optional(),
+    orderTracking: z.boolean().optional(),
+    billing: z.boolean().optional(),
+    kdsAccess: z.boolean().optional(),
+    customBranding: z.boolean().optional(),
+    multiBranch: z.boolean().optional(),
+    analytics: z.enum(['basic', 'advanced', 'comprehensive']).nullable().optional(),
+  }).strict().optional(),
+  name: z.string().trim().min(2).max(60).optional(),
+  price: z.number().min(0).max(99999999.99).multipleOf(0.01).optional(),
+  annualPrice: z.number().min(0).max(99999999.99).multipleOf(0.01).nullable().optional(),
   billingPeriod: z.enum(['MONTHLY', 'ANNUAL']).optional(),
-  featureConfig: z.record(z.unknown()).optional(),
+  featureConfig: z.record(z.string(), z.unknown()).optional(),
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
+}).refine(data => !(data.featureConfig && data.featureConfigPatch), {
+  message: 'Use either a feature configuration or a feature update',
 });
 
 export const assignSubscriptionSchema = z

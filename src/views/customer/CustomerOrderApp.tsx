@@ -63,12 +63,14 @@ import {
   type NotificationQueueState,
 } from '../../components/customer/CustomerOrderNotificationBanner';
 import { CustomerOrderTrackingView } from '../../components/customer/CustomerOrderTrackingView';
+import '../../components/customer/customerTracking.css';
 import {
   CustomerPageSkeleton,
   MenuCategorySkeleton,
   MenuItemSkeleton,
 } from '../../components/customer/CustomerSkeletons';
 import {
+  buildOrderStatusNotification,
   createRealtimeTrackingState,
   processCustomerRealtimeOrderEvent,
   reconcileHydratedOrdersSnapshot,
@@ -752,6 +754,16 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     }
   }, [backendMode, mySessionOrders]);
 
+  const showOrderPlacedNotification = (order: Order) => {
+    const notification = buildOrderStatusNotification(order, 'PENDING', order.createdAt, `placed:${order.id}`);
+    if (!notification) return;
+    setNotificationQueue((previous) => enqueueOrderNotification(previous, {
+      ...notification,
+      title: 'Order placed successfully',
+    }));
+    void playOrderUpdateChime({ eventKey: notification.dedupeKey, muted: soundMutedRef.current });
+  };
+
   const confirmedOrder = confirmedOrderId
     ? mySessionOrders.find((o) => o.id === confirmedOrderId) ??
       state.orders.find((o) => o.id === confirmedOrderId) ??
@@ -1151,6 +1163,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
           setCheckoutErrors({});
     setPaymentCheckoutError(null);
           setShowDemoPaymentModal(false);
+          showOrderPlacedNotification(mappedOrder);
           setConfirmedOrderId(mappedOrder.id);
           setSelectedOrderId(mappedOrder.id);
           setActiveTab('orders');
@@ -1184,6 +1197,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
     setCheckoutErrors({});
     setPaymentCheckoutError(null);
     setShowDemoPaymentModal(false);
+    showOrderPlacedNotification(placed);
     setConfirmedOrderId(placed.id);
     setSelectedOrderId(placed.id);
     setActiveTab('orders');
@@ -1606,8 +1620,8 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
 
   return (
     <div
-      className={`min-h-screen bg-[#F7F9FC] flex flex-col ${
-        showStickyCartBar ? 'pb-32' : 'pb-20'
+      className={`min-h-[100dvh] bg-[#F7F9FC] flex flex-col ${
+        activeTab === 'orders' ? 'pb-[calc(56px+env(safe-area-inset-bottom,0px))]' : showStickyCartBar ? 'pb-32' : 'pb-20'
       }`}
     >
       {/* iOS-Inspired Live Order Update Notification Popup */}
@@ -1670,7 +1684,7 @@ export const CustomerOrderApp: React.FC<CustomerOrderAppProps> = ({
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-4 py-3.5 sm:py-4 space-y-3.5">
+      <main className={`flex-1 max-w-5xl w-full mx-auto px-3 sm:px-4 space-y-3.5 ${activeTab === 'orders' ? 'py-2 sm:py-4' : 'py-3.5 sm:py-4'}`}>
         <AnimatePresence mode="wait">
           <motion.div
             key={activeTab === 'search' || activeTab === 'categories' ? 'menu-group' : activeTab}

@@ -268,16 +268,11 @@ const envSchema = z
       });
     }
 
-    const subRzpSetCount = [
-      data.RAZORPAY_SUBSCRIPTION_KEY_ID,
-      data.RAZORPAY_SUBSCRIPTION_KEY_SECRET,
-    ].filter(Boolean).length;
-    if (subRzpSetCount === 1) {
+    if (data.ENABLE_CUSTOMER_ONLINE_PAYMENTS === 'true') {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['RAZORPAY_SUBSCRIPTION_KEY_ID'],
-        message:
-          'RAZORPAY_SUBSCRIPTION_KEY_ID and RAZORPAY_SUBSCRIPTION_KEY_SECRET must both be set together',
+        path: ['ENABLE_CUSTOMER_ONLINE_PAYMENTS'],
+        message: 'Online payments are not supported. Use Pay at Restaurant.',
       });
     }
 
@@ -302,33 +297,6 @@ const envSchema = z
     }
 
     if (data.NODE_ENV !== 'production') return;
-
-    if (data.RAZORPAY_SUBSCRIPTION_KEY_ID && data.RAZORPAY_SUBSCRIPTION_KEY_SECRET) {
-      if (
-        containsPlaceholderMarker(data.RAZORPAY_SUBSCRIPTION_KEY_ID) ||
-        (!data.RAZORPAY_SUBSCRIPTION_KEY_ID.startsWith('rzp_live_') &&
-          !data.RAZORPAY_SUBSCRIPTION_KEY_ID.startsWith('rzp_test_'))
-      ) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['RAZORPAY_SUBSCRIPTION_KEY_ID'],
-          message:
-            'RAZORPAY_SUBSCRIPTION_KEY_ID must be a valid non-placeholder Razorpay key in production',
-        });
-      }
-      if (
-        data.RAZORPAY_SUBSCRIPTION_KEY_SECRET.length < 16 ||
-        containsPlaceholderMarker(data.RAZORPAY_SUBSCRIPTION_KEY_SECRET) ||
-        !hasSufficientEntropy(data.RAZORPAY_SUBSCRIPTION_KEY_SECRET, 8)
-      ) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['RAZORPAY_SUBSCRIPTION_KEY_SECRET'],
-          message:
-            'RAZORPAY_SUBSCRIPTION_KEY_SECRET must be a valid non-placeholder secret in production',
-        });
-      }
-    }
 
     if (
       data.OTP_PEPPER &&
@@ -366,8 +334,6 @@ const envSchema = z
       { key: 'JWT_REFRESH_SECRET', minLength: 32, minUnique: 10 },
       { key: 'QR_TOKEN_PEPPER', minLength: 24, minUnique: 8 },
       { key: 'GUEST_TOKEN_SECRET', minLength: 24, minUnique: 8 },
-      { key: 'RAZORPAY_KEY_SECRET', minLength: 16, minUnique: 8 },
-      { key: 'RAZORPAY_WEBHOOK_SECRET', minLength: 16, minUnique: 8 },
     ];
 
     for (const { key, minLength, minUnique } of secretChecks) {
@@ -402,23 +368,7 @@ const envSchema = z
       });
     }
 
-    // 2. Razorpay Key ID validation in production
-    const rzpKeyId = String(data.RAZORPAY_KEY_ID ?? '');
-    if (
-      !rzpKeyId ||
-      rzpKeyId.length < 14 ||
-      containsPlaceholderMarker(rzpKeyId) ||
-      (!rzpKeyId.startsWith('rzp_live_') && !rzpKeyId.startsWith('rzp_test_'))
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['RAZORPAY_KEY_ID'],
-        message:
-          'RAZORPAY_KEY_ID must be a valid non-placeholder Razorpay key (rzp_live_* or staging rzp_test_*) in production',
-      });
-    }
-
-    // 3. Database credential & transport security in production
+    // 2. Database credential & transport security in production
     try {
       const dbUrl = new URL(data.DATABASE_URL);
       const decodedPass = decodeURIComponent(dbUrl.password || '');

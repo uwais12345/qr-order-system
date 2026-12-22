@@ -1,66 +1,40 @@
+import { SITE_URL, structuredData } from './seo';
 import { useEffect } from 'react';
 
-const SITE_NAME = 'Buffet QR';
-
-function upsertMeta(attr: 'name' | 'property', key: string, content: string) {
-  let el = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
-  if (!el) {
-    el = document.createElement('meta');
-    el.setAttribute(attr, key);
-    document.head.appendChild(el);
-  }
-  el.setAttribute('content', content);
-}
-
-function upsertCanonical(href: string) {
-  let el = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-  if (!el) {
-    el = document.createElement('link');
-    el.setAttribute('rel', 'canonical');
-    document.head.appendChild(el);
-  }
-  el.setAttribute('href', href);
-}
-
-function upsertJsonLd(id: string, data: unknown | null) {
-  const existing = document.getElementById(id);
-  if (!data) {
-    existing?.remove();
-    return;
-  }
-  const el = existing ?? document.createElement('script');
-  el.id = id;
-  el.setAttribute('type', 'application/ld+json');
-  el.textContent = JSON.stringify(data);
-  if (!existing) document.head.appendChild(el);
-}
-
-/**
- * Per-route SEO metadata for the SPA: title, description, Open Graph, canonical URL,
- * robots directive and optional JSON-LD structured data.
- */
-export function usePageMeta(options: {
-  title: string;
-  description: string;
-  path: string;
-  noindex?: boolean;
-  jsonLd?: unknown;
+export function usePageMeta({title, description, path, noindex = false, jsonLd}: {
+  title: string; description: string; path: string; noindex?: boolean; jsonLd?: unknown;
 }) {
-  const { title, description, path, noindex = false, jsonLd } = options;
-  const jsonLdKey = jsonLd ? JSON.stringify(jsonLd) : '';
-
+  const json = jsonLd ? JSON.stringify(jsonLd) : '';
   useEffect(() => {
-    const fullTitle = (title.includes(SITE_NAME) || title.endsWith(" | BuffetQR")) ? title : `${title} | ${SITE_NAME}`;
-    document.title = fullTitle;
-    upsertMeta('name', 'description', description);
-    upsertMeta('property', 'og:title', fullTitle);
-    upsertMeta('property', 'og:description', description);
-    upsertMeta('property', 'og:url', `${window.location.origin}${path}`);
-    upsertMeta('name', 'robots', noindex ? 'noindex, nofollow' : 'index, follow');
-    upsertCanonical(`${window.location.origin}${path}`);
-    upsertJsonLd('page-jsonld', jsonLdKey ? JSON.parse(jsonLdKey) : null);
-    return () => {
-      upsertJsonLd('page-jsonld', null);
+    const set = (selector: string, tag: string, attrs: Record<string, string>) => {
+      const node = document.head.querySelector(selector) ?? document.createElement(tag);
+      Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, value));
+      if (!node.parentNode) document.head.appendChild(node);
     };
-  }, [title, description, path, noindex, jsonLdKey]);
+    const meta = (key: string, value: string, property = false) => {
+      const attr = property ? 'property' : 'name';
+      set('meta[' + attr + '="' + key + '"]', 'meta', { [attr]: key, content: value });
+    };
+    const fullTitle = title.includes('BuffetQR') ? title : title + ' | BuffetQR';
+    document.title = fullTitle;
+    meta('description', description);
+    meta('robots', noindex ? 'noindex, nofollow' : 'index, follow');
+    meta('og:title', fullTitle, true);
+    meta('og:description', description, true);
+    meta('og:url', SITE_URL + path, true);
+    meta('og:image', SITE_URL + '/social-preview.png', true);
+    meta('twitter:title', fullTitle);
+    meta('twitter:description', description);
+    meta('twitter:image', SITE_URL + '/social-preview.png');
+    set('link[rel="canonical"]', 'link', {rel: 'canonical', href: SITE_URL + path});
+    document.getElementById('page-jsonld')?.remove();
+    if (json && !noindex) {
+      const script = document.createElement('script');
+      script.id = 'page-jsonld';
+      script.type = 'application/ld+json';
+      script.textContent = path === '/' ? JSON.stringify(structuredData()) : json;
+      document.head.appendChild(script);
+    }
+    return () => document.getElementById('page-jsonld')?.remove();
+  }, [title, description, path, noindex, json]);
 }

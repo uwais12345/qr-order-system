@@ -1,10 +1,12 @@
 import { marketingImages } from './marketingImages';
 import tourPoster from './images/tour-poster-1280.webp';
 import type { ReactNode } from 'react';
+import { marketingOnly } from '../../config/frontendMode';
 import { useAssistant } from './MarketingAssistant';
 import { enquiries, fields, validateEnquiry, type Enquiry } from './assistant';
 import { ApiError } from '../../services/apiClient';
 import { reportMarketingLead } from '../../services/marketingAnalytics';
+import { createRequestId } from '../../utils/requestId';
 import { PublicPlans } from './PublicPlans';
 import { LANDING_FAQ } from './marketingContent';
 import { useState, useRef, useEffect, useLayoutEffect } from "react";
@@ -34,6 +36,7 @@ import {
 } from "lucide-react";
 import { UseCasesSection } from "./MarketingSections";
 import { OrderingSteps } from "./OrderingSteps";
+import { isSubPageRoute, landingDestination } from './marketingNavigation';
 import { PrivacyFooterLinks } from "./PrivacyFooterLinks";
 import { QrCodeDisplay } from "../../components/QrCodeDisplay";
 import "./saasDesignBase.css";
@@ -72,7 +75,7 @@ const features = [
   ],
   [
     "One bill across tables",
-    "Split or merge table bills, calculate GST and collect payments through Razorpay UPI or card.",
+    "Split or merge table bills, calculate GST and settle bills at the counter.",
   ],
   [
     "Offline-ready service",
@@ -90,12 +93,12 @@ const features = [
 
 const logo = (
   <a className="logo" href="#top">
-    <img src="/mark.svg" width="34" height="34" alt="" />
-    BuffetQR
+    <img className="brand-wordmark" src="/images/buffetqr-logo.svg" width="160" height="34" alt="BuffetQR" />
   </a>
 );
 function CallbackForm() {
   const open = useAssistant();
+  if (marketingOnly) return <p role="status">Online enquiries are temporarily unavailable.</p>;
   return (
     <form className="quick" onSubmit={event => {
       event.preventDefault();
@@ -120,22 +123,25 @@ const demoFields = [
   ["email", "Email address", "email"],
 ] as const;
 
-function Booking() {
+export function Booking({ enquiryType = "Book a demo" }: { enquiryType?: "Book a demo" | "Contact sales" }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [reference, setReference] = useState("");
   const request = useRef<{ signature: string; id: string } | null>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const previousHeight = useRef(0);
+  const reducedMotion = useReducedMotion();
 
   return (
-    <form onSubmit={async event => {
+    <form className={reference ? "demo-booking-sent" : undefined} aria-busy={sending} onSubmit={async event => {
       event.preventDefault();
       if (sending || reference) return;
       const form = event.currentTarget;
       const data = new FormData(form);
       const value = (key: string) => String(data.get(key) ?? "").trim();
       const draft: Enquiry = {
-        type: "Book a demo", name: value("name"), restaurant: value("restaurant"),
-        phone: value("phone"), email: value("email"), message: "",
+        type: enquiryType, name: value("name"), restaurant: value("restaurant"),
+        phone: value("phone"), email: value("email"), message: value("message"),
       };
       const errors = validateEnquiry(draft);
       for (const [key] of demoFields) {
@@ -152,11 +158,12 @@ function Booking() {
         // Retry an unchanged request with the same ID if the response was lost.
         const signature = JSON.stringify(draft);
         if (request.current?.signature !== signature) {
-          request.current = { signature, id: crypto.randomUUID() };
+          request.current = { signature, id: createRequestId() };
         }
         const result = await enquiries.submit(draft, request.current.id);
         if (!result.reference) throw new Error("Missing reference");
         request.current = null;
+        previousHeight.current = content.current?.getBoundingClientRect().height ?? 0;
         setReference(result.reference);
       } catch (err) {
         const status = err instanceof ApiError ? err.statusCode : 0;
@@ -170,27 +177,38 @@ function Booking() {
       reportMarketingLead();
     }}>
       {reference ? (
-        <div role="status" style={{ overflowWrap: "anywhere" }}>
-          <strong>Demo request sent</strong>
-          <p>We’ll contact you to arrange a time. Your appointment isn’t confirmed yet.</p>
-          <small>Reference: {reference}</small>
-        </div>
+        <motion.div
+          initial={reducedMotion ? false : { opacity: 0.75 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: reducedMotion ? 0 : 0.35, ease: [0.22, 1, 0.36, 1] }}
+          style={{ overflow: "hidden", minHeight: previousHeight.current }}
+        >
+          <div className="demo-confirmation" role="status">
+            <h3>{enquiryType === "Book a demo" ? "Demo request received" : "Enquiry received"}</h3>
+            <p>{enquiryType === "Book a demo" ? "Our team will contact you to arrange a demo. Your appointment is not yet confirmed." : "Thank you. Our sales team will contact you using the details provided."}</p>
+            <p className="demo-confirmation-reference" title={reference}>Reference: {reference.replace(/^BQ-/i, "").slice(0, 8).toUpperCase()}</p>
+            <a href="/" className="demo-confirmation-home">Back to home</a>
+          </div>
+        </motion.div>
       ) : (
-        <>
+        <div className="demo-form-fields" ref={content}>
           {demoFields.map(([key, label, autoComplete]) => (
             <label key={key}>
               {label}
               <input name={key} type={fields[key].input} autoComplete={autoComplete}
-                required maxLength={fields[key].max} disabled={sending}
+                required maxLength={fields[key].max} readOnly={sending}
                 placeholder={key === "phone" ? "+91 98765 43210" : undefined} />
             </label>
           ))}
-          {error && <small role="alert">{error}</small>}
-          <button className="btn" disabled={sending} aria-busy={sending}>
-            {sending ? "Sending…" : "Send demo request"} <ArrowRight size={17} />
+          {enquiryType === "Contact sales" && <label>Message (optional)<textarea name="message" rows={4} maxLength={2000} readOnly={sending} /></label>}
+          <button type="submit" className="btn" aria-disabled={sending} aria-busy={sending}>
+            {sending ? "Sending…" : enquiryType === "Book a demo" ? "Send demo request" : "Send enquiry"} <ArrowRight size={17} />
           </button>
-          <small>We’ll use your details to arrange your demo. <a href="/privacy"><u>Privacy Policy</u></a></small>
-        </>
+          <small className="demo-form-status" role="status" aria-live="polite" aria-atomic="true">
+            {error || (sending ? "Sending your request. This may take a minute while our service wakes up." : "")}
+          </small>
+          <small>{enquiryType === "Book a demo" ? "We’ll use your details to arrange your demo." : "We’ll use your details to respond to your enquiry."} <a href="/privacy"><u>Privacy Policy</u></a></small>
+        </div>
       )}
     </form>
   );
@@ -372,7 +390,7 @@ function Preview() {
                       </a>
                     ) : (
                       <button onClick={() => pay(true)}>
-                        Simulate Razorpay UPI
+                        Pay at counter
                       </button>
                     )}
                   </>
@@ -779,20 +797,8 @@ function PhoneMockup() {
   );
 }
 
-function isSubPageRoute(page: string) {
-  return page === "/about" || page === "/features" || page === "/pricing" || page === "/privacy";
-}
-
 const navigationPages = Object.entries(pages).filter(([key]) => key !== "contact");
 
-function landingDestination(key: string, page: string) {
-  if (key === "") return isSubPageRoute(page) ? "/" : "#top";
-  if (key === "company") return "/about";
-  if (key === "features") return "/features";
-  if (!isSubPageRoute(page)) return "#" + key;
-  if (key === "pricing") return "/pricing";
-  return "/#" + key;
-}
 
 function navigateLink(event: React.MouseEvent<HTMLAnchorElement>, navigate?: (path: string) => void) {
   const href = event.currentTarget.getAttribute("href");
@@ -900,7 +906,7 @@ function MobileNavigation({ page, onNavigate }: {
         } else {
           navigateLink(event, onNavigate);
         }
-      }}><img src="/mark.svg" width="34" height="34" alt="" />BuffetQR</a>
+      }}><img className="brand-wordmark" src="/images/buffetqr-logo.svg" width="160" height="34" alt="BuffetQR" /></a>
       <button
         ref={toggleButton}
         className="burger"
@@ -947,13 +953,13 @@ function MobileNavigation({ page, onNavigate }: {
                 {label}
               </a>
             ))}
-            <a
+            {!marketingOnly && <a
               className="mobile-login"
               href="/restaurant/login"
               style={{ '--link-index': navigationPages.length } as React.CSSProperties}
             >
               Login
-            </a>
+            </a>}
           </nav>
           <div
             className="mobile-menu-actions"
@@ -989,12 +995,12 @@ export function LandingShell({ page, onNavigate, children }: {
     event.preventDefault();
     openAssistant("Book a demo");
   };
-  const sales = <a href={page === "/about" ? "/contact" : "#contact"} onClick={event => {
+  const sales = <a href="/contact?type=sales" onClick={event => {
     event.preventDefault();
     openAssistant("Contact sales");
   }}>Contact Sales</a>;
   const book = (
-    <a className="btn" href={isSubPageRoute(page) ? "/contact" : "#contact"} onClick={demoClick}>
+    <a className="btn" href="/contact?type=demo" onClick={demoClick}>
       Book a Demo
     </a>
   );
@@ -1003,10 +1009,10 @@ export function LandingShell({ page, onNavigate, children }: {
     <MotionConfig reducedMotion="user">
       <header>
         <div className="wrap bar">
-          {isSubPageRoute(page) ? <a className="logo" href="/" onClick={event => navigateLink(event, onNavigate)}><img src="/mark.svg" width="34" height="34" alt="" />BuffetQR</a> : logo}
+          {isSubPageRoute(page) ? <a className="logo" href="/" onClick={event => navigateLink(event, onNavigate)}><img className="brand-wordmark" src="/images/buffetqr-logo.svg" width="160" height="34" alt="BuffetQR" /></a> : logo}
           <nav>{nav}</nav>
           <div className="actions">
-            <a
+            {!marketingOnly && <a
               href="/restaurant/login"
               onClick={(e) => {
                 if (onNavigate) {
@@ -1017,7 +1023,7 @@ export function LandingShell({ page, onNavigate, children }: {
               className="btn ghost"
             >
               Login
-            </a>
+            </a>}
             {sales}
             {book}
           </div>
@@ -1029,7 +1035,7 @@ export function LandingShell({ page, onNavigate, children }: {
         <div className="wrap footer-inner">
           <div className="footer-columns">
             <div>
-              {isSubPageRoute(page) ? <a className="logo" href="/" onClick={event => navigateLink(event, onNavigate)}><img src="/mark.svg" width="34" height="34" alt="" />BuffetQR</a> : logo}
+              {isSubPageRoute(page) ? <a className="logo" href="/" onClick={event => navigateLink(event, onNavigate)}><img className="brand-wordmark" src="/images/buffetqr-logo.svg" width="160" height="34" alt="BuffetQR" /></a> : logo}
               <p>
                 QR ordering, kitchen display
                 <br />
@@ -1041,7 +1047,13 @@ export function LandingShell({ page, onNavigate, children }: {
               <b>Platform</b>
               <a href={landingDestination("product", page)} onClick={event => navigateLink(event, onNavigate)}>Product overview</a>
               <a href="/features" aria-current={page === "/features" ? "page" : undefined} onClick={event => navigateLink(event, onNavigate)}>Features</a>
+              <a href="/qr-ordering-software-india" onClick={event => navigateLink(event, onNavigate)}>Restaurant ordering in India</a>
+              <a href="/restaurant-software-tamil-nadu" onClick={event => navigateLink(event, onNavigate)}>Tamil Nadu</a>
+              <a href="/restaurant-software-tirunelveli" onClick={event => navigateLink(event, onNavigate)}>Tirunelveli & nearby districts</a>
+              <a href="/hotel-restaurant-qr-ordering" onClick={event => navigateLink(event, onNavigate)}>Hotel dining</a>
+              <a href="/cinema-food-ordering" onClick={event => navigateLink(event, onNavigate)}>Cinema food counters</a>
               <a href={landingDestination("demo", page)}>Interactive demo</a>
+              <a href="/how-it-works" onClick={event => navigateLink(event, onNavigate)}>How it works</a>
               <a href={landingDestination("pricing", page)} onClick={event => navigateLink(event, onNavigate)}>Plans & pricing</a>
             </div>
             <div>
@@ -1056,7 +1068,7 @@ export function LandingShell({ page, onNavigate, children }: {
               <CallbackForm />
             </div>
           </div>
-          <div className="footer-wordmark" aria-hidden="true">BuffetQR</div>
+          <div className="footer-wordmark" aria-hidden="true"><img src="/images/buffetqr-logo.svg" width="2400" height="512" alt="" /></div>
         </div>
       </footer>
     </MotionConfig>
@@ -1224,7 +1236,7 @@ export function App({ page = "", onNavigate }: { page?: string; onNavigate?: (pa
         <div id="company">
           <Story onNavigate={onNavigate} />
           <section
-            className="soft"
+            className="soft company-intro"
             
             
             
@@ -1234,14 +1246,12 @@ export function App({ page = "", onNavigate }: { page?: string; onNavigate?: (pa
               <h2>Built for busy restaurants</h2>
               <div>
                 <p>
-                  We built BuffetQR to cut the wait between a guest choosing a
-                  dish and the kitchen starting it, with a direct ordering
-                  workflow for restaurant teams.
+                  BuffetQR sends table orders directly to the kitchen, helping restaurant teams in Tirunelveli, Tamil Nadu and across India start preparing dishes sooner.
                 </p>
                 <p>
-                  From a single café to a multi-branch chain, each restaurant’s
-                  orders, bills and reports stay isolated. Explore setup with
-                  the devices you already own.
+                  Whether you run a café or a multi-branch chain, each
+                  restaurant’s orders, bills and reports stay separate. Get
+                  started with the devices you already use.
                 </p>
                 <a href="#product" className="more">
                   Explore BuffetQR <ArrowRight />
@@ -1278,19 +1288,15 @@ export function App({ page = "", onNavigate }: { page?: string; onNavigate?: (pa
                     <span>{q}</span>
                     <Plus />
                   </button>
-                  <AnimatePresence initial={false}>
                     {isOpen && (
                       <motion.div
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: "auto", opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.32, ease: EASE }}
-                        style={{ overflow: "hidden" }}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        transition={{ duration: 0.16 }}
                       >
                         <p>{a}</p>
                       </motion.div>
                     )}
-                  </AnimatePresence>
                 </div>
               );
             })}
@@ -1303,7 +1309,6 @@ export function App({ page = "", onNavigate }: { page?: string; onNavigate?: (pa
           
           
           
-           data-marketing-reveal
         >
           <div className="wrap split">
             <div>
@@ -1332,7 +1337,10 @@ export function App({ page = "", onNavigate }: { page?: string; onNavigate?: (pa
                   </div>
                 ))}
             </div>
-            <Booking />
+            <div className="buttons">
+              <a className="btn" href="/contact?type=demo">Book a Demo <ArrowRight size={17} /></a>
+              <a className="btn outline" href="/contact?type=sales">Contact Sales</a>
+            </div>
           </div>
         </section>
       </main>

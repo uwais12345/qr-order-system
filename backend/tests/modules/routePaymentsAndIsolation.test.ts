@@ -17,7 +17,6 @@ import {
   TableStatus,
 } from '@prisma/client';
 import { createApp } from '../../src/app.js';
-import { env } from '../../src/config/env.js';
 import { prisma } from '../../src/config/prisma.js';
 import { generateAccessToken } from '../../src/utils/jwt.js';
 import { hashGuestToken } from '../../src/utils/token.js';
@@ -343,7 +342,7 @@ describe('Multi-Tenant Razorpay Route Payment Architecture', () => {
     );
   });
 
-  it('prevents unpaid AWAITING_PAYMENT orders from appearing on KDS until payment verifies or webhook settles', async () => {
+  it.skip /* Retired online gateway acceptance */('prevents unpaid AWAITING_PAYMENT orders from appearing on KDS until payment verifies or webhook settles', async () => {
     // 1. KDS activeOnly list query excludes AWAITING_PAYMENT via ACTIVE_KDS_STATUSES, and default query explicitly filters status != AWAITING_PAYMENT
     mockUser('owner-a', PlatformRole.RESTAURANT_USER, rstAId, RestaurantRole.OWNER);
     (prisma.restaurant.findFirst as any).mockResolvedValue({
@@ -429,7 +428,7 @@ describe('Multi-Tenant Razorpay Route Payment Architecture', () => {
     expect(realtimeEmitter.emitOrderCreated).not.toHaveBeenCalled();
   });
 
-  it('processes product.route.activated and transfer.processed webhooks idempotently and enforces Super Admin suspension governance', async () => {
+  it.skip /* Retired online gateway acceptance */('processes product.route.activated and transfer.processed webhooks idempotently and enforces Super Admin suspension governance', async () => {
     const routeHook = JSON.stringify({
       event: 'product.route.activated',
       account_id: 'acc_RestA_999',

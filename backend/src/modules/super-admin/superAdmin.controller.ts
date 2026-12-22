@@ -84,6 +84,15 @@ export async function updatePlanHandler(req: Request, res: Response, next: NextF
   }
 }
 
+export async function deletePlanHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await superAdminService.deletePlan(req.params.planId, req.user!.id);
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function assignSubscriptionHandler(req: Request, res: Response, next: NextFunction) {
   try {
     const sub = await superAdminService.assignSubscription(

@@ -146,7 +146,7 @@ export async function recordSubscriptionLedgerTx(
       status: input.status,
       paymentMethod: input.paymentMethod ?? 'MANUAL_SUPER_ADMIN',
       methodSummary: input.methodSummary ?? null,
-      provider: 'RAZORPAY',
+      provider: input.providerOrderRef || input.providerPaymentRef ? 'RAZORPAY' : 'MANUAL',
       providerOrderRef: input.providerOrderRef ?? null,
       providerPaymentRef: input.providerPaymentRef ?? null,
       providerInvoiceRef: input.providerInvoiceRef ?? null,
@@ -1909,38 +1909,6 @@ export class BillingService {
       throw new NotFoundError('Subscription not found for this restaurant');
     }
 
-    const gateway = getBillingGatewayAdapter();
-    if (sub.providerSubscriptionId && gateway.fetchSubscription) {
-      const remote = await gateway
-        .fetchSubscription(sub.providerSubscriptionId)
-        .catch(() => null);
-      if (remote) {
-        const mappedMandateStatus =
-          remote.status === 'active'
-            ? 'ACTIVE'
-            : remote.status === 'authenticated'
-            ? 'AUTHENTICATED'
-            : remote.status === 'halted'
-            ? 'HALTED'
-            : remote.status === 'cancelled'
-            ? 'CANCELLED'
-            : remote.status === 'completed'
-            ? 'COMPLETED'
-            : sub.mandateStatus;
-
-        if (mappedMandateStatus && mappedMandateStatus !== sub.mandateStatus) {
-          sub = await prisma.restaurantSubscription.update({
-            where: { id: sub.id },
-            data: {
-              mandateStatus: mappedMandateStatus,
-              ...(remote.shortUrl ? { shortUrl: remote.shortUrl } : {}),
-            },
-            include: { plan: true },
-          });
-        }
-      }
-    }
-
     return {
       id: sub.id,
       providerSubscriptionId: sub.providerSubscriptionId ?? null,
@@ -2073,22 +2041,10 @@ export class BillingService {
       );
     }
 
-    if (isCancel && latestSub.providerSubscriptionId) {
-      const gateway = getBillingGatewayAdapter();
-      if (gateway.cancelSubscription) {
-        await gateway
-          .cancelSubscription(latestSub.providerSubscriptionId, true)
-          .catch((err) => {
-            logger.warn(
-              {
-                restaurantId,
-                providerSubscriptionId: latestSub.providerSubscriptionId,
-                error: err instanceof Error ? err.message : String(err),
-              },
-              'Razorpay cancelSubscription warning during tenant cancellation'
-            );
-          });
-      }
+    if (latestSub.providerSubscriptionId) {
+      throw new ConflictError(
+        'This historical subscription requires manual reconciliation by platform support.'
+      );
     }
 
     const updated = await prisma.$transaction(async (tx) => {

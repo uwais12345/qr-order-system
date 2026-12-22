@@ -110,6 +110,12 @@ const orderPaymentParams = z.object({
 
 export const restaurantPaymentRouter = Router({ mergeParams: true });
 restaurantPaymentRouter.use(requireAuth);
+restaurantPaymentRouter.use(['/connect', '/sync', '/disconnect'],
+  requireTenant({ allowedRoles: [RestaurantRole.OWNER], requireActiveRestaurant: true }),
+  (_req, res) => {
+    res.status(410).json({ success: false, error: { message: 'Online payment gateways are not supported.', statusCode: 410 } });
+  }
+);
 
 // Restaurant Payment Settings & Linked Account Onboarding (OWNER only; KITCHEN blocked)
 restaurantPaymentRouter.get(

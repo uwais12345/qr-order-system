@@ -2,15 +2,16 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Check } from 'lucide-react';
 import { MARKETING_DURATIONS, MARKETING_EASE } from './marketingMotion';
-import { serveqrApi, type PublicPlanDto, type PublicPlanCatalogDto } from '../../services/apiClient';
-import { describePlanFeatures } from './marketingContent';
+import { resolveBackendOrigin, serveqrApi, type PublicPlanDto } from '../../services/apiClient';
+import { marketingOnly } from '../../config/frontendMode';
+import {
+  PUBLIC_PLANS_POLL_MS,
+  createPublicPlansController,
+  type PublicPlansCatalogueState,
+} from './publicPlansSync';
 import './publicPlans.css';
 
-type Catalogue = {
-  status: 'loading' | 'ready' | 'error';
-  plans: PublicPlanDto[];
-  trialDays?: number;
-};
+type Catalogue = PublicPlansCatalogueState;
 const Context = createContext<(Catalogue & { refresh: () => void }) | null>(null);
 export function usePublicPlans() {
   const value = useContext(Context);
@@ -18,63 +19,56 @@ export function usePublicPlans() {
   return value;
 }
 
-function validCatalogue(data: PublicPlanCatalogDto) {
-  return data?.currency === 'INR' && Array.isArray(data.plans) && data.plans.every(plan => {
-    const prices = [plan.monthlyPriceInr, plan.annualPriceInr];
-    return typeof plan.code === 'string' && typeof plan.name === 'string' &&
-      prices.some(p => p !== null) && prices.every(p => p === null || (Number.isFinite(p) && p >= 0)) &&
-      typeof plan.description === 'string' && Array.isArray(plan.features) &&
-      plan.features.every(f => typeof f === 'string');
-  });
-}
-
 // One in-memory catalogue per marketing site. Never use tenant or demo store prices.
 export function PublicPlansProvider({ children }: { children: ReactNode }) {
-  const [catalogue, set] = useState<Catalogue>({ status: 'loading', plans: [] });
-  const fetching = useRef(false);
-  const invalidated = useRef(false);
-  const refresh = useCallback(async () => {
-    if (fetching.current) return;
-    fetching.current = true;
-    set(prev => prev.status === 'error' ? { status: 'loading', plans: [] } : prev);
-    try {
-      const data = await serveqrApi.saas.getPublicPlans();
-      if (!validCatalogue(data)) throw new Error('Invalid plan catalogue');
-      set({ status: 'ready', plans: data.plans, trialDays: data.trialDays });
-    } catch {
-      set({ status: 'error', plans: [] });
-    } finally {
-      fetching.current = false;
-      if (invalidated.current) {
-        invalidated.current = false;
-        void refresh();
-      }
-    }
-  }, []);
+  // A marketing-only build can read the public catalogue when its API URL is configured.
+  const catalogueAvailable = !marketingOnly || resolveBackendOrigin() !== null;
+  const [catalogue, set] = useState<Catalogue>({ status: catalogueAvailable ? 'loading' : 'unavailable', plans: [] });
+  const controllerRef = useRef<ReturnType<typeof createPublicPlansController> | null>(null);
+
   useEffect(() => {
-    const check = () => { if (!document.hidden) void refresh(); };
-    const timer = window.setInterval(check, 30000);
+    if (!catalogueAvailable) return;
+    const controller = createPublicPlansController({
+      catalogueAvailable,
+      fetchPlans: (signal) => serveqrApi.saas.getPublicPlans({ signal }),
+      onState: set,
+    });
+    controllerRef.current = controller;
+
+    const checkPassive = () => {
+      if (!document.hidden) void controller.refresh();
+    };
+    const timer = window.setInterval(checkPassive, PUBLIC_PLANS_POLL_MS);
     let channel: BroadcastChannel | undefined;
     try {
       channel = new BroadcastChannel('buffetqr-public-plans');
       channel.onmessage = () => {
-        if (fetching.current) invalidated.current = true;
-        else check();
+        void controller.refresh({ force: true });
       };
     } catch {
       // Restricted browser contexts still revalidate on the timer and focus.
     }
-    document.addEventListener('visibilitychange', check);
-    window.addEventListener('focus', check);
-    void refresh();
+    document.addEventListener('visibilitychange', checkPassive);
+    window.addEventListener('focus', checkPassive);
+    window.addEventListener('pageshow', checkPassive);
+    void controller.refresh({ force: true });
+
     return () => {
+      controllerRef.current = null;
+      controller.dispose();
       window.clearInterval(timer);
       channel?.close();
-      document.removeEventListener('visibilitychange', check);
-      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', checkPassive);
+      window.removeEventListener('focus', checkPassive);
+      window.removeEventListener('pageshow', checkPassive);
     };
-  }, [refresh]);
-  return <Context.Provider value={{ ...catalogue, refresh }}>{children}</Context.Provider>;
+  }, [catalogueAvailable]);
+
+  const manualRefresh = useCallback(() => {
+    void controllerRef.current?.refresh({ manual: true });
+  }, []);
+
+  return <Context.Provider value={{ ...catalogue, refresh: manualRefresh }}>{children}</Context.Provider>;
 }
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -85,6 +79,11 @@ export function rates(plan: PublicPlanDto) {
   ].filter(Boolean).join(' · ');
 }
 
+// Older saved listings may contain numbering entered by an administrator.
+export function featureLabel(feature: string) {
+  return feature.trim().replace(/^(?:(?:\d+[.)]|[•✓✔])\s+)+/, '').trim();
+}
+
 export function PublicPlans({ compact = false, onSelect, selected }: {
   compact?: boolean;
   onSelect?: (code: string) => void;
@@ -92,6 +91,7 @@ export function PublicPlans({ compact = false, onSelect, selected }: {
 }) {
   const { status, plans, refresh } = usePublicPlans();
   const reduced = useReducedMotion();
+  if (status === 'unavailable') return <div className="catalogue-state" role="status">Current plans are temporarily unavailable.</div>;
   if (status === 'loading') return <div className="catalogue-state" role="status">Loading plans…</div>;
   if (status === 'error' || !plans.length) return (
     <div className="catalogue-state" role="status">
@@ -101,8 +101,11 @@ export function PublicPlans({ compact = false, onSelect, selected }: {
   );
   return <div className={compact ? 'public-plans compact' : 'public-plans'}>
     {plans.map(plan => {
-      const features = [...new Set([...describePlanFeatures(plan.featureConfig, true), ...plan.features])];
-      const list = <ul>{features.map(feature => <li key={feature}>{compact && <Check size={15} aria-hidden />}{feature}</li>)}</ul>;
+      const features = plan.displayFeatures ?? plan.features;
+      const labels = [...new Set(features.map(featureLabel).filter(Boolean))];
+      const list = <ul className="plan-features">{labels.map(feature => <li key={feature}>
+        <Check size={16} strokeWidth={2.5} aria-hidden="true" /><span>{feature}</span>
+      </li>)}</ul>;
       return <div className="public-plan" key={plan.code} data-selected={plan.code === selected}>
         <strong>{plan.name}</strong>
         <AnimatePresence mode="wait" initial={false}>
@@ -123,7 +126,7 @@ export function PublicPlans({ compact = false, onSelect, selected }: {
           </motion.div>
         </AnimatePresence>
         {plan.description && <div>{plan.description}</div>}
-        {features.length > 0 && (compact ? <details><summary>Included features and limits</summary>{list}</details> : list)}
+        {labels.length > 0 && (compact ? <details><summary>Included features and limits</summary>{list}</details> : list)}
         {onSelect && <button type="button" aria-pressed={compact ? plan.code === selected : undefined}
           onClick={() => onSelect(plan.code)} aria-label={(compact ? 'Select ' : 'Book a demo for ') + plan.name}>
           {compact ? plan.code === selected ? 'Selected' : 'Select plan' : 'Book a demo'}

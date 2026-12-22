@@ -1,0 +1,28 @@
+import { createServer } from 'vite';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import React from 'react';
+import { renderToString } from 'react-dom/server';
+
+const server = await createServer({ mode: process.argv[2] || 'production', server: { middlewareMode: true }, appType: 'custom' });
+try {
+  const { MarketingSite } = await server.ssrLoadModule('/src/views/marketing/MarketingSite.tsx');
+  const { SEO_PAGES, renderHead, SITE_URL } = await server.ssrLoadModule('/src/views/marketing/seo.ts');
+  const { MotionConfig } = await server.ssrLoadModule('motion/react');
+  const template = await readFile('dist/index.html', 'utf8');
+  // Tenant pages need the application shell without the marketing prerender.
+  await writeFile('dist/tenant-shell.html', template);
+  for (const [page, meta] of Object.entries(SEO_PAGES)) {
+    const markup = renderToString(React.createElement(MotionConfig, { reducedMotion: 'always' },
+      React.createElement(MarketingSite, { page, pathname: meta.path, onNavigate() {} })));
+    const html = template.replace(/<title>[\s\S]*?<\/title>/, '').replace(
+      /<meta\s+(?:name="description"|property="og:[^"]+"|name="twitter:[^"]+")[^>]*>/g, '')
+      .replace('</head>', renderHead(meta) + '</head>')
+      .replace('<div id="root"></div>', '<div id="root">' + markup + '</div>');
+    const dir = join('dist', meta.path === '/' ? '' : meta.path.slice(1));
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'index.html'), html);
+  }
+  await writeFile('dist/sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+    Object.values(SEO_PAGES).map(p => '<url><loc>' + SITE_URL + (p.path === '/' ? '/' : p.path) + '</loc></url>').join('') + '</urlset>\n');
+} finally { await server.close(); }

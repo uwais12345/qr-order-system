@@ -11,6 +11,7 @@ import {
   TaxCalculationType,
 } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
+import { isRestaurantSubdomain } from '../../utils/tenantHostname.js';
 import { hashPassword } from '../../utils/password.js';
 import { ConflictError, NotFoundError } from '../../utils/errors.js';
 import { recordAuditLog } from '../../utils/audit.js';
@@ -524,6 +525,7 @@ export class SuperAdminService {
 
   async createRestaurant(input: CreateRestaurantInput, actorUserId: string) {
     const slug = input.slug || slugify(input.name);
+    if (!isRestaurantSubdomain(slug)) throw new ConflictError('Choose a valid, non-reserved restaurant subdomain');
     const normalizedEmail = input.ownerEmail.toLowerCase().trim();
 
     const [existingSlug, existingUser, plan, platformSettings] = await Promise.all([
@@ -781,6 +783,17 @@ export class SuperAdminService {
       throw new NotFoundError('Restaurant not found');
     }
 
+    const slugChanged = input.slug !== undefined && input.slug !== existing.slug;
+    if (slugChanged) {
+      if (!input.confirmSlugChange) {
+        throw new ConflictError('Confirm the URL change before saving. Existing links and QR codes may stop working.');
+      }
+      const occupiedSlug = await prisma.restaurant.findUnique({ where: { slug: input.slug } });
+      if (occupiedSlug) {
+        throw new ConflictError('This restaurant URL is already in use.');
+      }
+    }
+
     const nextAccountStatus =
       input.accountStatus ??
       (input.status ? (input.status === RestaurantStatus.ACTIVE ? 'ACTIVE' : 'INACTIVE') : undefined);
@@ -820,6 +833,7 @@ export class SuperAdminService {
         where: { id: restaurantId },
         data: {
           ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(slugChanged ? { slug: input.slug } : {}),
           ...(input.logoUrl !== undefined ? { logoUrl: input.logoUrl } : {}),
           ...(input.businessType !== undefined ? { businessType: input.businessType } : {}),
           ...(input.contactEmail !== undefined ? { contactEmail: input.contactEmail } : {}),
@@ -920,6 +934,7 @@ export class SuperAdminService {
           previousStatus: existing.status,
           newStatus: updatedRestaurant.status,
           accountStatus: updatedRestaurant.accountStatus,
+          ...(slugChanged ? { previousSlug: existing.slug, newSlug: updatedRestaurant.slug } : {}),
           changes: input as Prisma.InputJsonValue,
         },
       });
@@ -959,14 +974,22 @@ export class SuperAdminService {
     }
 
     const plan = await prisma.$transaction(async (tx) => {
+      const mergedFeatureConfig = {
+        ...(input.featureConfig ?? {}),
+        ...(input.publicListing ? { publicListing: input.publicListing } : {}),
+      };
       const created = await tx.subscriptionPlan.create({
         data: {
           name: input.name,
           code: input.code,
           price: input.price,
-          annualPrice: input.price * 10,
+          annualPrice: input.annualPrice ?? input.price * 10,
           billingPeriod: input.billingPeriod,
-          featureConfig: (input.featureConfig ?? {}) as Prisma.InputJsonValue,
+          status: input.status ?? 'ACTIVE',
+          featureConfig: mergedFeatureConfig as Prisma.InputJsonValue,
+        },
+        include: {
+          _count: { select: { subscriptions: true } },
         },
       });
 
@@ -983,6 +1006,39 @@ export class SuperAdminService {
     return serializeSuperAdminPlan(plan);
   }
 
+  async deletePlan(planIdentifier: string, actorUserId: string) {
+    const trimmed = planIdentifier.trim();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
+    const existing = await prisma.subscriptionPlan.findUnique({
+      where: isUuid ? { id: trimmed } : { code: trimmed.toUpperCase() },
+      include: { _count: { select: { subscriptions: true } } },
+    });
+    if (!existing) {
+      throw new NotFoundError('Subscription plan not found');
+    }
+    if (existing.code === 'FREE_TRIAL') {
+      throw new ConflictError('The system FREE_TRIAL plan cannot be deleted.');
+    }
+    if (existing._count.subscriptions > 0) {
+      throw new ConflictError(
+        `Cannot delete "${existing.name}" because ${existing._count.subscriptions} restaurant subscription(s) reference it. Set it to Inactive instead.`
+      );
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.subscriptionPlan.delete({ where: { id: existing.id } });
+      await recordAuditLog(tx, {
+        actorUserId,
+        action: 'SUBSCRIPTION_PLAN_DELETED',
+        entityType: 'SubscriptionPlan',
+        entityId: existing.id,
+        metadata: { code: existing.code, name: existing.name },
+      });
+    });
+
+    return { deleted: true, code: existing.code, name: existing.name };
+  }
+
   async updatePlan(planIdentifier: string, input: UpdatePlanInput, actorUserId: string) {
     const trimmed = planIdentifier.trim();
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
@@ -994,7 +1050,7 @@ export class SuperAdminService {
     }
 
     const updated = await prisma.$transaction(async (tx) => {
-      if (input.publicListing || input.featureConfig) {
+      if (input.publicListing || input.featureConfig || input.featureConfigPatch) {
         // Keep publication consent independent from entitlement replacements. A stale
         // feature editor must never republish a tier that another admin has hidden.
         const config = input.featureConfig
@@ -1004,9 +1060,10 @@ export class SuperAdminService {
           ? Prisma.sql`jsonb_build_object('publicListing', ${JSON.stringify(input.publicListing)}::jsonb)`
           : Prisma.sql`CASE WHEN feature_config ? 'publicListing'
               THEN jsonb_build_object('publicListing', feature_config->'publicListing') ELSE '{}'::jsonb END`;
+        const patch = Prisma.sql`${JSON.stringify(input.featureConfigPatch ?? {})}::jsonb`;
         await tx.$executeRaw`
           UPDATE subscription_plans
-          SET feature_config = ${config} || ${listing}
+          SET feature_config = ${config} || ${patch} || ${listing}
           WHERE id = ${existing.id}`;
       }
       const nextPlan = await tx.subscriptionPlan.update({
@@ -1030,6 +1087,8 @@ export class SuperAdminService {
           previousPrice: existing.price.toString(),
           newPrice: nextPlan.price.toString(),
           annualPrice: nextPlan.annualPrice?.toString() ?? null,
+          changedFields: Object.keys(input),
+          featureFields: Object.keys(input.featureConfigPatch ?? {}),
         },
       });
 

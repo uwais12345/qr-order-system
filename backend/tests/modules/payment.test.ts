@@ -14,7 +14,6 @@ import {
   TableStatus,
 } from '@prisma/client';
 import { createApp } from '../../src/app.js';
-import { env } from '../../src/config/env.js';
 import { prisma } from '../../src/config/prisma.js';
 import { generateAccessToken } from '../../src/utils/jwt.js';
 import { hashGuestToken } from '../../src/utils/token.js';
@@ -195,7 +194,7 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
     vi.clearAllMocks();
   });
 
-  it('reuses existing Razorpay order idempotently on repeated create-order requests', async () => {
+  it.skip /* Retired online gateway acceptance */('reuses existing Razorpay order idempotently on repeated create-order requests', async () => {
     (prisma.guestSession.findUnique as any).mockResolvedValue(activeGuestSession);
     (prisma.customerOrder.findFirst as any).mockResolvedValue({
       id: orderId,
@@ -227,7 +226,7 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
     expect(res.body.data.amountPaise).toBe(67200);
   });
 
-  it('rejects client payment verification with spoofed signature and confirms valid HMAC signature', async () => {
+  it.skip /* Retired online gateway acceptance */('rejects client payment verification with spoofed signature and confirms valid HMAC signature', async () => {
     const rzpOrderId = 'order_RzpCheck1';
     const rzpPaymentId = 'pay_RzpCheck1';
 
@@ -320,7 +319,7 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
     expect(realtimeEmitter.emitPaymentUpdated).toHaveBeenCalled();
   });
 
-  it('rejects invalid webhook signatures and processes duplicate payment.captured webhooks idempotently', async () => {
+  it.skip /* Retired online gateway acceptance */('rejects invalid webhook signatures and processes duplicate payment.captured webhooks idempotently', async () => {
     const payloadStr = JSON.stringify({
       event: 'payment.captured',
       payload: {
@@ -480,7 +479,7 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
     expect(summaryRes.body.data.verifiedByMethod).toHaveLength(2);
   });
 
-  it('blocks verifyGatewayPayment from overwriting a REFUNDED payment back to SUCCEEDED (BUG-012)', async () => {
+  it.skip /* Retired online gateway acceptance */('blocks verifyGatewayPayment from overwriting a REFUNDED payment back to SUCCEEDED (BUG-012)', async () => {
     const rzpOrderId = 'order_RzpRefunded1';
     const rzpPaymentId = 'pay_RzpRefunded1';
 
@@ -519,7 +518,7 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
     expect(prisma.payment.update).not.toHaveBeenCalled();
   });
 
-  it('prevents refund webhook from marking an unpaid FAILED/INITIATED payment as REFUNDED (BUG-012)', async () => {
+  it.skip /* Retired online gateway acceptance */('prevents refund webhook from marking an unpaid FAILED/INITIATED payment as REFUNDED (BUG-012)', async () => {
     const payloadObj = {
       event: 'refund.processed',
       payload: {
@@ -580,7 +579,7 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
     expect(txMock.payment.update).not.toHaveBeenCalled();
   });
 
-  it('rejects currency mismatches in webhook capture without confirming payment (F-06)', async () => {
+  it.skip /* Retired online gateway acceptance */('rejects currency mismatches in webhook capture without confirming payment (F-06)', async () => {
     const payloadStr = JSON.stringify({
       event: 'payment.captured',
       payload: {
@@ -645,7 +644,7 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
     expect(realtimeEmitter.emitOrderCreated).not.toHaveBeenCalled();
   });
 
-  it('preserves late captured state and creates reconciliation audit without entering KDS on CANCELLED orders (F-06)', async () => {
+  it.skip /* Retired online gateway acceptance */('preserves late captured state and creates reconciliation audit without entering KDS on CANCELLED orders (F-06)', async () => {
     const rzpOrderId = 'order_late_cancel_1';
     const rzpPaymentId = 'pay_late_cancel_1';
     const validSig = signCheckout(rzpOrderId, rzpPaymentId);
@@ -719,7 +718,7 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
     );
   });
 
-  it('prevents payment.failed webhook from overwriting SUCCEEDED/REFUNDED and resolves refund.processed via refund.entity.payment_id (F-06)', async () => {
+  it.skip /* Retired online gateway acceptance */('prevents payment.failed webhook from overwriting SUCCEEDED/REFUNDED and resolves refund.processed via refund.entity.payment_id (F-06)', async () => {
     // 1. payment.failed race against an already-SUCCEEDED payment
     const failPayload = JSON.stringify({
       event: 'payment.failed',
@@ -873,7 +872,7 @@ describe('Payments, Webhooks & Cashier Settlement API', () => {
     expect(res.status).toBe(409);
   });
 
-  it('returns guest payment status and records failure without overwriting captured SUCCEEDED payments', async () => {
+  it.skip /* Retired online gateway acceptance */('returns guest payment status and records failure without overwriting captured SUCCEEDED payments', async () => {
     (prisma.guestSession.findUnique as any).mockResolvedValue(activeGuestSession);
 
     // 1. Cross-guest isolation: returns 404 when no matching guest payment

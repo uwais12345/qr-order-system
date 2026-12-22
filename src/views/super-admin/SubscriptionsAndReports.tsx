@@ -1,4 +1,4 @@
-import { PublicListingSettings } from './PublicListingSettings';
+import { PlanCatalogManager } from './PlanCatalogManager';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Bar,
@@ -44,18 +44,9 @@ import { StatusLabel } from '../../components/StatusText';
 import { SubscriptionInvoiceModal } from '../../components/SubscriptionInvoiceModal';
 import {
   SuperAdminCreatePlanModal,
-  SuperAdminGatewayReceiverPanel,
   SuperAdminPaymentsLedgerPanel,
   SuperAdminRecordPaymentModal,
 } from './BillingGatewayAndPaymentsPanels';
-
-const PRO_PLAN_DISPLAY_NAME = 'Pro';
-const PRO_PLAN_FEATURES = [
-  'Real-time Kitchen Display System (KDS)',
-  'Individual & combined table billing',
-  'Detailed item, table, and payment analytics',
-  'Custom restaurant logo & QR branding',
-];
 
 export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | 'payments' | 'gateway' }> = ({
   initialTab = 'overview',
@@ -69,7 +60,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
   } = useServeQR();
   const backendMode = isBackendApiEnabled();
   const [billingView, setBillingView] = useState<BillingCycle>('Monthly');
-  const [activeTab, setActiveTab] = useState<'overview' | 'payments' | 'gateway'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'overview' | 'payments' | 'gateway'>(initialTab === 'gateway' ? 'overview' : initialTab);
   const [paymentStatusFilter, setPaymentStatusFilter] = useState<
     'ALL' | 'SUCCEEDED' | 'FAILED' | 'PENDING'
   >('ALL');
@@ -287,9 +278,6 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
   const subRowByRestId = new Map(
     (adminOverview?.subscriptions ?? []).map((row) => [row.restaurantId, row])
   );
-  const extraCatalogPlans = (adminOverview?.plans ?? []).filter(
-    (p: any) => !['PROFESSIONAL', 'BASIC', 'ENTERPRISE'].includes(String(p?.code || '').toUpperCase())
-  );
 
   return (
     <div className="space-y-6">
@@ -299,28 +287,12 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
             Subscription Management
           </h2>
           <p className="text-sm text-slate-600 mt-0.5">
-            Platform Razorpay receiver, monthly subscription plans, custom restaurant rates,
+            Manual subscription billing, monthly subscription plans, custom restaurant rates,
             revenue tracking, and payment ledger.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
-          {adminOverview?.gateway && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('gateway')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                adminOverview.gateway.configured
-                  ? 'bg-emerald-50 text-[#087F5B] border-emerald-200'
-                  : 'bg-amber-50 text-amber-800 border-amber-200'
-              }`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              {adminOverview.gateway.configured
-                ? `Receiver ${adminOverview.gateway.mode} (${adminOverview.gateway.keyIdMasked})`
-                : 'Configure Razorpay Receiver'}
-            </button>
-          )}
           <div className="inline-flex p-1 bg-slate-200/70 rounded-lg">
             {(['Monthly', 'Annual'] as BillingCycle[]).map((cycle) => (
               <button
@@ -420,7 +392,6 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
             id: 'payments' as const,
             label: `All Payments & Failures (${adminOverview?.recentPayments?.length ?? 0})`,
           },
-          { id: 'gateway' as const, label: 'Razorpay Receiver Gateway' },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -475,34 +446,14 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
         </div>
       )}
 
-      {activeTab === 'gateway' ? (
-        billingApiUnavailable ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-700 space-y-2">
-            <h3 className="font-display font-bold text-[#172B4D]">
-              Razorpay Receiver Gateway Pending Backend Deploy
-            </h3>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              The live backend server does not have the{' '}
-              <code className="font-mono">/api/v1/billing/admin/gateway</code> routes deployed yet.
-              Deploy the latest <code className="font-mono">develop</code> backend build and run
-              Prisma migrations to configure receiver keys and verify live Razorpay connections.
-            </p>
-          </div>
-        ) : (
-          <SuperAdminGatewayReceiverPanel
-            gateway={adminOverview?.gateway ?? null}
-            loading={overviewLoading}
-            onUpdated={loadBillingOverview}
-          />
-        )
-      ) : activeTab === 'payments' ? (
+      {activeTab === 'gateway' ? null : activeTab === 'payments' ? (
         billingApiUnavailable ? (
           <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-700 space-y-2">
             <h3 className="font-display font-bold text-[#172B4D]">
               Centralized Payments Ledger Pending Backend Deploy
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Centralized Razorpay payment logs and invoice receipts will appear here automatically
+              Centralized payment logs and invoice receipts will appear here automatically
               after the updated backend is deployed.
             </p>
           </div>
@@ -523,32 +474,48 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
           {/* Plans Header + Monthly Collected Trend */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
             <div className="lg:col-span-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-sm font-bold text-[#172B4D]">
-                  Monthly Subscription Plans
-                </h3>
-                {backendMode && !billingApiUnavailable && (
-                  <button
-                    type="button"
-                    onClick={() => setShowCreatePlanModal(true)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#087F5B] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Create Plan
-                  </button>
-                )}
-              </div>
+              {backendMode && !billingApiUnavailable && adminOverview ? (
+                <PlanCatalogManager
+                  plans={adminOverview.plans}
+                  billingView={billingView}
+                  onReload={async () => {
+                    await loadBillingOverview();
+                    await refreshFromBackend();
+                  }}
+                />
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-display text-sm font-bold text-[#172B4D]">
+                      Monthly Subscription Plans
+                    </h3>
+                    {backendMode && !billingApiUnavailable && (
+                      <button
+                        type="button"
+                        onClick={() => setShowCreatePlanModal(true)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#087F5B] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Create Plan
+                      </button>
+                    )}
+                  </div>
 
-              <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
+                  {backendMode ? (
+                    <p role="status" className="text-xs text-slate-600">
+                      {overviewLoading ? 'Loading plans…' : 'Plan catalogue unavailable.'}
+                    </p>
+                  ) : (
+                    <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="font-display text-lg font-bold text-[#172B4D]">
-                      {PRO_PLAN_DISPLAY_NAME}
+                      {proPlan.name}
                     </h4>
                     <button
                       type="button"
                       onClick={() => openEditPlan(proPlan)}
-                      aria-label={`Edit ${PRO_PLAN_DISPLAY_NAME} standard price`}
+                      aria-label={`Edit ${proPlan.name} standard price`}
                       className="inline-flex items-center gap-1 text-xs font-semibold text-[#087F5B] hover:text-[#06674A] cursor-pointer"
                     >
                       <Pencil className="w-3 h-3" />
@@ -564,7 +531,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                   </p>
 
                   <ul className="mt-4 space-y-2 text-xs sm:text-sm text-slate-700 border-t border-slate-100 pt-4">
-                    {PRO_PLAN_FEATURES.map((feat) => (
+                    {proPlan.features.map((feat) => (
                       <li key={feat} className="flex items-start gap-2">
                         <Check className="w-4 h-4 text-[#087F5B] shrink-0 mt-0.5" />
                         <span>{feat}</span>
@@ -582,31 +549,8 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                   </span>
                 </div>
               </article>
-
-              {backendMode && adminOverview && (
-                <PublicListingSettings plans={adminOverview.plans} reload={loadBillingOverview} />
-              )}
-              {extraCatalogPlans.length > 0 && (
-                <div className="space-y-2">
-                  {extraCatalogPlans.map((p: any) => (
-                    <div
-                      key={p.code}
-                      className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between text-xs"
-                    >
-                      <div>
-                        <p className="font-bold text-[#172B4D]">
-                          {p.name} <span className="font-mono text-slate-400">({p.code})</span>
-                        </p>
-                        <p className="text-slate-500 font-mono mt-0.5">
-                          {p._count?.subscriptions ?? 0} subscriptions
-                        </p>
-                      </div>
-                      <span className="font-mono font-bold text-sm text-[#087F5B]">
-                        {formatCurrency(Number(p.price ?? 0))}/mo
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -940,7 +884,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                 className="font-display text-lg font-bold text-[#172B4D]"
               >
                 Edit Standard{' '}
-                {editingPlan.name === 'Professional' ? PRO_PLAN_DISPLAY_NAME : editingPlan.name}{' '}
+                {editingPlan.name}{' '}
                 Pricing
               </h3>
               <button

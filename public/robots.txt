@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /restaurant$
+Disallow: /restaurant/
+Disallow: /super-admin
+Disallow: /login
+Disallow: /menu/
+Disallow: /table/
+Disallow: /subscription
+Disallow: /activate-account
+Sitemap: https://buffetqr.in/sitemap.xml

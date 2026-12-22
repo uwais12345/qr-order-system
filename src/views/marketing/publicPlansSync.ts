@@ -1,0 +1,154 @@
+import type { PublicPlanCatalogDto, PublicPlanDto } from '../../services/apiClient';
+
+export const PUBLIC_PLANS_FRESHNESS_MS = 60_000;
+export const PUBLIC_PLANS_POLL_MS = 120_000;
+export const PUBLIC_PLANS_RETRY_DELAYS_MS = [2000, 5000] as const;
+
+export type PublicPlansCatalogueState = {
+  status: 'loading' | 'ready' | 'error' | 'unavailable';
+  plans: PublicPlanDto[];
+  trialDays?: number;
+};
+
+export function isValidPublicPlanCatalogue(data: PublicPlanCatalogDto): boolean {
+  return (
+    data?.currency === 'INR' &&
+    Array.isArray(data.plans) &&
+    data.plans.every((plan) => {
+      const prices = [plan.monthlyPriceInr, plan.annualPriceInr];
+      return (
+        typeof plan.code === 'string' &&
+        typeof plan.name === 'string' &&
+        prices.some((p) => p !== null) &&
+        prices.every((p) => p === null || (Number.isFinite(p) && p >= 0)) &&
+        typeof plan.description === 'string' &&
+        Array.isArray(plan.features) &&
+        plan.features.every((f) => typeof f === 'string') &&
+        (plan.displayFeatures === undefined ||
+          (Array.isArray(plan.displayFeatures) && plan.displayFeatures.every((f) => typeof f === 'string')))
+      );
+    })
+  );
+}
+
+export interface PublicPlansControllerDeps {
+  catalogueAvailable: boolean;
+  fetchPlans: (signal: AbortSignal) => Promise<PublicPlanCatalogDto>;
+  onState: (
+    updater:
+      | PublicPlansCatalogueState
+      | ((prev: PublicPlansCatalogueState) => PublicPlansCatalogueState)
+  ) => void;
+  now?: () => number;
+  isHidden?: () => boolean;
+  setTimer?: (fn: () => void, ms: number) => number;
+  clearTimer?: (id: number) => void;
+}
+
+export function createPublicPlansController(deps: PublicPlansControllerDeps) {
+  const now = deps.now ?? (() => Date.now());
+  const isHidden = deps.isHidden ?? (() => (typeof document !== 'undefined' ? document.hidden : false));
+  const setTimer = deps.setTimer ?? ((fn, ms) => window.setTimeout(fn, ms));
+  const clearTimer = deps.clearTimer ?? ((id) => window.clearTimeout(id));
+
+  let fetching = false;
+  let invalidated = false;
+  let hasLoadedPlans = false;
+  let lastFetchedAt = 0;
+  let retryAttempt = 0;
+  let retryTimerId: number | undefined;
+  let activeController: AbortController | null = null;
+  let disposed = false;
+
+  function clearRetryTimer() {
+    if (retryTimerId !== undefined) {
+      clearTimer(retryTimerId);
+      retryTimerId = undefined;
+    }
+  }
+
+  async function refresh(options?: { force?: boolean; manual?: boolean }): Promise<void> {
+    if (!deps.catalogueAvailable || disposed) return;
+
+    const force = Boolean(options?.force || options?.manual);
+    if (options?.manual) {
+      retryAttempt = 0;
+      clearRetryTimer();
+    }
+
+    if (fetching) {
+      // Only explicit invalidations (BroadcastChannel / manual refresh) queue a follow-up fetch.
+      // Passive focus/visibility/poll bursts are deduplicated without queueing.
+      if (force) {
+        invalidated = true;
+      }
+      return;
+    }
+
+    if (!force && lastFetchedAt > 0 && now() - lastFetchedAt < PUBLIC_PLANS_FRESHNESS_MS) {
+      return;
+    }
+
+    fetching = true;
+    clearRetryTimer();
+    const controller = new AbortController();
+    activeController = controller;
+
+    deps.onState((prev) => (prev.status === 'error' ? { status: 'loading', plans: [] } : prev));
+
+    try {
+      const data = await deps.fetchPlans(controller.signal);
+      if (disposed || controller.signal.aborted) return;
+      if (!isValidPublicPlanCatalogue(data)) throw new Error('Invalid plan catalogue');
+
+      hasLoadedPlans = data.plans.length > 0;
+      lastFetchedAt = now();
+      retryAttempt = 0;
+      deps.onState({ status: 'ready', plans: data.plans, trialDays: data.trialDays });
+    } catch {
+      if (disposed || controller.signal.aborted) return;
+
+      if (hasLoadedPlans) {
+        deps.onState((prev) =>
+          prev.status === 'ready' && prev.plans.length > 0 ? prev : { status: 'error', plans: [] }
+        );
+      } else {
+        deps.onState({ status: 'error', plans: [] });
+        if (retryAttempt < PUBLIC_PLANS_RETRY_DELAYS_MS.length) {
+          const delay = PUBLIC_PLANS_RETRY_DELAYS_MS[retryAttempt++];
+          retryTimerId = setTimer(() => {
+            retryTimerId = undefined;
+            if (!disposed && !isHidden()) {
+              void refresh({ force: true });
+            }
+          }, delay);
+        }
+      }
+    } finally {
+      if (activeController === controller) {
+        activeController = null;
+      }
+      fetching = false;
+      if (!disposed && invalidated) {
+        invalidated = false;
+        void refresh({ force: true });
+      }
+    }
+  }
+
+  function dispose() {
+    disposed = true;
+    clearRetryTimer();
+    if (activeController) {
+      activeController.abort();
+      activeController = null;
+    }
+  }
+
+  return {
+    refresh,
+    dispose,
+    getLastFetchedAt: () => lastFetchedAt,
+    isFetching: () => fetching,
+  };
+}

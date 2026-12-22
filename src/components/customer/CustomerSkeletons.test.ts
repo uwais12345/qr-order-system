@@ -239,6 +239,56 @@ test('CustomerOrderTrackingView displays skeleton only on initial load and never
   assert.doesNotMatch(liveHtml, /customer-skeleton-shimmer/);
   assert.match(liveHtml, /Order 201/);
   assert.match(liveHtml, /Order 202/);
-  assert.match(liveHtml, /Your food is being prepared/);
-  assert.match(liveHtml, /role="tablist"/);
+  assert.match(liveHtml, /Preparing/);
+  assert.match(liveHtml, /Order status timeline/);
+  assert.match(liveHtml, /Payment paid/);
+  assert.match(liveHtml, /aria-label="Tracking details for Order 201"/);
+  assert.match(liveHtml, /<select/);
+  assert.match(liveHtml, /lucide-cooking-pot/);
+  assert.match(liveHtml, /lucide-bell-ring/);
+  assert.match(liveHtml, /lucide-utensils-crossed/);
+
+  for (const [status, backendStatus, expectedLabel] of [
+    ['Pending', 'PENDING', 'Order placed'], ['Accepted', 'ACCEPTED', 'Accepted'],
+    ['Preparing', 'PREPARING', 'Preparing'], ['Ready', 'READY', 'Ready'],
+    ['Served', 'SERVED', 'Served'],
+  ] as const) {
+    const order = { ...activeOrder, status, backendStatus, paymentStatus: 'Pending' as const, statusHistory: [] };
+    const html = renderToStaticMarkup(React.createElement(CustomerOrderTrackingView, {
+      restaurant: mockRestaurant, tableNumber: 'T01', currencySymbol: '₹', orders: [order],
+      selectedOrderId: order.id, onSelectOrder: () => {}, confirmedOrder: null,
+      ordersLoading: false, ordersError: null, socketConnected: true, backendMode: true,
+      soundMuted: false, onToggleSoundMuted: () => {}, retryingOrderId: null,
+      retryPaymentError: null, onRetryOnlinePayment: () => {}, onBrowseMenu: () => {}, pwa: basePwa,
+    }));
+    assert.match(html, new RegExp(expectedLabel));
+    assert.match(html, /Payment pending/);
+    assert.doesNotMatch(html, /Order placed successfully/);
+    assert.equal((html.match(/<time /g) ?? []).length, 1, 'only creation time is available');
+  }
+
+  const cancelledHtml = renderToStaticMarkup(
+    React.createElement(CustomerOrderTrackingView, {
+      restaurant: mockRestaurant,
+      tableNumber: 'T01',
+      currencySymbol: '₹',
+      orders: [activeOrder, cancelledOrder],
+      selectedOrderId: 'ord-2',
+      onSelectOrder: () => {},
+      confirmedOrder: null,
+      ordersLoading: false,
+      ordersError: null,
+      socketConnected: true,
+      backendMode: true,
+      soundMuted: false,
+      onToggleSoundMuted: () => {},
+      retryingOrderId: null,
+      retryPaymentError: null,
+      onRetryOnlinePayment: () => {},
+      onBrowseMenu: () => {},
+      pwa: basePwa,
+    })
+  );
+  assert.match(cancelledHtml, /Sold out/);
+  assert.doesNotMatch(cancelledHtml, /Order status timeline/);
 });

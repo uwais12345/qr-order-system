@@ -296,6 +296,63 @@ describe('Super Admin Module API', () => {
     });
   });
 
+  it('requires confirmation before changing a restaurant URL', async () => {
+    (prisma.user.findUnique as any).mockResolvedValueOnce({
+      id: 'sa-uuid', platformRole: PlatformRole.SUPER_ADMIN, status: 'ACTIVE', memberships: [],
+    });
+    (prisma.restaurant.findUnique as any).mockResolvedValueOnce({
+      id: '11111111-1111-4111-8111-111111111111', slug: 'xyz-hotel',
+    });
+    const res = await request(app)
+      .patch('/api/v1/super-admin/restaurants/11111111-1111-4111-8111-111111111111')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ slug: 'xyzhotel' });
+    expect(res.status).toBe(409);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects an occupied or reserved restaurant URL', async () => {
+    (prisma.user.findUnique as any).mockResolvedValue({
+      id: 'sa-uuid', platformRole: PlatformRole.SUPER_ADMIN, status: 'ACTIVE', memberships: [],
+    });
+    (prisma.restaurant.findUnique as any)
+      .mockResolvedValueOnce({ id: '11111111-1111-4111-8111-111111111111', slug: 'xyz-hotel' })
+      .mockResolvedValueOnce({ id: 'another-restaurant', slug: 'xyzhotel' });
+    const endpoint = '/api/v1/super-admin/restaurants/11111111-1111-4111-8111-111111111111';
+    const taken = await request(app).patch(endpoint).set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ slug: 'xyzhotel', confirmSlugChange: true });
+    const reserved = await request(app).patch(endpoint).set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ slug: 'admin', confirmSlugChange: true });
+    expect(taken.status).toBe(409);
+    expect(reserved.status).toBe(400);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('updates and audits a confirmed restaurant URL change', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    (prisma.user.findUnique as any).mockResolvedValueOnce({
+      id: 'sa-uuid', platformRole: PlatformRole.SUPER_ADMIN, status: 'ACTIVE', memberships: [],
+    });
+    (prisma.restaurant.findUnique as any)
+      .mockResolvedValueOnce({ id, slug: 'xyz-hotel', status: 'ACTIVE', accountStatus: 'ACTIVE', branches: [], memberships: [], subscriptions: [] })
+      .mockResolvedValueOnce(null);
+    const tx = {
+      restaurant: { update: vi.fn().mockResolvedValue({ id, publicId: 'SR003', slug: 'xyzhotel', status: 'ACTIVE', accountStatus: 'ACTIVE' }) },
+      auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit-slug' }) },
+    };
+    (prisma.$transaction as any).mockImplementationOnce(async (cb: any) => cb(tx));
+    const res = await request(app)
+      .patch(`/api/v1/super-admin/restaurants/${id}`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ slug: 'xyzhotel', confirmSlugChange: true });
+    expect(res.status).toBe(200);
+    expect(res.body.data.slug).toBe('xyzhotel');
+    expect(tx.restaurant.update).toHaveBeenCalledWith({ where: { id }, data: { slug: 'xyzhotel' } });
+    expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ metadata: expect.objectContaining({ previousSlug: 'xyz-hotel', newSlug: 'xyzhotel' }) }),
+    }));
+  });
+
   it('updates restaurant profile, branch city, owner details, and accountStatus atomically', async () => {
     const rstUuid = '11111111-1111-4111-8111-111111111111';
     const branchUuid = '22222222-2222-4222-8222-222222222222';

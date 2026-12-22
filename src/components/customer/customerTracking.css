@@ -1,0 +1,71 @@
+.tracking-view { max-width: 560px; margin: 0 auto; color: #17212b; display: grid; gap: 12px; }
+.tracking-header { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tracking-title { flex: 1; min-width: 0; }
+.tracking-title h1 { font-size: 18px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.tracking-title p { color: #64748b; font-size: 13px; margin-top: 2px; }
+.tracking-sound, .tracking-add, .tracking-empty button { min-height: 44px; border: 1px solid #dce5e4; border-radius: 10px; background: white; cursor: pointer; }
+.tracking-sound { width: 44px; display: grid; place-items: center; color: #007a5e; flex-shrink: 0; }
+.tracking-add { color: #007a5e; font-size: 13px; font-weight: 700; padding: 0 12px; white-space: nowrap; }
+.tracking-selector { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #64748b; }
+.tracking-selector select { min-height: 44px; flex: 1; border: 1px solid #e8ecf0; border-radius: 10px; background: white; color: #17212b; padding: 0 10px; }
+.tracking-progress { padding: 8px 14px; border: 1px solid #e8ecf0; border-radius: 14px; background: #fff; }
+.tracking-progress ol { list-style: none; margin: 0; padding: 0; }
+.tracking-step { position: relative; display: flex; align-items: center; gap: 12px; min-height: 44px; color: #64748b; }
+.tracking-step:not(:last-child)::after { content: ''; position: absolute; z-index: 0; left: 11px; top: 33px; height: 22px; width: 2px; background: #e8ecf0; transition: background-color 300ms ease; }
+.tracking-step.is-complete:not(:last-child)::after { background: #007a5e; }
+.tracking-marker { z-index: 1; width: 24px; height: 24px; border: 1.5px solid #cbd5e1; border-radius: 50%; display: grid; place-items: center; flex: none; background: white; color: #94a3b8; }
+.is-complete .tracking-marker { background: #007a5e; color: white; border-color: #007a5e; }
+.is-current .tracking-marker { color: #007a5e; border-color: #007a5e; box-shadow: 0 0 0 4px #e1f3ed; }
+.is-complete .tracking-step-label, .is-current .tracking-step-label { color: #17212b; font-weight: 650; }
+.tracking-step-label { font-size: 14px; flex: 1; min-width: 0; }
+.tracking-time { color: #64748b; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tracking-bill { min-height: 54px; width: 100%; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 14px; background: white; border: 1px solid #e8ecf0; border-radius: 14px; cursor: pointer; }
+.tracking-bill strong, .tracking-bill small { display: block; }
+.tracking-bill strong { font-size: 14px; color: #17212b; }
+.tracking-bill small { color: #64748b; font-size: 12px; margin-top: 2px; }
+.tracking-dialog { position: fixed; inset: auto 0 0; margin: auto; width: min(100%, 560px); max-width: none; max-height: min(85dvh, 720px); padding: 0; border: 0; border-radius: 20px 20px 0 0; background: white; color: #17212b; overflow: hidden; }
+.tracking-dialog::backdrop { background: #0f172a80; }
+.tracking-sheet { overflow-y: auto; max-height: min(85dvh, 720px); padding: 8px 20px calc(20px + env(safe-area-inset-bottom, 0px)); overscroll-behavior: contain; }
+.tracking-sheet-handle { width: 36px; height: 4px; border-radius: 8px; background: #cbd5e1; margin: 0 auto 4px; }
+.tracking-sheet header { display: flex; align-items: center; justify-content: space-between; }
+.tracking-sheet h2 { font-size: 18px; font-weight: 700; }
+.tracking-sheet header button { min-width: 44px; min-height: 44px; display: grid; place-items: center; cursor: pointer; }
+.tracking-payment { font-size: 13px; color: #64748b; margin: 0 0 12px; }
+.tracking-sheet ul { list-style: none; margin: 0; padding: 0; }
+.tracking-sheet li, .tracking-totals div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; font-size: 14px; }
+.tracking-sheet li { border-bottom: 1px solid #e8ecf0; }
+.tracking-item { display: flex; align-items: flex-start; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.tracking-item strong { font-weight: 600; }
+.tracking-item small { display: block; color: #64748b; margin-top: 4px; }
+.tracking-totals { margin-top: 8px; color: #64748b; }
+.tracking-totals dd { text-align: right; color: #17212b; }
+.tracking-total { border-top: 1px solid #e8ecf0; font-weight: 700; color: #17212b; }
+.tracking-cancelled { padding: 14px 0; }
+.tracking-cancelled h2 { font-size: 16px; font-weight: 700; }
+.tracking-cancelled p, .tracking-error { color: #64748b; font-size: 13px; margin-top: 6px; }
+.tracking-error button { color: #007a5e; text-decoration: underline; }
+.tracking-empty { max-width: 560px; margin: 0 auto; padding: 24px; text-align: center; color: #64748b; }
+.tracking-empty svg { margin: auto; }
+.tracking-empty h1 { font-size: 18px; font-weight: 700; color: #17212b; margin-top: 12px; }
+.tracking-empty p { margin: 8px 0 16px; }
+.tracking-empty button { color: #007a5e; padding: 0 16px; }
+@media (prefers-reduced-motion: reduce) { .tracking-step::after { transition: none !important; } }
+@media (max-height: 620px) { .tracking-view { gap: 8px; } .tracking-progress { padding-block: 4px; } .tracking-step { min-height: 40px; } .tracking-step:not(:last-child)::after { top: 31px; height: 18px; } }
+
+/* Compact status icons keep the tracking page readable on short screens. */
+.tracking-view { gap: 10px; }
+.tracking-progress { border-radius: 12px; padding: 4px 14px; }
+.tracking-step { min-height: 45px; }
+.tracking-marker { width: 32px; height: 32px; color: #8a99a8; border-color: #e8ecf0; background: #f7f8fa; transition: color 240ms ease, background-color 240ms ease, border-color 240ms ease, box-shadow 240ms ease; }
+.tracking-step:not(:last-child)::after { left: 15px; top: 37px; height: 17px; }
+.is-complete .tracking-marker { color: #007a5e; background: #eaf5f0; border-color: #d3eadf; }
+.is-current .tracking-marker { color: #fff; background: #007a5e; border-color: #007a5e; box-shadow: 0 0 0 4px #e8f5ef; }
+.tracking-step-label { transition: color 240ms ease; }
+@media (prefers-reduced-motion: no-preference) {
+  .tracking-view { animation: tracking-enter 260ms ease-out both; }
+  .tracking-step.is-current .tracking-marker { animation: tracking-current 420ms cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes tracking-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes tracking-current { from { transform: scale(.88); } to { transform: scale(1); } }
+}
+@media (prefers-reduced-motion: reduce) { .tracking-marker, .tracking-step-label { transition: none; } }
+@media (max-height: 620px) { .tracking-view { gap: 8px; } .tracking-step { min-height: 40px; } .tracking-step:not(:last-child)::after { top: 34px; height: 13px; } }
