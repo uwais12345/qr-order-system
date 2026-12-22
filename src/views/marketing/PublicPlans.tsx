@@ -142,6 +142,11 @@ export function rates(plan: PublicPlanDto) {
   ].filter(Boolean).join(' · ');
 }
 
+// Older saved listings may contain numbering entered by an administrator.
+export function featureLabel(feature: string) {
+  return feature.trim().replace(/^(?:(?:\d+[.)]|[•✓✔])\s+)+/, '').trim();
+}
+
 export function PublicPlans({ compact = false, onSelect, selected }: {
   compact?: boolean;
   onSelect?: (code: string) => void;
@@ -160,7 +165,10 @@ export function PublicPlans({ compact = false, onSelect, selected }: {
   return <div className={compact ? 'public-plans compact' : 'public-plans'}>
     {plans.map(plan => {
       const features = plan.displayFeatures ?? plan.features;
-      const list = <ul>{features.map(feature => <li key={feature}>{compact && <Check size={15} aria-hidden />}{feature}</li>)}</ul>;
+      const labels = [...new Set(features.map(featureLabel).filter(Boolean))];
+      const list = <ul className="plan-features">{labels.map(feature => <li key={feature}>
+        <Check size={16} strokeWidth={2.5} aria-hidden="true" /><span>{feature}</span>
+      </li>)}</ul>;
       return <div className="public-plan" key={plan.code} data-selected={plan.code === selected}>
         <strong>{plan.name}</strong>
         <AnimatePresence mode="wait" initial={false}>
@@ -181,7 +189,7 @@ export function PublicPlans({ compact = false, onSelect, selected }: {
           </motion.div>
         </AnimatePresence>
         {plan.description && <div>{plan.description}</div>}
-        {features.length > 0 && (compact ? <details><summary>Included features and limits</summary>{list}</details> : list)}
+        {labels.length > 0 && (compact ? <details><summary>Included features and limits</summary>{list}</details> : list)}
         {onSelect && <button type="button" aria-pressed={compact ? plan.code === selected : undefined}
           onClick={() => onSelect(plan.code)} aria-label={(compact ? 'Select ' : 'Book a demo for ') + plan.name}>
           {compact ? plan.code === selected ? 'Selected' : 'Select plan' : 'Book a demo'}
