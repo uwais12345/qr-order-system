@@ -13,8 +13,13 @@ const app = createApp();
 const server = http.createServer(app);
 const io = initRealtime(server);
 
-server.listen(env.PORT, () => {
-  logger.info(`🚀 ServeQR Backend + Socket.IO running on http://localhost:${env.PORT}${env.API_PREFIX}`);
+server.on('error', (error) => {
+  logger.error({ err: error, port: env.PORT }, 'HTTP server failed to bind');
+  process.exit(1);
+});
+
+server.listen({ port: env.PORT, host: '0.0.0.0' }, () => {
+  logger.info({ port: env.PORT, host: '0.0.0.0' }, 'ServeQR HTTP server listening');
 });
 
 const stopSubscriptionScheduler = startSubscriptionScheduler();
