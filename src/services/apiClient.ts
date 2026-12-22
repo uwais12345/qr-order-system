@@ -1285,21 +1285,28 @@ export const serveqrApi = {
   },
 
   saas: {
-    getPublicPlans: () =>
-      requestJson<PublicPlanCatalogDto>('/public/plans', {
+    getPublicPlans: (options?: { signal?: AbortSignal }) => {
+      const timeoutSignal = AbortSignal.timeout(90000);
+      const signal =
+        options?.signal && typeof AbortSignal.any === 'function'
+          ? AbortSignal.any([options.signal, timeoutSignal])
+          : options?.signal ?? timeoutSignal;
+      return requestJson<PublicPlanCatalogDto>('/public/plans', {
         authMode: 'none',
         cache: 'no-store',
         // Render Free can take up to a minute to wake up before responding.
-        signal: AbortSignal.timeout(90000),
-      }),
+        signal,
+      });
+    },
     submitDemoRequest: (payload: DemoRequestPayload) =>
       requestJson<{ referenceCode: string; status: string; createdAt: string; duplicate?: boolean }>(
         '/public/demo-requests',
         { method: 'POST', authMode: 'none', body: JSON.stringify(payload) }
       ),
-    getSubscriptionAccess: (restaurantId: string) =>
+    getSubscriptionAccess: (restaurantId: string, options?: { signal?: AbortSignal }) =>
       requestJson<SubscriptionAccessDto>(
-        `/restaurants/${encodeURIComponent(restaurantId)}/subscription-access`
+        `/restaurants/${encodeURIComponent(restaurantId)}/subscription-access`,
+        options?.signal ? { signal: options.signal } : {}
       ),
     listDemoRequests: (query: { status?: DemoRequestStatus; search?: string; page?: number; pageSize?: number } = {}) => {
       const params = new URLSearchParams();
