@@ -1,4 +1,4 @@
-import { PublicListingSettings } from './PublicListingSettings';
+import { PlanCatalogManager } from './PlanCatalogManager';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Bar,
@@ -474,26 +474,39 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
           {/* Plans Header + Monthly Collected Trend */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
             <div className="lg:col-span-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-sm font-bold text-[#172B4D]">
-                  Monthly Subscription Plans
-                </h3>
-                {backendMode && !billingApiUnavailable && (
-                  <button
-                    type="button"
-                    onClick={() => setShowCreatePlanModal(true)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#087F5B] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Create Plan
-                  </button>
-                )}
-              </div>
+              {backendMode && !billingApiUnavailable && adminOverview ? (
+                <PlanCatalogManager
+                  plans={adminOverview.plans}
+                  billingView={billingView}
+                  onReload={async () => {
+                    await loadBillingOverview();
+                    await refreshFromBackend();
+                  }}
+                />
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-display text-sm font-bold text-[#172B4D]">
+                      Monthly Subscription Plans
+                    </h3>
+                    {backendMode && !billingApiUnavailable && (
+                      <button
+                        type="button"
+                        onClick={() => setShowCreatePlanModal(true)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#087F5B] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Create Plan
+                      </button>
+                    )}
+                  </div>
 
-              {backendMode ? (
-                adminOverview ? <PublicListingSettings plans={adminOverview.plans} reload={loadBillingOverview} cycle={billingView} /> :
-                  <p role="status" className="text-xs text-slate-600">{overviewLoading ? 'Loading plans…' : 'Plan catalogue unavailable.'}</p>
-              ) : <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
+                  {backendMode ? (
+                    <p role="status" className="text-xs text-slate-600">
+                      {overviewLoading ? 'Loading plans…' : 'Plan catalogue unavailable.'}
+                    </p>
+                  ) : (
+                    <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="font-display text-lg font-bold text-[#172B4D]">
@@ -535,7 +548,10 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                     {proActiveCount} tenant{proActiveCount === 1 ? '' : 's'}
                   </span>
                 </div>
-              </article>}
+              </article>
+                  )}
+                </>
+              )}
             </div>
 
             <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">

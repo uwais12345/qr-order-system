@@ -508,6 +508,10 @@ export const serveqrApi = {
         method: 'PATCH',
         body: JSON.stringify(payload),
       }).then(notifyPlanChange),
+    deletePlan: (planId: string) =>
+      requestJson<{ deleted: boolean; code: string; name: string }>(`/super-admin/plans/${encodeURIComponent(planId)}`, {
+        method: 'DELETE',
+      }).then(notifyPlanChange),
     assignSubscription: (restaurantId: string, payload: Record<string, unknown>) =>
       requestJson<any>(`/super-admin/restaurants/${restaurantId}/subscriptions`, {
         method: 'POST',
@@ -1093,8 +1097,11 @@ export const serveqrApi = {
       name: string;
       code: string;
       price: number;
+      annualPrice?: number;
       billingPeriod?: 'MONTHLY' | 'ANNUAL';
+      status?: 'ACTIVE' | 'INACTIVE';
       featureConfig?: Record<string, unknown>;
+      publicListing?: { visible: boolean; description: string; features: string[] };
     }) =>
       requestJson<any>('/billing/admin/plans', {
         method: 'POST',
@@ -1279,7 +1286,12 @@ export const serveqrApi = {
 
   saas: {
     getPublicPlans: () =>
-      requestJson<PublicPlanCatalogDto>('/public/plans', { authMode: 'none', cache: 'no-store', signal: AbortSignal.timeout(10000) }),
+      requestJson<PublicPlanCatalogDto>('/public/plans', {
+        authMode: 'none',
+        cache: 'no-store',
+        // Render Free can take up to a minute to wake up before responding.
+        signal: AbortSignal.timeout(90000),
+      }),
     submitDemoRequest: (payload: DemoRequestPayload) =>
       requestJson<{ referenceCode: string; status: string; createdAt: string; duplicate?: boolean }>(
         '/public/demo-requests',

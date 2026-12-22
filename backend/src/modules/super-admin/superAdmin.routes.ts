@@ -23,6 +23,7 @@ import {
   assignSubscriptionHandler,
   createPlanHandler,
   createRestaurantHandler,
+  deletePlanHandler,
   getDashboardHandler,
   getPlatformSettingsHandler,
   getRestaurantHandler,
@@ -99,6 +100,11 @@ router.patch(
   '/plans/:planId',
   validateRequest({ params: planParams, body: updatePlanSchema }),
   updatePlanHandler
+);
+router.delete(
+  '/plans/:planId',
+  validateRequest({ params: planParams }),
+  deletePlanHandler
 );
 
 router.post(

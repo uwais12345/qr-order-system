@@ -31,33 +31,77 @@ function validCatalogue(data: PublicPlanCatalogDto) {
 }
 
 // One in-memory catalogue per marketing site. Never use tenant or demo store prices.
+const RETRY_DELAYS_MS = [2000, 5000] as const;
+
 export function PublicPlansProvider({ children }: { children: ReactNode }) {
   // A marketing-only build can read the public catalogue when its API URL is configured.
   const catalogueAvailable = !marketingOnly || resolveBackendOrigin() !== null;
   const [catalogue, set] = useState<Catalogue>({ status: catalogueAvailable ? 'loading' : 'unavailable', plans: [] });
   const fetching = useRef(false);
   const invalidated = useRef(false);
-  const refresh = useCallback(async () => {
-    if (!catalogueAvailable || fetching.current) return;
+  const hasLoadedPlans = useRef(false);
+  const retryAttempt = useRef(0);
+  const retryTimer = useRef<number | undefined>(undefined);
+  const mounted = useRef(true);
+
+  const clearRetryTimer = useCallback(() => {
+    if (retryTimer.current !== undefined) {
+      window.clearTimeout(retryTimer.current);
+      retryTimer.current = undefined;
+    }
+  }, []);
+
+  const refresh = useCallback(async (options?: { manual?: boolean }) => {
+    if (!catalogueAvailable) return;
+    if (options?.manual) {
+      retryAttempt.current = 0;
+      clearRetryTimer();
+    }
+    if (fetching.current) {
+      invalidated.current = true;
+      return;
+    }
     fetching.current = true;
+    clearRetryTimer();
     set(prev => prev.status === 'error' ? { status: 'loading', plans: [] } : prev);
     try {
       const data = await serveqrApi.saas.getPublicPlans();
       if (!validCatalogue(data)) throw new Error('Invalid plan catalogue');
-      set({ status: 'ready', plans: data.plans, trialDays: data.trialDays });
+      hasLoadedPlans.current = data.plans.length > 0;
+      retryAttempt.current = 0;
+      if (mounted.current) {
+        set({ status: 'ready', plans: data.plans, trialDays: data.trialDays });
+      }
     } catch {
-      set({ status: 'error', plans: [] });
+      if (mounted.current) {
+        if (hasLoadedPlans.current) {
+          // Keep previously loaded live plans visible if a background refresh transiently fails.
+          set(prev => prev.status === 'ready' && prev.plans.length > 0 ? prev : { status: 'error', plans: [] });
+        } else {
+          set({ status: 'error', plans: [] });
+          if (retryAttempt.current < RETRY_DELAYS_MS.length) {
+            const delay = RETRY_DELAYS_MS[retryAttempt.current++];
+            retryTimer.current = window.setTimeout(() => {
+              retryTimer.current = undefined;
+              if (mounted.current && !document.hidden) void refresh();
+            }, delay);
+          }
+        }
+      }
     } finally {
       fetching.current = false;
-      if (invalidated.current) {
+      if (mounted.current && invalidated.current) {
         invalidated.current = false;
         void refresh();
       }
     }
-  }, [catalogueAvailable]);
+  }, [catalogueAvailable, clearRetryTimer]);
+
   useEffect(() => {
     if (!catalogueAvailable) return;
+    mounted.current = true;
     const check = () => { if (!document.hidden) void refresh(); };
+    const onPageShow = () => { void refresh(); };
     const timer = window.setInterval(check, 30000);
     let channel: BroadcastChannel | undefined;
     try {
@@ -71,15 +115,24 @@ export function PublicPlansProvider({ children }: { children: ReactNode }) {
     }
     document.addEventListener('visibilitychange', check);
     window.addEventListener('focus', check);
+    window.addEventListener('pageshow', onPageShow);
     void refresh();
     return () => {
+      mounted.current = false;
+      clearRetryTimer();
       window.clearInterval(timer);
       channel?.close();
       document.removeEventListener('visibilitychange', check);
       window.removeEventListener('focus', check);
+      window.removeEventListener('pageshow', onPageShow);
     };
-  }, [catalogueAvailable, refresh]);
-  return <Context.Provider value={{ ...catalogue, refresh }}>{children}</Context.Provider>;
+  }, [catalogueAvailable, clearRetryTimer, refresh]);
+
+  const manualRefresh = useCallback(() => {
+    void refresh({ manual: true });
+  }, [refresh]);
+
+  return <Context.Provider value={{ ...catalogue, refresh: manualRefresh }}>{children}</Context.Provider>;
 }
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });

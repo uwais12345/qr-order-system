@@ -15,6 +15,7 @@ import {
 import {
   assignSubscriptionHandler,
   createPlanHandler,
+  deletePlanHandler,
   updatePlanHandler,
 } from '../super-admin/superAdmin.controller.js';
 import {
@@ -103,6 +104,11 @@ adminBillingRouter.patch(
   '/plans/:planId',
   validateRequest({ params: planParams, body: updatePlanSchema }),
   updatePlanHandler
+);
+adminBillingRouter.delete(
+  '/plans/:planId',
+  validateRequest({ params: planParams }),
+  deletePlanHandler
 );
 adminBillingRouter.post(
   '/restaurants/:restaurantId/subscription',

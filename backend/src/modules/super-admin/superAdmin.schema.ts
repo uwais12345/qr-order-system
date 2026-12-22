@@ -100,6 +100,7 @@ export const verifyOnboardingEmailOtpSchema = z.object({
 });
 
 export const createPlanSchema = z.object({
+  publicListing: listingSchema.optional(),
   name: z.string().min(2).max(60),
   code: z
     .string()
@@ -107,8 +108,10 @@ export const createPlanSchema = z.object({
     .max(40)
     .regex(/^[A-Z0-9_]+$/, 'Plan code must be uppercase alphanumeric with underscores'),
   price: z.number().nonnegative('Price cannot be negative'),
+  annualPrice: z.number().nonnegative('Annual price cannot be negative').optional(),
   billingPeriod: z.enum(['MONTHLY', 'ANNUAL']).default('MONTHLY'),
   featureConfig: z.record(z.string(), z.unknown()).optional(),
+  status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
 });
 
 export const updatePlanSchema = z.object({

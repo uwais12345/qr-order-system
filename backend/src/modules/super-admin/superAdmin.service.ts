@@ -974,14 +974,22 @@ export class SuperAdminService {
     }
 
     const plan = await prisma.$transaction(async (tx) => {
+      const mergedFeatureConfig = {
+        ...(input.featureConfig ?? {}),
+        ...(input.publicListing ? { publicListing: input.publicListing } : {}),
+      };
       const created = await tx.subscriptionPlan.create({
         data: {
           name: input.name,
           code: input.code,
           price: input.price,
-          annualPrice: input.price * 10,
+          annualPrice: input.annualPrice ?? input.price * 10,
           billingPeriod: input.billingPeriod,
-          featureConfig: (input.featureConfig ?? {}) as Prisma.InputJsonValue,
+          status: input.status ?? 'ACTIVE',
+          featureConfig: mergedFeatureConfig as Prisma.InputJsonValue,
+        },
+        include: {
+          _count: { select: { subscriptions: true } },
         },
       });
 
@@ -996,6 +1004,39 @@ export class SuperAdminService {
       return created;
     });
     return serializeSuperAdminPlan(plan);
+  }
+
+  async deletePlan(planIdentifier: string, actorUserId: string) {
+    const trimmed = planIdentifier.trim();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
+    const existing = await prisma.subscriptionPlan.findUnique({
+      where: isUuid ? { id: trimmed } : { code: trimmed.toUpperCase() },
+      include: { _count: { select: { subscriptions: true } } },
+    });
+    if (!existing) {
+      throw new NotFoundError('Subscription plan not found');
+    }
+    if (existing.code === 'FREE_TRIAL') {
+      throw new ConflictError('The system FREE_TRIAL plan cannot be deleted.');
+    }
+    if (existing._count.subscriptions > 0) {
+      throw new ConflictError(
+        `Cannot delete "${existing.name}" because ${existing._count.subscriptions} restaurant subscription(s) reference it. Set it to Inactive instead.`
+      );
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.subscriptionPlan.delete({ where: { id: existing.id } });
+      await recordAuditLog(tx, {
+        actorUserId,
+        action: 'SUBSCRIPTION_PLAN_DELETED',
+        entityType: 'SubscriptionPlan',
+        entityId: existing.id,
+        metadata: { code: existing.code, name: existing.name },
+      });
+    });
+
+    return { deleted: true, code: existing.code, name: existing.name };
   }
 
   async updatePlan(planIdentifier: string, input: UpdatePlanInput, actorUserId: string) {
