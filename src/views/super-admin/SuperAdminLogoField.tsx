@@ -63,7 +63,7 @@ export const SuperAdminLogoField: React.FC<SuperAdminLogoFieldProps> = ({
             size="lg"
           />
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-[#172B4D]">Restaurant Logo</p>
+            <p className="text-xs font-semibold text-[#161412]">Restaurant Logo</p>
             <p className="text-[11px] text-slate-500">
               PNG, JPG, WebP, or SVG (max 5 MB). Optional—falls back to monogram if blank.
             </p>
@@ -84,7 +84,7 @@ export const SuperAdminLogoField: React.FC<SuperAdminLogoFieldProps> = ({
             type="button"
             disabled={disabled || uploading}
             onClick={() => inputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-semibold text-[#172B4D] bg-white border border-slate-300 hover:bg-slate-100 disabled:control-muted rounded-lg cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-semibold text-[#161412] bg-white border border-slate-300 hover:bg-slate-100 disabled:control-muted rounded-lg cursor-pointer"
           >
             {uploading ? (
               <>

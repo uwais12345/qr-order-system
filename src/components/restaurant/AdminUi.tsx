@@ -24,6 +24,72 @@ export const ADMIN_BTN_DANGER =
 export const ADMIN_TABLE_HEAD =
   'bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#161412]';
 
+/** Grid-ruled data table used across the admin portals (column dividers + bordered cells). */
+export const ADMIN_TABLE =
+  'w-full text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0';
+
+export const ADMIN_TABLE_BODY = 'divide-y divide-slate-400/80';
+
+interface AdminStatCardProps {
+  label: string;
+  value: React.ReactNode;
+  icon?: React.ComponentType<{ className?: string }>;
+  /** Dark highlight variant used for the headline revenue metric. */
+  highlight?: boolean;
+  hint?: React.ReactNode;
+  className?: string;
+}
+
+/** KPI tile matching the Restaurant Admin dashboard metric cards. */
+export const AdminStatCard: React.FC<AdminStatCardProps> = ({
+  label,
+  value,
+  icon: Icon,
+  highlight = false,
+  hint,
+  className,
+}) => (
+  <div
+    className={`rounded-xl p-4 min-w-0 border transition-all shadow-[0_1px_3px_rgba(15,23,42,0.06)] ${
+      highlight
+        ? 'bg-[#141414] border-[#262626] text-white'
+        : 'bg-white border-slate-300/90 hover:border-slate-400 text-[#161412]'
+    } ${className ?? ''}`}
+  >
+    <div className="flex items-center justify-between gap-2">
+      <p
+        className={`text-[11px] font-semibold uppercase tracking-wider leading-tight truncate ${
+          highlight ? 'text-slate-300' : 'text-slate-500'
+        }`}
+        title={label}
+      >
+        {label}
+      </p>
+      {Icon && (
+        <span
+          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+            highlight ? 'bg-[#087F5B] text-white' : 'bg-slate-100 text-[#161412]'
+          }`}
+        >
+          <Icon className="w-3.5 h-3.5" />
+        </span>
+      )}
+    </div>
+    <p
+      className={`mt-2.5 font-display text-2xl font-bold tabular-nums truncate ${
+        highlight ? 'text-white' : 'text-[#161412]'
+      }`}
+    >
+      {value}
+    </p>
+    {hint && (
+      <p className={`mt-1 text-[11px] truncate ${highlight ? 'text-slate-400' : 'text-slate-500'}`}>
+        {hint}
+      </p>
+    )}
+  </div>
+);
+
 interface AdminPageHeaderProps {
   title: string;
   subtitle?: string;
