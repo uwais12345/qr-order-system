@@ -865,11 +865,6 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [backendMode]);
 
-  useEffect(() => {
-    if (!backendMode) return;
-    void refreshDemoQrs();
-  }, [backendMode, refreshDemoQrs]);
-
   const refreshFromBackend = useCallback(async () => {
     if (!backendMode) return;
     const accessToken = tokenStore.getStaffAccessToken();

@@ -10,6 +10,7 @@ import {
   type PublicPlansCatalogueState,
 } from './publicPlansSync';
 import './publicPlans.css';
+import { formatPublicPlanText } from './publicPlanText';
 
 type Catalogue = PublicPlansCatalogueState;
 const Context = createContext<(Catalogue & { refresh: () => void }) | null>(null);
@@ -79,11 +80,6 @@ export function rates(plan: PublicPlanDto) {
   ].filter(Boolean).join(' · ');
 }
 
-// Older saved listings may contain numbering entered by an administrator.
-export function featureLabel(feature: string) {
-  return feature.trim().replace(/^(?:(?:\d+[.)]|[•✓✔])\s+)+/, '').trim();
-}
-
 export function PublicPlans({ compact = false, onSelect, selected }: {
   compact?: boolean;
   onSelect?: (code: string) => void;
@@ -102,7 +98,8 @@ export function PublicPlans({ compact = false, onSelect, selected }: {
   return <div className={compact ? 'public-plans compact' : 'public-plans'}>
     {plans.map(plan => {
       const features = plan.displayFeatures ?? plan.features;
-      const labels = [...new Set(features.map(featureLabel).filter(Boolean))];
+      const labels = [...new Set(features.map(formatPublicPlanText).filter(Boolean))];
+      const description = formatPublicPlanText(plan.description);
       const list = <ul className="plan-features">{labels.map(feature => <li key={feature}>
         <Check size={16} strokeWidth={2.5} aria-hidden="true" /><span>{feature}</span>
       </li>)}</ul>;
@@ -125,7 +122,7 @@ export function PublicPlans({ compact = false, onSelect, selected }: {
             </>}
           </motion.div>
         </AnimatePresence>
-        {plan.description && <div>{plan.description}</div>}
+        {description && <div>{description}</div>}
         {labels.length > 0 && (compact ? <details><summary>Included features and limits</summary>{list}</details> : list)}
         {onSelect && <button type="button" aria-pressed={compact ? plan.code === selected : undefined}
           onClick={() => onSelect(plan.code)} aria-label={(compact ? 'Select ' : 'Book a demo for ') + plan.name}>

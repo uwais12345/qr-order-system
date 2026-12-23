@@ -8,6 +8,19 @@ const env = {
 };
 const request = (url, method = 'GET', config = env) => worker.fetch(new Request(url, { method }), config);
 
+test('precache HTML is served without redirects and stays off tenant hosts', async () => {
+  const assets = { fetch: async req => new Response(new URL(req.url).pathname) };
+  for (const [path, assetPath] of [['/offline.html', '/offline'], ['/index.html', '/']]) {
+    const response = await request('https://buffetqr.in' + path, 'GET', { ...env, ASSETS: assets });
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), assetPath);
+    const tenant = await request('https://xyz-hotel.buffetqr.in' + path, 'GET', { ...env, FULL_APP_ENABLED: 'true' });
+    assert.equal(tenant.status, 404);
+  }
+  assert.equal((await request('https://buffetqr.in/offline')).status, 200);
+  assert.equal((await request('https://xyz-hotel.buffetqr.in/offline', 'GET', { ...env, FULL_APP_ENABLED: 'true' })).status, 404);
+});
+
 test('product tour serves byte ranges and HEAD requests without allowing arbitrary media paths', async () => {
   let forwarded;
   const assets = { fetch: async req => {
