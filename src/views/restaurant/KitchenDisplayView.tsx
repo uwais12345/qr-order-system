@@ -9,6 +9,8 @@ import {
   MicOff,
   Minimize2,
   Plus,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { useNotification } from '../../components/common/NotificationProvider';
@@ -19,6 +21,8 @@ import { useKdsVoiceControl } from '../../hooks/useKdsVoiceControl';
 import { FoodImage } from '../../components/FoodImage';
 import { VegIndicator } from '../../components/StatusText';
 import { CancelOrderModal } from '../../components/orders/CancelOrderModal';
+import { useOrderActionGuard } from '../../hooks/useOrderActionGuard';
+import { playOrderUpdateChime, unlockOrderAudioContext } from '../../services/orderNotificationSound';
 
 interface KitchenDisplayViewProps {
   restaurant: Restaurant;
@@ -92,7 +96,11 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
   const {
     state,
     updateOrderStatus,
+    activeQueueTruncated,
   } = useServeQR();
+  const { run: transitionOrder, pendingIds } = useOrderActionGuard(updateOrderStatus);
+  const [kitchenSoundEnabled, setKitchenSoundEnabled] = useState(false);
+  const soundBaseline = useRef<{ restaurantId: string; seen: Set<string>; latestCreatedAt: string } | null>(null);
   const [sampleOrders, setSampleOrders] = useState<Order[]>([]);
   const [sampleSeq, setSampleSeq] = useState(1);
   const [mobileTab, setMobileTab] = useState<OrderStatus>('Pending');
@@ -134,6 +142,52 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
   const liveOrders = scopeOrdersByRestaurant(state.orders, restaurant.id);
   const orders = useMemo(() => [...liveOrders, ...sampleOrders], [liveOrders, sampleOrders]);
 
+  const toggleKitchenSound = () => {
+    if (kitchenSoundEnabled) {
+      soundBaseline.current = null;
+      setKitchenSoundEnabled(false);
+      return;
+    }
+    // Browsers require a user gesture before they allow audio playback.
+    unlockOrderAudioContext();
+    soundBaseline.current = {
+      restaurantId: restaurant.id,
+      seen: new Set(liveOrders.map((order) => order.id)),
+      latestCreatedAt: liveOrders.reduce((latest, order) => order.createdAt > latest ? order.createdAt : latest, ''),
+    };
+    setKitchenSoundEnabled(true);
+  };
+
+  useEffect(() => {
+    if (!kitchenSoundEnabled) return;
+    const scoped = scopeOrdersByRestaurant(state.orders, restaurant.id);
+    if (!soundBaseline.current || soundBaseline.current.restaurantId !== restaurant.id) {
+      soundBaseline.current = {
+        restaurantId: restaurant.id,
+        seen: new Set(scoped.map((order) => order.id)),
+        latestCreatedAt: scoped.reduce((latest, order) => order.createdAt > latest ? order.createdAt : latest, ''),
+      };
+      return;
+    }
+    const baseline = soundBaseline.current;
+    const { seen } = baseline;
+    const previousLatest = baseline.latestCreatedAt;
+    for (const order of scoped) {
+      if (order.createdAt > baseline.latestCreatedAt) baseline.latestCreatedAt = order.createdAt;
+      if (seen.has(order.id)) continue;
+      seen.add(order.id);
+      if (order.createdAt >= previousLatest && (order.status === 'Pending' || order.status === 'Accepted')) {
+        void playOrderUpdateChime({ eventKey: `kitchen:${restaurant.id}:${order.id}`, muted: false });
+      }
+    }
+    // Keep the session memory bounded while the sound service also deduplicates recent events.
+    while (seen.size > 2000) {
+      const oldest = seen.values().next().value;
+      if (oldest === undefined) break;
+      seen.delete(oldest);
+    }
+  }, [kitchenSoundEnabled, restaurant.id, state.orders]);
+
   const handleKdsStatusUpdate = (
     orderId: string,
     nextStatus: OrderStatus,
@@ -150,7 +204,7 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
       );
       return Promise.resolve({ success: true as const });
     }
-    return updateOrderStatus(orderId, nextStatus, reason, options);
+    return transitionOrder(orderId, nextStatus, reason, options);
   };
   const activeKitchenCount = orders.filter((o) =>
     ['Pending', 'Accepted', 'Preparing', 'Ready'].includes(o.status)
@@ -200,6 +254,9 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
     };
 
     setSampleOrders((prev) => [...prev, sampleOrder]);
+    if (kitchenSoundEnabled) {
+      void playOrderUpdateChime({ eventKey: `kitchen:${restaurant.id}:${sampleOrder.id}`, muted: false });
+    }
     setSampleSeq((s) => s + 1);
   };
 
@@ -315,6 +372,7 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
             {col.status === 'Pending' && (
               <button
                 type="button"
+                disabled={pendingIds.has(order.id)}
                 onClick={() => setRejectTargetOrder(order)}
                 className="w-full min-h-[44px] px-3 py-2 text-xs font-semibold rounded-lg text-red-600 bg-white hover:bg-red-50 hover:text-red-800 border border-red-200 hover:border-red-600 cursor-pointer transition-colors"
               >
@@ -323,7 +381,8 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
             )}
             <button
               type="button"
-              onClick={() => handleKdsStatusUpdate(order.id, col.nextStatus)}
+              disabled={pendingIds.has(order.id)}
+              onClick={() => void handleKdsStatusUpdate(order.id, col.nextStatus)}
               className={`w-full min-h-[44px] px-3 py-2 text-xs font-bold rounded-lg cursor-pointer transition-colors active:scale-[0.98] ${col.primaryBtn}`}
             >
               {col.actionLabel}
@@ -364,6 +423,12 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
         )}
       </AnimatePresence>
 
+      {activeQueueTruncated && (
+        <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+          The kitchen queue is very large. Open Orders and load older orders to see additional tickets.
+        </p>
+      )}
+
       {/* Compact Workstation Header */}
       <div className="relative overflow-hidden bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 shrink-0">
         {isVoiceEnabled && (
@@ -391,6 +456,15 @@ export const KitchenDisplayView: React.FC<KitchenDisplayViewProps> = ({ restaura
 
         <div className="w-full min-w-0 sm:w-auto">
           <div className="flex w-full min-w-0 flex-wrap items-center justify-start gap-2 sm:justify-end">
+            <button
+              type="button"
+              onClick={toggleKitchenSound}
+              aria-pressed={kitchenSoundEnabled}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#161412] transition-colors hover:bg-slate-50"
+            >
+              {kitchenSoundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+              {kitchenSoundEnabled ? 'Order sound on' : 'Enable order sound'}
+            </button>
             <button
               type="button"
               onClick={handleAddSampleOrder}

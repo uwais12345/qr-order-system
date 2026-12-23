@@ -22,8 +22,33 @@ const TERMINAL_ORDER_STATUSES: OrderStatus[] = [
 
 export class OrderService {
   async listOrders(restaurantId: string, query: ListOrdersQuery) {
+    // Match the payment ledger used by offline settlement, including partial refunds
+    // and excluding excess captures. Scope the query to the authenticated restaurant.
+    const unpaidWhere = Prisma.sql`
+      WHERE o.restaurant_id = ${restaurantId}
+        AND o.status::text IN ('PENDING', 'ACCEPTED', 'PREPARING', 'READY', 'SERVED')
+        ${query.activeOnly && !query.status ? Prisma.sql`AND o.status::text IN ('PENDING', 'ACCEPTED', 'PREPARING', 'READY')` : Prisma.empty}
+        ${query.branchId ? Prisma.sql`AND o.branch_id = ${query.branchId}` : Prisma.empty}
+        ${query.tableId ? Prisma.sql`AND o.dining_table_id = ${query.tableId}` : Prisma.empty}
+        ${query.status ? Prisma.sql`AND o.status::text = ${query.status}` : Prisma.empty}
+        AND o.grand_total > COALESCE((
+          SELECT SUM(GREATEST(p.amount - p.refunded_amount, 0))
+          FROM payments p
+          WHERE p.order_id = o.id AND p.status::text = 'SUCCEEDED' AND NOT p.is_reconciliation_excess
+        ), 0)`;
+    const unpaidPage = query.unpaidOnly ? await prisma.$queryRaw<Array<{ id: string; total: bigint }>>(Prisma.sql`
+      SELECT o.id, COUNT(*) OVER () AS total
+      FROM customer_orders o
+      ${unpaidWhere}
+      ORDER BY ${query.activeOnly ? Prisma.sql`o.created_at ASC, o.id ASC` : Prisma.sql`o.created_at DESC, o.id DESC`}
+      LIMIT ${query.limit} OFFSET ${query.offset}
+    `) : null;
+    const emptyPageCount = unpaidPage && unpaidPage.length === 0 && query.offset > 0
+      ? await prisma.$queryRaw<Array<{ total: bigint }>>(Prisma.sql`SELECT COUNT(*) AS total FROM customer_orders o ${unpaidWhere}`)
+      : null;
     const where: Prisma.CustomerOrderWhereInput = {
       restaurantId,
+      ...(unpaidPage ? { id: { in: unpaidPage.map((row) => row.id) } } : {}),
       ...(query.branchId ? { branchId: query.branchId } : {}),
       ...(query.tableId ? { diningTableId: query.tableId } : {}),
       ...(query.status
@@ -37,8 +62,11 @@ export class OrderService {
       prisma.customerOrder.findMany({
         where,
         take: query.limit,
-        skip: query.offset,
-        orderBy: { createdAt: query.activeOnly ? 'asc' : 'desc' },
+        skip: unpaidPage ? 0 : query.offset,
+        orderBy: [
+          { createdAt: query.activeOnly ? 'asc' : 'desc' },
+          { id: query.activeOnly ? 'asc' : 'desc' },
+        ],
         include: {
           branch: { select: { id: true, name: true } },
           diningTable: { select: { id: true, tableCode: true, displayName: true } },
@@ -48,7 +76,7 @@ export class OrderService {
           statusHistory: { orderBy: { createdAt: 'asc' } },
         },
       }),
-      prisma.customerOrder.count({ where }),
+      unpaidPage ? Promise.resolve(Number(unpaidPage[0]?.total ?? emptyPageCount?.[0]?.total ?? 0)) : prisma.customerOrder.count({ where }),
     ]);
 
     return {
@@ -56,6 +84,7 @@ export class OrderService {
       total,
       limit: query.limit,
       offset: query.offset,
+      ...(query.unpaidOnly ? { filter: 'unpaid' } : {}),
     };
   }
 

@@ -24,7 +24,13 @@ export function useAssistant() {
 }
 
 export function MarketingAssistant({ children }: { children: ReactNode }) {
-  if (marketingOnly) return <AssistantContext.Provider value={() => window.location.assign('/contact')}>{children}</AssistantContext.Provider>;
+  if (marketingOnly) {
+    const open: Open = type => {
+      const intent = type === 'Contact sales' ? 'sales' : type === 'Book a demo' ? 'demo' : 'support';
+      window.location.assign('/contact?type=' + intent);
+    };
+    return <AssistantContext.Provider value={open}>{children}</AssistantContext.Provider>;
+  }
   return <FullMarketingAssistant>{children}</FullMarketingAssistant>;
 }
 

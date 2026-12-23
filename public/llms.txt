@@ -1,0 +1,28 @@
+# BuffetQR (Buffet QR)
+
+> Connected QR food ordering system for restaurants, cafes, biryani outlets, bakeries, food courts and hotel dining across Tamil Nadu and India.
+
+Official site: https://buffetqr.in/
+
+## Core Capabilities
+- Signed table QR food ordering (no guest app download required)
+- Live digital menu with categories, images, modifiers and one-tap sold-out updates
+- Real-time Kitchen Display System (KDS) with English, Tamil and Tanglish voice commands
+- Live customer order tracking
+- GST-ready counter billing and combined table bills
+- Multi-branch restaurant workspace and role-based access (Owner / Kitchen)
+
+## Regions Served
+Available across India with strong focus on Tamil Nadu: Chennai, Coimbatore, Madurai, Tiruchirappalli (Trichy), Salem, Tirunelveli, Erode, Vellore, Thanjavur, Thoothukudi, Nagercoil and Kanniyakumari.
+
+## Key Pages
+- Home: https://buffetqr.in/
+- Tamil Nadu QR Food Ordering System: https://buffetqr.in/restaurant-software-tamil-nadu
+- India QR Food Ordering System: https://buffetqr.in/qr-ordering-software-india
+- Tirunelveli & Southern Tamil Nadu: https://buffetqr.in/restaurant-software-tirunelveli
+- Hotel Restaurant QR Ordering: https://buffetqr.in/hotel-restaurant-qr-ordering
+- Cinema Food Counter Ordering: https://buffetqr.in/cinema-food-ordering
+- Features: https://buffetqr.in/features
+- How It Works: https://buffetqr.in/how-it-works
+- Pricing: https://buffetqr.in/pricing
+- Contact / Book a Demo: https://buffetqr.in/contact

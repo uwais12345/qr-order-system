@@ -439,22 +439,15 @@ body:has(dialog[open]) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 36px;
   }
+  .footer-columns > div:first-child {
+    grid-column: 1/-1;
+  }
 }
 footer p,
 footer small {
   font-size: 14px;
   color: #555;
   margin: 0;
-}
-footer .quick {
-  max-width: 300px;
-}
-.quick input {
-  width: 100%;
-  min-width: 0;
-}
-.quick label {
-  min-width: 0;
 }
 #Pricing {
   padding-top: 0;
@@ -633,8 +626,7 @@ footer .quick {
     grid-template-columns: 1fr 1fr;
     gap: 28px 12px;
   }
-  .footer-columns > div:first-child,
-  .footer-columns > div:last-child {
+  .footer-columns > div:first-child {
     grid-column: 1/-1;
   }
   footer .logo {

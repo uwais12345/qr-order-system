@@ -11,7 +11,7 @@ import {
   selectOrdersForBilling,
 } from '../../domain/serveqrLogic';
 import type { Bill, PaymentMethod, PaymentStatus, Restaurant } from '../../domain/types';
-import { useServeQR } from '../../store/ServeQRStore';
+import { UncertainSettlementError, useServeQR } from '../../store/ServeQRStore';
 import { StatusLabel } from '../../components/StatusText';
 import { ServeQRLogo } from '../../components/ServeQRLogo';
 import { AdminPageHeader } from '../../components/restaurant/AdminUi';
@@ -27,14 +27,47 @@ const CASHIER_PAYMENT_METHODS: Array<{ value: PaymentMethod; label: string }> = 
   { value: 'Card', label: 'External Card Terminal' },
 ];
 
+type SettlementInput = Parameters<ReturnType<typeof useServeQR>['createBillAndRecordPayment']>[0];
+const pendingSettlements = new Map<string, SettlementInput>();
+
+function readPendingSettlement(restaurantId: string): SettlementInput | null {
+  const inMemory = pendingSettlements.get(restaurantId);
+  if (inMemory) return inMemory;
+  try {
+    const raw = sessionStorage.getItem(`buffetqr_cashier_attempt_v1:${restaurantId}`);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as SettlementInput;
+    return value.restaurantId === restaurantId && typeof value.idempotencyKey === 'string' &&
+      Array.isArray(value.orderIds) && value.orderIds.length > 0 && typeof value.paidAmount === 'number'
+      ? value : null;
+  } catch { return null; }
+}
+
+function savePendingSettlement(restaurantId: string, attempt: SettlementInput | null) {
+  if (attempt) pendingSettlements.set(restaurantId, attempt);
+  else pendingSettlements.delete(restaurantId);
+  try {
+    const key = `buffetqr_cashier_attempt_v1:${restaurantId}`;
+    if (attempt) sessionStorage.setItem(key, JSON.stringify(attempt));
+    else sessionStorage.removeItem(key);
+  } catch { /* The in-memory retry remains available when storage is blocked. */ }
+}
+
 export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaurant }) => {
-  const { state, backendMode, createBillAndRecordPayment } = useServeQR();
+  const {
+    state, backendMode, createBillAndRecordPayment, hasOlderOrders, loadingOlderOrders, loadOlderOrders,
+    unpaidOrdersSupported, hasMoreUnpaidOrders, loadingUnpaidOrders, loadMoreUnpaidOrders,
+    billingOrdersReady, registerBillingOrders,
+  } = useServeQR();
+  useEffect(() => registerBillingOrders(), [registerBillingOrders]);
+  const billingOrdersLoading = backendMode && !billingOrdersReady;
+  const billingOrdersIncomplete = billingOrdersLoading || (unpaidOrdersSupported ? hasMoreUnpaidOrders : hasOlderOrders);
   const orders = scopeOrdersByRestaurant(state.orders, restaurant.id);
   const bills = scopeBillsByRestaurant(state.bills, restaurant.id);
   const cur = restaurant.settings.currencySymbol;
   const taxRate = restaurant.settings.taxRatePercent;
 
-  const unpaidOrders = useMemo(
+  const allUnpaidOrders = useMemo(
     () =>
       orders.filter(
         (o) =>
@@ -43,6 +76,15 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
           o.paymentStatus !== 'Paid'
       ),
     [orders]
+  );
+  const [selectedBranchId, setSelectedBranchId] = useState(
+    () => allUnpaidOrders[0]?.branchId ?? restaurant.branches[0]?.id ?? ''
+  );
+  const branchId = selectedBranchId || allUnpaidOrders[0]?.branchId || restaurant.branches[0]?.id || '';
+  // Table codes can repeat across branches. Never combine their orders in one bill.
+  const unpaidOrders = useMemo(
+    () => allUnpaidOrders.filter((order) => order.branchId === branchId),
+    [allUnpaidOrders, branchId]
   );
 
   const orderDisplayById = useMemo(() => {
@@ -76,6 +118,25 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
   const [partialAmount, setPartialAmount] = useState<string>('');
   const [activeReceipt, setActiveReceipt] = useState<Bill | null>(null);
   const [isSettling, setIsSettling] = useState<boolean>(false);
+  const settlementInFlight = useRef(false);
+  const [uncertainAttempt, setUncertainAttempt] = useState<SettlementInput | null>(
+    () => backendMode ? readPendingSettlement(restaurant.id) : null
+  );
+  useEffect(() => {
+    setUncertainAttempt(backendMode ? readPendingSettlement(restaurant.id) : null);
+  }, [backendMode, restaurant.id]);
+  useEffect(() => {
+    if (!backendMode || (!uncertainAttempt && !isSettling)) return;
+    const warnIfRecoveryUnavailable = (event: BeforeUnloadEvent) => {
+      try {
+        if (sessionStorage.getItem(`buffetqr_cashier_attempt_v1:${restaurant.id}`)) return;
+      } catch { /* Storage may be blocked. */ }
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warnIfRecoveryUnavailable);
+    return () => window.removeEventListener('beforeunload', warnIfRecoveryUnavailable);
+  }, [backendMode, uncertainAttempt, isSettling, restaurant.id]);
   const createNewSettlementKey = useCallback(
     () =>
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -144,11 +205,15 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
     backendMode && (paymentStatusChoice === 'Pending' || paymentStatusChoice === 'Refunded')
       ? 'Paid'
       : paymentStatusChoice;
+  const partialValue = Number(partialAmount);
+  const validPartialAmount = partialAmount.trim() !== '' && Number.isFinite(partialValue) &&
+    partialValue > 0 && partialValue < remainingPayable && roundCurrency(partialValue) === partialValue;
 
   const attemptSignature = [
     restaurant.id,
+    branchId,
     billingMode,
-    selectedOrdersForBill.map((o) => o.id).join(','),
+    selectedOrdersForBill.map((o) => o.id).sort().join(','),
     calc.effectiveDiscountToApply,
     effectivePaymentStatusChoice,
     effectivePaymentStatusChoice === 'Partially Paid' ? partialAmount : '',
@@ -167,37 +232,50 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
     setSettlementKey(createNewSettlementKey());
   };
 
-  const handleRecordPayment = async () => {
-    if (selectedOrdersForBill.length === 0 || isSettling) return;
+  const handleRecordPayment = async (retryAttempt?: SettlementInput) => {
+    if (settlementInFlight.current || (!retryAttempt && (uncertainAttempt || selectedOrdersForBill.length === 0 ||
+      (billingMode === 'combined' && billingOrdersIncomplete) ||
+      (effectivePaymentStatusChoice === 'Partially Paid' && !validPartialAmount)))) return;
     const paidAmount =
       effectivePaymentStatusChoice === 'Paid'
         ? remainingPayable
         : effectivePaymentStatusChoice === 'Partially Paid'
-        ? Math.min(remainingPayable, Math.max(0, Number(partialAmount) || Math.round(remainingPayable / 2)))
+        ? partialValue
         : 0;
 
+    const attempt: SettlementInput = retryAttempt ?? {
+      restaurantId: restaurant.id,
+      branchId: selectedOrdersForBill[0].branchId,
+      tableNumber: activeTableLabel || selectedOrdersForBill[0].tableNumber,
+      mode: billingMode,
+      orderIds: [...selectedOrdersForBill].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)).map((o) => o.id),
+      discountPercent: calc.effectiveDiscountToApply,
+      paymentMethod,
+      paidAmount,
+      overridePaymentStatus: effectivePaymentStatusChoice,
+      idempotencyKey: settlementKey,
+    };
+    settlementInFlight.current = true;
     setIsSettling(true);
+    if (backendMode) savePendingSettlement(restaurant.id, attempt);
     try {
-      const bill = await createBillAndRecordPayment({
-        restaurantId: restaurant.id,
-        branchId: restaurant.branches[0]?.id ?? selectedOrdersForBill[0].branchId,
-        tableNumber: activeTableLabel || selectedOrdersForBill[0].tableNumber,
-        mode: billingMode,
-        orderIds: selectedOrdersForBill.map((o) => o.id),
-        discountPercent: calc.effectiveDiscountToApply,
-        paymentMethod,
-        paidAmount,
-        overridePaymentStatus: effectivePaymentStatusChoice,
-        idempotencyKey: settlementKey,
-      });
+      const bill = await createBillAndRecordPayment(attempt);
 
       if (bill) {
+        savePendingSettlement(restaurant.id, null);
+        setUncertainAttempt(null);
         setActiveReceipt(bill);
         setDiscountPercent('0');
         setPartialAmount('');
         refreshSettlementKey();
+      } else if (!retryAttempt) {
+        savePendingSettlement(restaurant.id, null);
       }
+    } catch (error) {
+      if (error instanceof UncertainSettlementError) setUncertainAttempt(attempt);
+      else if (backendMode) setUncertainAttempt(attempt);
     } finally {
+      settlementInFlight.current = false;
       setIsSettling(false);
     }
   };
@@ -212,6 +290,7 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
           <div className="grid w-full shrink-0 grid-cols-2 rounded-xl border border-slate-200 bg-slate-100 p-1 sm:flex sm:w-auto">
             <button
               type="button"
+              disabled={isSettling || Boolean(uncertainAttempt)}
               onClick={() => setBillingMode('individual')}
               className={`px-3.5 h-9 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap text-center transition-all ${
                 billingMode === 'individual'
@@ -223,6 +302,7 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
             </button>
             <button
               type="button"
+              disabled={isSettling || Boolean(uncertainAttempt)}
               onClick={handleSelectCombinedMode}
               className={`px-3.5 h-9 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap text-center transition-all ${
                 billingMode === 'combined'
@@ -236,8 +316,46 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
         }
       />
 
+      {restaurant.branches.length > 1 && (
+        <div className="flex flex-wrap items-center gap-3 no-print">
+          <span className="text-sm font-semibold text-slate-700">Billing branch</span>
+          <IosSelect
+            ariaLabel="Billing branch"
+            value={branchId}
+            disabled={isSettling || Boolean(uncertainAttempt)}
+            options={restaurant.branches.map((branch) => ({ value: branch.id, label: branch.name }))}
+            onChange={(id) => {
+              const branchOrders = allUnpaidOrders.filter((order) => order.branchId === id);
+              setSelectedBranchId(id);
+              setSelectedTableNumbers(branchOrders[0] ? [branchOrders[0].tableNumber] : []);
+              setSelectedIndividualOrderId(branchOrders[0]?.id ?? '');
+              setDiscountPercent('0');
+              setPartialAmount('');
+            }}
+          />
+        </div>
+      )}
+
+      {billingOrdersLoading ? (
+        <p role="status" className="text-sm text-slate-600">Loading billing orders…</p>
+      ) : billingOrdersIncomplete && (
+        <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 no-print">
+          Older orders may have unpaid balances. Load them before combining a table bill.
+        </p>
+      )}
+
+      {uncertainAttempt && (
+        <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 no-print">
+          <p>Payment confirmation was lost. Retry the same settlement before recording another payment.</p>
+          <button type="button" disabled={isSettling} onClick={() => void handleRecordPayment(uncertainAttempt)}
+            className="mt-2 rounded-lg bg-amber-900 px-3 py-2 font-semibold text-white disabled:opacity-60">
+            {isSettling ? 'Checking payment…' : 'Retry same settlement'}
+          </button>
+        </div>
+      )}
+
       {/* Main Billing Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:items-stretch shrink-0 no-print">
+      <fieldset disabled={isSettling || Boolean(uncertainAttempt)} className="grid min-w-0 grid-cols-1 lg:grid-cols-12 gap-5 lg:items-stretch shrink-0 no-print">
         {/* Left Selection List — matches Right Bill Breakdown height on lg+ */}
         <section className="lg:col-span-5 relative bg-white border border-slate-400/90 rounded-xl shadow-xs overflow-hidden max-h-[22rem] lg:max-h-none flex flex-col">
           <div className="lg:absolute lg:inset-0 p-4 sm:p-5 flex flex-col min-h-0">
@@ -281,7 +399,7 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
           {unpaidOrders.length === 0 ? (
             <div className="py-12 text-center">
               <CheckCircle2 className="w-8 h-8 text-[#087F5B] mx-auto mb-2" />
-              <p className="text-sm font-semibold text-[#161412]">All bills settled</p>
+              <p className="text-sm font-semibold text-[#161412]">{billingOrdersIncomplete ? 'No unpaid orders in the loaded list' : 'All bills settled'}</p>
               <p className="text-xs text-slate-500 mt-1">
                 New unpaid dine-in orders will appear here automatically.
               </p>
@@ -607,13 +725,17 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
                       <input
                         id="partial-amt"
                         type="number"
-                        min="1"
+                        min="0.01"
+                        step="0.01"
                         max={remainingPayable}
                         value={partialAmount}
                         onChange={(e) => setPartialAmount(e.target.value)}
-                        placeholder={String(Math.round(remainingPayable / 2))}
+                        placeholder="Enter amount"
                         className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
                       />
+                      {!validPartialAmount && (
+                        <p className="mt-1 text-xs text-amber-800">Enter an amount below the remaining balance.</p>
+                      )}
                     </div>
                   )}
                 </div>
@@ -621,19 +743,28 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
 
               <button
                 type="button"
-                disabled={isSettling}
-                onClick={handleRecordPayment}
+                disabled={isSettling || (billingMode === 'combined' && billingOrdersIncomplete) ||
+                  (effectivePaymentStatusChoice === 'Partially Paid' && !validPartialAmount)}
+                onClick={() => void handleRecordPayment()}
                 className="w-full py-3 px-4 text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:control-inverse-muted rounded-lg transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Receipt className="w-4 h-4" />
                 {isSettling
                   ? 'Recording Settlement...'
-                  : `Record Payment & Generate Receipt (${formatCurrency(remainingPayable, cur)})`}
+                  : `Record Payment & Generate Receipt (${formatCurrency(effectivePaymentStatusChoice === 'Partially Paid' ? partialValue : remainingPayable, cur)})`}
               </button>
             </div>
           )}
         </section>
-      </div>
+      </fieldset>
+
+      {!billingOrdersLoading && billingOrdersIncomplete && (
+        <button type="button" disabled={loadingOlderOrders || loadingUnpaidOrders || isSettling}
+          onClick={() => void (unpaidOrdersSupported ? loadMoreUnpaidOrders() : loadOlderOrders())}
+          className="no-print rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold disabled:opacity-60">
+          {loadingOlderOrders || loadingUnpaidOrders ? 'Loading orders…' : 'Load remaining unpaid orders'}
+        </button>
+      )}
 
       {/* Settled Receipts History */}
       <section className="lg:flex-1 lg:min-h-0 flex flex-col bg-white border border-slate-500 rounded-xl overflow-hidden no-print shadow-sm">
@@ -773,7 +904,9 @@ export const BillingCashierView: React.FC<BillingCashierViewProps> = ({ restaura
             <div className="p-5 sm:p-6 space-y-4 text-sm overflow-y-auto flex-1">
               <div className="text-center border-b border-dashed border-slate-300 pb-4">
                 <p className="font-display text-lg font-bold text-[#161412]">{restaurant.name}</p>
-                <p className="text-xs text-slate-500">{restaurant.branches[0]?.name}</p>
+                <p className="text-xs text-slate-500">
+                  {restaurant.branches.find((branch) => branch.id === activeReceipt.branchId)?.name}
+                </p>
                 <p className="text-xs text-slate-500 mt-0.5">{restaurant.address}</p>
               </div>
 

@@ -80,9 +80,10 @@ const ServeQRRouter: React.FC = () => {
   // Preload lazy portal chunks in the background after initial paint for faster route switches
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void loadCustomerOrderApp();
-      void loadRestaurantOwnerModule();
-      void loadSuperAdminModule();
+      // Preloading is optional. A failed preload is handled by the route's error boundary.
+      void loadCustomerOrderApp().catch(() => {});
+      void loadRestaurantOwnerModule().catch(() => {});
+      void loadSuperAdminModule().catch(() => {});
     }, 600);
     return () => window.clearTimeout(timer);
   }, []);

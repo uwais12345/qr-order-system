@@ -2160,6 +2160,10 @@ export class PaymentService {
           throw new NotFoundError('One or more orders were not found for this restaurant');
         }
 
+        if (new Set(orderedList.map((order) => order.branchId)).size > 1) {
+          throw new BadRequestError('Combined settlement requires orders from the same branch');
+        }
+
         for (const order of orderedList) {
           if (
             order.status === OrderStatus.REJECTED ||

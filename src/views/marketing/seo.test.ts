@@ -17,10 +17,13 @@ test('every indexable page resolves to its matching marketing route and canonica
 test('market pages have page-specific breadcrumbs that agree with visible headings and routes', () => {
   for (const key of Object.keys(MARKET_PAGES) as (keyof typeof MARKET_PAGES)[]) {
     const data = marketStructuredData(key);
-    const breadcrumb = data['@graph'][1];
-    assert.equal(breadcrumb['@type'], 'BreadcrumbList');
-    assert.equal(breadcrumb.itemListElement?.[1].item, SITE_URL + MARKET_PAGES[key].path);
-    assert.equal(breadcrumb.itemListElement?.[1].name, MARKET_PAGES[key].label);
+    assert.deepEqual(data['@graph'][1], {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: SITE_URL + '/' },
+        { '@type': 'ListItem', position: 2, name: MARKET_PAGES[key].label, item: SITE_URL + MARKET_PAGES[key].path },
+      ],
+    });
     const head = renderHead(MARKET_PAGES[key]);
     assert.ok(head.includes('application/ld+json'));
     assert.equal(head.includes('aggregateRating'), false);
