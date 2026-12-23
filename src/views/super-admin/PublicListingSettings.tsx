@@ -154,7 +154,7 @@ function PlanCard({ plan, reload, cycle }: { plan: CataloguePlan; reload: () => 
   return <article className="rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-700">
     <div className="flex items-start justify-between gap-3">
       <div>
-        <h4 className="font-display text-lg font-bold text-[#172B4D]">{plan.name}</h4>
+        <h4 className="font-display text-lg font-bold text-[#161412]">{plan.name}</h4>
         <p className="mt-1 text-slate-500">
           {plan.status === 'ACTIVE' ? plan.publicListing.visible ? 'Published' : 'Hidden' : plan.status}
           {plan._count && ` · ${plan._count.subscriptions} subscriptions`}

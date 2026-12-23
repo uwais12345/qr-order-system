@@ -687,7 +687,7 @@ export function mapBackendPlansToUi(
 }
 
 export function mapBackendAuditLogsToUiActivities(auditLogItems: any[]): PlatformActivity[] {
-  return (auditLogItems ?? []).map((log: any) => {
+  return (auditLogItems ?? []).map((log: any, index: number) => {
     const metadataSummary =
       log?.metadata && typeof log.metadata === 'object'
         ? Object.entries(log.metadata)
@@ -697,7 +697,7 @@ export function mapBackendAuditLogsToUiActivities(auditLogItems: any[]): Platfor
         : '';
 
     return {
-      id: log.id ?? `audit-${Date.now()}`,
+      id: log.id ?? `audit-${log.createdAt ?? Date.now()}-${index}`,
       timestamp: log.createdAt ?? new Date().toISOString(),
       restaurantName: log.restaurant?.name ?? 'ServeQR Platform',
       action: String(log.action ?? 'PLATFORM_EVENT').replace(/_/g, ' '),

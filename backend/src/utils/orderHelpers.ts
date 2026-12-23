@@ -133,6 +133,7 @@ export function serializeOrder(order: any) {
     branchId: order.branchId,
     diningTableId: order.diningTableId,
     guestSessionId: order.guestSessionId,
+    idempotencyKey: order.payments?.[0]?.idempotencyKey ?? null,
     status: order.status,
     paymentStatus: paymentSummary.paymentStatus,
     paidAmount: paymentSummary.paidAmount,

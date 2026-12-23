@@ -138,7 +138,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
           <div className="min-w-0">
             <h2
               id="add-rest-wizard-title"
-              className="font-display text-base sm:text-lg font-bold text-[#172B4D] truncate"
+              className="font-display text-base sm:text-lg font-bold text-[#161412] truncate"
             >
               {createdRestaurant ? 'Restaurant Workspace Provisioned' : 'Register New Restaurant'}
             </h2>
@@ -184,7 +184,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                 </span>
                 <span
                   className={`text-[11px] sm:text-xs font-medium truncate ${
-                    step >= s.n ? 'text-[#172B4D]' : 'text-slate-500'
+                    step >= s.n ? 'text-[#161412]' : 'text-slate-500'
                   }`}
                 >
                   {s.label}
@@ -203,7 +203,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-[#087F5B] shrink-0" />
-                    <h3 className="font-display text-base font-bold text-[#172B4D] truncate">
+                    <h3 className="font-display text-base font-bold text-[#161412] truncate">
                       {createdRestaurant.name} workspace provisioned
                     </h3>
                   </div>
@@ -218,13 +218,13 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm border-t border-b border-slate-100 py-4">
                 <div>
                   <dt className="text-xs text-slate-500">Restaurant ID</dt>
-                  <dd className="font-mono font-semibold text-[#172B4D] mt-0.5">
+                  <dd className="font-mono font-semibold text-[#161412] mt-0.5">
                     {createdRestaurant.publicId ?? createdRestaurant.id}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-xs text-slate-500">Main Branch ID</dt>
-                  <dd className="font-mono font-semibold text-[#172B4D] mt-0.5">
+                  <dd className="font-mono font-semibold text-[#161412] mt-0.5">
                     {createdRestaurant.branches[0]?.id}
                   </dd>
                 </div>
@@ -263,7 +263,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                   <button
                     type="button"
                     onClick={handleCopyInvite}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#172B4D] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#161412] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer whitespace-nowrap"
                   >
                     <Copy className="w-3.5 h-3.5" />
                     {copiedInvite ? 'Copied' : 'Copy Link'}
@@ -341,7 +341,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                         onClick={() => setForm({ ...form, logoColor: swatch })}
                         aria-label={`Select color ${swatch}`}
                         className={`w-6 h-6 rounded-md cursor-pointer ${
-                          form.logoColor === swatch ? 'ring-2 ring-offset-1 ring-[#172B4D]' : ''
+                          form.logoColor === swatch ? 'ring-2 ring-offset-1 ring-[#161412]' : ''
                         }`}
                         style={{ backgroundColor: swatch }}
                       />
@@ -551,7 +551,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                 <ShieldCheck className="w-4 h-4 text-[#087F5B] shrink-0 mt-0.5" />
                 <p className="text-xs text-slate-600 leading-relaxed">
                   No email OTP is required. Once provisioned, a one-time onboarding invite link is
-                  generated for <span className="font-mono font-medium text-[#172B4D]">{form.ownerEmail || form.email || 'the owner'}</span>{' '}
+                  generated for <span className="font-mono font-medium text-[#161412]">{form.ownerEmail || form.email || 'the owner'}</span>{' '}
                   to activate access and set a permanent password.
                 </p>
               </div>
@@ -559,7 +559,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
           ) : step === 3 ? (
             <div className="space-y-5">
               <div className="flex items-center justify-between gap-4">
-                <p className="text-sm font-medium text-[#172B4D]">Select Subscription Plan</p>
+                <p className="text-sm font-medium text-[#161412]">Select Subscription Plan</p>
                 <div className="inline-flex p-1 bg-slate-100 rounded-lg">
                   {(['Monthly', 'Annual'] as BillingCycle[]).map((cycle) => (
                     <button
@@ -577,7 +577,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                       }
                       className={`px-3 py-1 text-xs font-semibold rounded-md cursor-pointer ${
                         form.billingCycle === cycle
-                          ? 'bg-white text-[#172B4D] shadow-xs'
+                          ? 'bg-white text-[#161412] shadow-xs'
                           : 'text-slate-600'
                       }`}
                     >
@@ -610,7 +610,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                           : 'border-slate-200 hover:border-slate-300 bg-white'
                       }`}
                     >
-                      <p className="font-display font-bold text-[#172B4D]">{plan.name}</p>
+                      <p className="font-display font-bold text-[#161412]">{plan.name}</p>
                       <p className="text-xs text-slate-500 mt-0.5">{plan.audience}</p>
                       <p className="mt-3 font-mono text-lg font-bold text-[#087F5B] tabular-nums">
                         {formatCurrency(price)}
@@ -723,7 +723,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
           ) : (
             <div className="space-y-5 text-sm">
               <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                <h3 className="font-display font-bold text-[#172B4D]">Restaurant Information</h3>
+                <h3 className="font-display font-bold text-[#161412]">Restaurant Information</h3>
                 <button
                   type="button"
                   onClick={() => setStep(1)}
@@ -745,7 +745,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                   />
                   <div>
                     <dt className="text-slate-500">Restaurant Name</dt>
-                    <dd className="font-semibold text-[#172B4D] mt-0.5">{form.name}</dd>
+                    <dd className="font-semibold text-[#161412] mt-0.5">{form.name}</dd>
                   </div>
                 </div>
                 <div>
@@ -767,7 +767,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
               </dl>
 
               <div className="flex items-center justify-between pb-2 pt-2 border-b border-slate-100">
-                <h3 className="font-display font-bold text-[#172B4D]">Owner Account</h3>
+                <h3 className="font-display font-bold text-[#161412]">Owner Account</h3>
                 <button
                   type="button"
                   onClick={() => setStep(2)}
@@ -779,7 +779,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
               <dl className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 text-xs">
                 <div>
                   <dt className="text-slate-500">Owner</dt>
-                  <dd className="font-semibold text-[#172B4D] mt-0.5">{form.ownerName}</dd>
+                  <dd className="font-semibold text-[#161412] mt-0.5">{form.ownerName}</dd>
                 </div>
                 <div>
                   <dt className="text-slate-500">Account Email</dt>
@@ -787,12 +787,12 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                 </div>
                 <div>
                   <dt className="text-slate-500">Initial Status</dt>
-                  <dd className="font-semibold text-[#172B4D] mt-0.5">{form.accountStatus}</dd>
+                  <dd className="font-semibold text-[#161412] mt-0.5">{form.accountStatus}</dd>
                 </div>
               </dl>
 
               <div className="flex items-center justify-between pb-2 pt-2 border-b border-slate-100">
-                <h3 className="font-display font-bold text-[#172B4D]">Subscription &amp; Billing</h3>
+                <h3 className="font-display font-bold text-[#161412]">Subscription &amp; Billing</h3>
                 <button
                   type="button"
                   onClick={() => setStep(3)}
@@ -804,7 +804,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
               <dl className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 text-xs">
                 <div>
                   <dt className="text-slate-500">Plan &amp; Cycle</dt>
-                  <dd className="font-semibold text-[#172B4D] mt-0.5">
+                  <dd className="font-semibold text-[#161412] mt-0.5">
                     {form.subscriptionPlan} ({form.billingCycle})
                   </dd>
                 </div>
@@ -858,7 +858,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
               <button
                 type="button"
                 onClick={() => (step === 1 ? onClose() : setStep((s) => (s - 1) as 1 | 2 | 3))}
-                className="px-4 py-2 min-h-[44px] text-sm font-medium text-slate-600 hover:text-[#172B4D] cursor-pointer"
+                className="px-4 py-2 min-h-[44px] text-sm font-medium text-slate-600 hover:text-[#161412] cursor-pointer"
               >
                 {step === 1 ? 'Cancel' : 'Back'}
               </button>
@@ -866,7 +866,7 @@ export const AddRestaurantWizard: React.FC<AddRestaurantWizardProps> = ({
                 <button
                   type="button"
                   onClick={handleNext}
-                  className="px-5 py-2 min-h-[44px] text-sm font-semibold text-white bg-[#172B4D] hover:bg-[#10203A] rounded-lg cursor-pointer"
+                  className="px-5 py-2 min-h-[44px] text-sm font-semibold text-white bg-[#161412] hover:bg-[#383531] rounded-lg cursor-pointer"
                 >
                   Continue
                 </button>

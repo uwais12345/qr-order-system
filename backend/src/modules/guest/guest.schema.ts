@@ -20,6 +20,13 @@ export const updateCartItemSchema = z.object({
   notes: z.string().max(300).optional(),
 });
 
+export const checkoutItemSchema = z.object({
+  menuItemId: z.string().min(1),
+  quantity: z.number().int().min(1).max(50),
+  modifierOptionIds: z.array(z.string().min(1)).max(20).optional().default([]),
+  notes: z.string().max(250).optional(),
+});
+
 export const placeOrderSchema = z.object({
   customerName: z.string().trim().min(2, 'Customer name must be at least 2 characters').max(100),
   customerPhone: z
@@ -30,6 +37,9 @@ export const placeOrderSchema = z.object({
   notes: z.string().max(400).optional(),
   idempotencyKey: z.string().min(8).max(120).optional(),
   acceptPriceChanges: z.boolean().optional().default(false),
+  quotedGrandTotal: z.string().regex(/^\d+(\.\d{1,2})?$/).optional(),
+  quoteFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  items: z.array(checkoutItemSchema).min(1).max(100).optional(),
 });
 
 export const sendGuestOtpSchema = z.object({

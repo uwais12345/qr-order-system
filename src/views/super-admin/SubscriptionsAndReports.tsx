@@ -11,8 +11,14 @@ import {
 } from 'recharts';
 import {
   AlertTriangle,
+  BarChart3,
   Check,
+  CircleAlert,
   CreditCard,
+  IndianRupee,
+  Repeat,
+  ShoppingBag,
+  Users,
   Pencil,
   Plus,
   ReceiptText,
@@ -42,6 +48,13 @@ import type { BillingAdminOverviewDto, BillingInvoiceDto } from '../../services/
 import { RestaurantBrandAvatar } from '../../components/RestaurantBrandAvatar';
 import { StatusLabel } from '../../components/StatusText';
 import { SubscriptionInvoiceModal } from '../../components/SubscriptionInvoiceModal';
+import {
+  ADMIN_BTN_PRIMARY,
+  ADMIN_INPUT,
+  AdminPageHeader,
+  AdminSettingsGroup,
+  AdminStatCard,
+} from '../../components/restaurant/AdminUi';
 import {
   SuperAdminCreatePlanModal,
   SuperAdminPaymentsLedgerPanel,
@@ -281,18 +294,10 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="font-display text-2xl font-bold text-[#172B4D]">
-            Subscription Management
-          </h2>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Manual subscription billing, monthly subscription plans, custom restaurant rates,
-            revenue tracking, and payment ledger.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5 flex-wrap">
+      <AdminPageHeader
+        title="Subscription Management"
+        subtitle="Manual subscription billing, monthly subscription plans, custom restaurant rates, revenue tracking, and payment ledger."
+        actions={
           <div className="inline-flex p-1 bg-slate-200/70 rounded-lg">
             {(['Monthly', 'Annual'] as BillingCycle[]).map((cycle) => (
               <button
@@ -301,82 +306,66 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                 onClick={() => setBillingView(cycle)}
                 className={`px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
                   billingView === cycle
-                    ? 'bg-white text-[#172B4D] shadow-xs'
-                    : 'text-slate-600 hover:text-[#172B4D]'
+                    ? 'bg-white text-[#161412] shadow-xs'
+                    : 'text-slate-600 hover:text-[#161412]'
                 }`}
               >
                 {cycle} Pricing
               </button>
             ))}
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* Monthly Revenue & Subscription KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-xs text-slate-500">This Month Collected</p>
-          <p className="mt-1 font-mono text-xl sm:text-2xl font-bold text-[#087F5B] tabular-nums">
-            {formatCurrency(
-              billingMetrics
-                ? billingMetrics.currentMonthRevenueInr
-                : fallbackMetrics.subscriptionMrr
-            )}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-1">
-            Total Collected:{' '}
-            <span className="font-mono font-semibold text-[#172B4D]">
-              {formatCurrency(
-                billingMetrics
-                  ? billingMetrics.totalCollectedRevenueInr
-                  : fallbackMetrics.subscriptionMrr
-              )}
-            </span>
-          </p>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-xs text-slate-500">Monthly Recurring (MRR)</p>
-          <p className="mt-1 font-mono text-xl sm:text-2xl font-bold text-[#172B4D] tabular-nums">
-            {formatCurrency(
-              billingMetrics ? billingMetrics.mrrInr : fallbackMetrics.subscriptionMrr
-            )}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-1">
-            Across active &amp; custom-rate plans
-          </p>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-xs text-slate-500">Active Subscriptions</p>
-          <p className="mt-1 font-mono text-xl sm:text-2xl font-bold text-[#172B4D] tabular-nums">
-            {billingMetrics
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3.5">
+        <AdminStatCard
+          label="This Month Collected"
+          icon={IndianRupee}
+          highlight
+          value={formatCurrency(
+            billingMetrics ? billingMetrics.currentMonthRevenueInr : fallbackMetrics.subscriptionMrr
+          )}
+          hint={`Total collected: ${formatCurrency(
+            billingMetrics ? billingMetrics.totalCollectedRevenueInr : fallbackMetrics.subscriptionMrr
+          )}`}
+        />
+        <AdminStatCard
+          label="Monthly Recurring (MRR)"
+          icon={Repeat}
+          value={formatCurrency(billingMetrics ? billingMetrics.mrrInr : fallbackMetrics.subscriptionMrr)}
+          hint="Across active & custom-rate plans"
+        />
+        <AdminStatCard
+          label="Active Subscriptions"
+          icon={Users}
+          value={
+            billingMetrics
               ? billingMetrics.activeSubscriptionsCount
-              : state.restaurants.filter((r) => r.subscriptionStatus === 'ACTIVE').length}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-1">
-            Cancel Scheduled: {billingMetrics?.cancelScheduledCount ?? 0}
-          </p>
-        </div>
+              : state.restaurants.filter((r) => r.subscriptionStatus === 'ACTIVE').length
+          }
+          hint={`Cancel scheduled: ${billingMetrics?.cancelScheduledCount ?? 0}`}
+        />
         <button
           type="button"
           onClick={() => {
             setPaymentStatusFilter('FAILED');
             setActiveTab('payments');
           }}
-          className={`text-left border rounded-xl p-4 transition-colors cursor-pointer ${
-            (billingMetrics?.failedPaymentsCount ?? 0) > 0
-              ? 'bg-red-50/70 border-red-200 hover:bg-red-50'
-              : 'bg-white border-slate-200 hover:bg-slate-50'
-          }`}
+          aria-label="View failed and past-due payments"
+          className="text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F5B]/40"
         >
-          <p className="text-xs text-slate-600">Failed / Past Due</p>
-          <p
-            className={`mt-1 font-mono text-xl sm:text-2xl font-bold tabular-nums ${
-              (billingMetrics?.failedPaymentsCount ?? 0) > 0 ? 'text-red-700' : 'text-[#172B4D]'
-            }`}
-          >
-            {billingMetrics?.failedPaymentsCount ?? 0}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-1">View failed charge log →</p>
+          <AdminStatCard
+            label="Failed / Past Due"
+            icon={CircleAlert}
+            className={`h-full ${(billingMetrics?.failedPaymentsCount ?? 0) > 0 ? '!bg-red-50 !border-red-300' : ''}`}
+            value={
+              <span className={(billingMetrics?.failedPaymentsCount ?? 0) > 0 ? 'text-red-700' : undefined}>
+                {billingMetrics?.failedPaymentsCount ?? 0}
+              </span>
+            }
+            hint="View failed charge log →"
+          />
         </button>
       </div>
 
@@ -401,8 +390,8 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
             onClick={() => setActiveTab(tab.id)}
             className={`px-3.5 py-2 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer transition-colors ${
               activeTab === tab.id
-                ? 'bg-white text-[#172B4D] shadow-xs'
-                : 'text-slate-600 hover:text-[#172B4D]'
+                ? 'bg-white text-[#161412] shadow-xs'
+                : 'text-slate-600 hover:text-[#161412]'
             }`}
           >
             {tab.label}
@@ -448,8 +437,8 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
 
       {activeTab === 'gateway' ? null : activeTab === 'payments' ? (
         billingApiUnavailable ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-700 space-y-2">
-            <h3 className="font-display font-bold text-[#172B4D]">
+          <div className="bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] p-6 text-sm text-slate-700 space-y-2">
+            <h3 className="font-display font-bold text-[#161412]">
               Centralized Payments Ledger Pending Backend Deploy
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed">
@@ -486,7 +475,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
               ) : (
                 <>
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-sm font-bold text-[#172B4D]">
+                    <h3 className="font-display text-sm font-bold text-[#161412]">
                       Monthly Subscription Plans
                     </h3>
                     {backendMode && !billingApiUnavailable && (
@@ -506,10 +495,10 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                       {overviewLoading ? 'Loading plans…' : 'Plan catalogue unavailable.'}
                     </p>
                   ) : (
-                    <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
+                    <article className="bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] p-5 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <h4 className="font-display text-lg font-bold text-[#172B4D]">
+                    <h4 className="font-display text-lg font-bold text-[#161412]">
                       {proPlan.name}
                     </h4>
                     <button
@@ -554,10 +543,10 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
               )}
             </div>
 
-            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
+            <div className="lg:col-span-7 bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] p-5 flex flex-col justify-between">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div>
-                  <h3 className="font-display text-sm font-bold text-[#172B4D]">
+                  <h3 className="font-display text-sm font-bold text-[#161412]">
                     Monthly Collected Subscription Revenue
                   </h3>
                   <p className="text-xs text-slate-500">
@@ -606,10 +595,10 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
           </div>
 
       {/* Individual Restaurant Billing Container */}
-      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+      <section className="bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h3 className="font-display text-base font-bold text-[#172B4D]">
+            <h3 className="font-display text-base font-bold text-[#161412]">
               Restaurant Subscriptions &amp; Custom Billing
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -619,11 +608,11 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
           </div>
         </div>
 
-        {/* Desktop Table View (>= md) */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
+        {/* Desktop Table View (>= xl) */}
+        <div className="hidden xl:block overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-100 text-xs font-semibold text-slate-500">
+              <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#161412]">
                 <th className="py-3 px-5">Restaurant</th>
                 <th className="py-3 px-4">Plan &amp; Cycle</th>
                 <th className="py-3 px-4">Next Billing / Term</th>
@@ -632,7 +621,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                 <th className="py-3 px-5 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-400/80">
               {state.restaurants.map((rest) => {
                 const validity = computeSubscriptionValidity(
                   rest.subscriptionStatus,
@@ -646,17 +635,15 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                     <td className="py-3.5 px-5">
                       <div className="flex items-center gap-2.5">
                         <RestaurantBrandAvatar restaurant={rest} size="sm" />
-                        <div>
-                          <p className="font-semibold text-[#172B4D] whitespace-nowrap">
-                            {rest.name}
-                          </p>
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[#161412]">{rest.name}</p>
                           <p className="text-xs font-mono text-slate-500">{rest.id}</p>
                         </div>
                       </div>
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-semibold text-xs text-[#172B4D]">
+                        <span className="font-semibold text-xs text-[#161412]">
                           {rest.subscriptionPlan}
                         </span>
                         {rest.hasCustomPricing && (
@@ -672,8 +659,8 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                         <p className="text-[11px] text-slate-500">{liveRow.paymentMethodLabel}</p>
                       )}
                     </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <p className="font-mono text-xs text-slate-700 tabular-nums">
+                    <td className="py-3.5 px-4">
+                      <p className="font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
                         {liveRow?.nextBillingAt
                           ? `Next: ${liveRow.nextBillingAt.slice(0, 10)}`
                           : `${rest.subscriptionStartDate} → ${rest.subscriptionExpiryDate}`}
@@ -684,7 +671,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <div className="flex flex-col items-start gap-1">
-                        <StatusLabel status={validity.effectiveStatus} badge />
+                        <StatusLabel colorScheme="restaurant" status={validity.effectiveStatus} badge />
                         {liveRow?.cancelAtPeriodEnd && (
                           <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 rounded">
                             Cancel Scheduled
@@ -692,8 +679,8 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                         )}
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                      <p className="font-mono font-bold text-[#172B4D] tabular-nums">
+                    <td className="py-3.5 px-4 text-right">
+                      <p className="font-mono font-bold text-[#161412] tabular-nums whitespace-nowrap">
                         {formatCurrency(eff.amountInr)}
                         <span className="text-[11px] font-sans font-normal text-slate-500">
                           {eff.periodLabel}
@@ -704,13 +691,13 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                         {formatCurrency(rest.customAnnualPriceInr)}
                       </p>
                     </td>
-                    <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-2 text-xs font-semibold">
+                    <td className="py-3.5 px-5 text-right">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-2 text-xs font-semibold">
                         <button
                           type="button"
                           onClick={() => openEditBilling(rest)}
                           aria-label={`Edit billing for ${rest.name}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#172B4D] text-white hover:bg-[#10203A] cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#087F5B] text-white hover:bg-[#06674A] cursor-pointer"
                         >
                           <SlidersHorizontal className="w-3 h-3" />
                           Edit Billing
@@ -723,7 +710,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                               setShowRecordPaymentModal(true);
                             }}
                             title="Record manual payment"
-                            className="px-2.5 py-1.5 rounded-lg text-[#172B4D] bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-lg text-[#161412] bg-slate-100 hover:bg-slate-200 cursor-pointer"
                           >
                             <CreditCard className="w-3.5 h-3.5" />
                           </button>
@@ -767,7 +754,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
         </div>
 
         {/* Mobile Cards View (< md) */}
-        <div className="block md:hidden divide-y divide-slate-100">
+        <div className="block xl:hidden divide-y divide-slate-300">
           {state.restaurants.map((rest) => {
             const validity = computeSubscriptionValidity(
               rest.subscriptionStatus,
@@ -781,11 +768,11 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                   <div className="flex items-center gap-2.5 min-w-0">
                     <RestaurantBrandAvatar restaurant={rest} size="sm" />
                     <div className="min-w-0">
-                      <p className="font-semibold text-sm text-[#172B4D] truncate">{rest.name}</p>
+                      <p className="font-semibold text-sm text-[#161412] truncate">{rest.name}</p>
                       <p className="text-xs font-mono text-slate-500 truncate">{rest.id}</p>
                     </div>
                   </div>
-                  <StatusLabel status={validity.effectiveStatus} badge />
+                  <StatusLabel colorScheme="restaurant" status={validity.effectiveStatus} badge />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-slate-50 text-xs border border-slate-100">
@@ -805,7 +792,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                   </div>
                   <div>
                     <span className="text-[11px] text-slate-400 block">Effective Rate</span>
-                    <span className="font-mono text-sm font-bold text-[#172B4D] block mt-0.5">
+                    <span className="font-mono text-sm font-bold text-[#161412] block mt-0.5">
                       {formatCurrency(eff.amountInr)}
                       <span className="text-[10px] font-sans font-normal text-slate-500 ml-0.5">
                         {eff.periodLabel}
@@ -852,7 +839,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                     type="button"
                     onClick={() => openEditBilling(rest)}
                     aria-label={`Edit billing for ${rest.name}`}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[38px] rounded-lg bg-[#172B4D] text-white hover:bg-[#10203A] text-xs font-semibold cursor-pointer ml-auto"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[38px] rounded-lg bg-[#087F5B] text-white hover:bg-[#06674A] text-xs font-semibold cursor-pointer ml-auto"
                   >
                     <SlidersHorizontal className="w-3.5 h-3.5" />
                     Edit Billing
@@ -881,7 +868,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
             <div className="flex items-center justify-between shrink-0">
               <h3
                 id="edit-plan-catalog-title"
-                className="font-display text-lg font-bold text-[#172B4D]"
+                className="font-display text-lg font-bold text-[#161412]"
               >
                 Edit Standard{' '}
                 {editingPlan.name}{' '}
@@ -972,7 +959,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
               <div className="min-w-0">
                 <h3
                   id="edit-billing-modal-title"
-                  className="font-display text-base sm:text-lg font-bold text-[#172B4D] truncate"
+                  className="font-display text-base sm:text-lg font-bold text-[#161412] truncate"
                 >
                   Edit Billing — {activeModalRest.name}
                 </h3>
@@ -1195,7 +1182,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
 
               {/* Billing History Preview inside Modal */}
               <div className="pt-4 border-t border-slate-100 space-y-2.5">
-                <p className="text-xs font-bold text-[#172B4D] flex items-center gap-1.5">
+                <p className="text-xs font-bold text-[#161412] flex items-center gap-1.5">
                   <ReceiptText className="w-3.5 h-3.5 text-[#087F5B]" />
                   Recent Billing History ({activeModalRest.subscriptionBillingHistory.length})
                 </p>
@@ -1206,16 +1193,16 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                       className="px-3 py-2 text-xs flex items-center justify-between gap-2"
                     >
                       <div className="min-w-0">
-                        <p className="font-medium text-[#172B4D] truncate">{inv.description}</p>
+                        <p className="font-medium text-[#161412] truncate">{inv.description}</p>
                         <p className="font-mono text-[11px] text-slate-500">
                           {inv.id} · {inv.date}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-mono font-semibold text-[#172B4D]">
+                        <span className="font-mono font-semibold text-[#161412]">
                           {formatCurrency(inv.amountInr)}
                         </span>
-                        <StatusLabel status={inv.status} badge />
+                        <StatusLabel colorScheme="restaurant" status={inv.status} badge />
                       </div>
                     </div>
                   ))}
@@ -1239,7 +1226,7 @@ export const SuperAdminSubscriptionsView: React.FC<{ initialTab?: 'overview' | '
                     setEditingRest(null);
                     setBillingForm(null);
                   }}
-                  className="px-4 py-2 min-h-[44px] text-sm font-medium text-slate-600 hover:text-[#172B4D] disabled:control-muted cursor-pointer"
+                  className="px-4 py-2 min-h-[44px] text-sm font-medium text-slate-600 hover:text-[#161412] disabled:control-muted cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -1330,38 +1317,34 @@ export const SuperAdminReportsView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="font-display text-2xl font-bold text-[#172B4D]">Platform Reports</h2>
-        <p className="text-sm text-slate-600 mt-0.5">
-          Aggregated order volume, dine-in GMV, and tenant adoption metrics.
-        </p>
+      <AdminPageHeader
+        title="Platform Reports"
+        subtitle="Aggregated order volume, dine-in GMV, and tenant adoption metrics."
+      />
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <AdminStatCard
+          label="Gross Platform Order Volume"
+          icon={ShoppingBag}
+          highlight
+          value={formatCurrency(totalRevenueAmount)}
+        />
+        <AdminStatCard
+          label="Monthly Recurring Revenue (MRR)"
+          icon={Repeat}
+          value={formatCurrency(metrics.subscriptionMrr)}
+        />
+        <AdminStatCard
+          label="Average Order Value (Platform)"
+          icon={BarChart3}
+          value={formatCurrency(
+            totalOrdersCount > 0 ? Math.round(totalRevenueAmount / totalOrdersCount) : 0
+          )}
+        />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
-          <p className="text-xs text-slate-500">Gross Platform Order Volume</p>
-          <p className="mt-1.5 font-mono text-xl sm:text-2xl font-bold text-[#087F5B] tabular-nums truncate">
-            {formatCurrency(totalRevenueAmount)}
-          </p>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
-          <p className="text-xs text-slate-500">Monthly Recurring Revenue (MRR)</p>
-          <p className="mt-1.5 font-mono text-xl sm:text-2xl font-bold text-[#172B4D] tabular-nums truncate">
-            {formatCurrency(metrics.subscriptionMrr)}
-          </p>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
-          <p className="text-xs text-slate-500">Average Order Value (Platform)</p>
-          <p className="mt-1.5 font-mono text-xl sm:text-2xl font-bold text-[#172B4D] tabular-nums truncate">
-            {formatCurrency(
-              totalOrdersCount > 0 ? Math.round(totalRevenueAmount / totalOrdersCount) : 0
-            )}
-          </p>
-        </div>
-      </div>
-
-      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
-        <h3 className="font-display text-base font-bold text-[#172B4D] mb-4">
+      <section className="bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] p-4 sm:p-6">
+        <h3 className="font-display text-base font-bold text-[#161412] mb-4">
           Orders Processed by Restaurant
         </h3>
         <div className="h-60 sm:h-64 w-full">
@@ -1384,7 +1367,7 @@ export const SuperAdminReportsView: React.FC = () => {
               <Bar
                 dataKey="orders"
                 name="Orders"
-                fill="#172B4D"
+                fill="#161412"
                 radius={[6, 6, 0, 0]}
                 maxBarSize={48}
                 isAnimationActive={false}
@@ -1394,18 +1377,18 @@ export const SuperAdminReportsView: React.FC = () => {
         </div>
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+      <section className="bg-white border border-slate-400/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] overflow-hidden">
         <div className="px-4 sm:px-6 py-4 border-b border-slate-100">
-          <h3 className="font-display text-base font-bold text-[#172B4D]">
+          <h3 className="font-display text-base font-bold text-[#161412]">
             Tenant Performance Summary
           </h3>
         </div>
 
         {/* Desktop Table View (>= md) */}
         <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
+          <table className="w-full text-left border-collapse text-sm [&_th]:border-r [&_th]:border-slate-400 [&_th:last-child]:border-r-0 [&_td]:border-r [&_td]:border-slate-300 [&_td:last-child]:border-r-0">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-100 text-xs font-semibold text-slate-500">
+              <tr className="bg-slate-200 border-b-2 border-slate-500/80 text-[11px] uppercase tracking-wider font-bold text-[#161412]">
                 <th className="py-3 px-6">Restaurant</th>
                 <th className="py-3 px-4">City</th>
                 <th className="py-3 px-4">Plan</th>
@@ -1414,10 +1397,10 @@ export const SuperAdminReportsView: React.FC = () => {
                 <th className="py-3 px-6 text-right">Order GMV</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-400/80">
               {tenantRows.map((row) => (
                 <tr key={row.id}>
-                  <td className="py-3.5 px-6 font-semibold text-[#172B4D]">{row.name}</td>
+                  <td className="py-3.5 px-6 font-semibold text-[#161412]">{row.name}</td>
                   <td className="py-3.5 px-4 text-slate-600">{row.city}</td>
                   <td className="py-3.5 px-4 text-xs text-slate-600">{row.plan}</td>
                   <td className="py-3.5 px-4 text-right font-mono tabular-nums">{row.tables}</td>
@@ -1436,7 +1419,7 @@ export const SuperAdminReportsView: React.FC = () => {
           {tenantRows.map((row) => (
             <div key={row.id} className="p-4 space-y-2 bg-white">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-sm text-[#172B4D]">{row.name}</span>
+                <span className="font-semibold text-sm text-[#161412]">{row.name}</span>
                 <span className="text-xs text-slate-500 font-mono">{row.city}</span>
               </div>
               <div className="flex items-center justify-between text-xs text-slate-600">
@@ -1496,22 +1479,18 @@ export const SuperAdminSettingsView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 max-w-2xl">
-      <div>
-        <h2 className="font-display text-2xl font-bold text-[#172B4D]">Platform Settings</h2>
-        <p className="text-sm text-slate-600 mt-0.5">
-          Global defaults applied automatically when provisioning newly onboarded Buffet QR
-          restaurant workspaces.
-        </p>
-      </div>
+    <div className="space-y-6 max-w-3xl">
+      <AdminPageHeader
+        title="Platform Settings"
+        subtitle="Global defaults applied automatically when provisioning newly onboarded Buffet QR restaurant workspaces."
+      />
 
-      <form
-        onSubmit={handleSave}
-        className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4"
-      >
-        <h3 className="font-display text-base font-bold text-[#172B4D]">
-          New Tenant Onboarding Defaults
-        </h3>
+      <form onSubmit={handleSave}>
+        <AdminSettingsGroup
+          title="New Tenant Onboarding Defaults"
+          description="Currency and tax rate pre-filled for every new restaurant workspace."
+          contentClassName="space-y-4"
+        >
         {saveError && (
           <div
             role="alert"
@@ -1529,7 +1508,7 @@ export const SuperAdminSettingsView: React.FC = () => {
               id="sa-currency"
               value={defaultCurrencyCode}
               onChange={(e) => setDefaultCurrencyCode(e.target.value as 'INR' | 'USD' | 'EUR')}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
+              className={ADMIN_INPUT}
             >
               <option value="INR">INR (₹)</option>
               <option value="USD">USD ($)</option>
@@ -1548,7 +1527,7 @@ export const SuperAdminSettingsView: React.FC = () => {
               step="0.5"
               value={defaultTax}
               onChange={(e) => setDefaultTax(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono min-h-[42px]"
+              className={`${ADMIN_INPUT} font-mono`}
             />
           </div>
         </div>
@@ -1559,11 +1538,12 @@ export const SuperAdminSettingsView: React.FC = () => {
           <button
             type="submit"
             disabled={saving}
-            className="px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] disabled:control-inverse-muted rounded-lg cursor-pointer ml-auto"
+            className={`${ADMIN_BTN_PRIMARY} ml-auto`}
           >
             {saving ? 'Saving...' : 'Save Settings'}
           </button>
         </div>
+        </AdminSettingsGroup>
       </form>
     </div>
   );
