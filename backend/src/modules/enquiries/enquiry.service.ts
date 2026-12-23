@@ -291,7 +291,7 @@ export function createEnquiryEmailProvider(config: ReturnType<typeof enquiryEmai
         method: 'POST',
         headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json',
           ...(requestId ? { 'Idempotency-Key': `enquiry/${requestId}` } : {}) },
-        body: JSON.stringify({ from: `BuffetQR <${config.from}>`, to: [config.to],
+        body: JSON.stringify({ from: `BuffetQR <${config.from}>`, to: [message.to],
           reply_to: message.replyTo, subject: message.subject, text: message.text, html: message.html }),
         signal: AbortSignal.timeout(10_000),
       });

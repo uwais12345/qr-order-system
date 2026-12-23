@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 vi.mock('../../src/config/prisma.js', () => ({ prisma: { subscriptionPlan: { findFirst: vi.fn() } } }));
-import { createEnquiryService, enquirySchema, makeMessage, smtpConfig } from '../../src/modules/enquiries/enquiry.service.js';
+import { createEnquiryService, enquirySchema, makeMessage, smtpConfig, type EmailMessage } from '../../src/modules/enquiries/enquiry.service.js';
 
 const input = {
   requestId: '123e4567-e89b-42d3-a456-426614174000', type: 'Book a demo' as const,
@@ -29,11 +29,14 @@ describe('public enquiries', () => {
     expect(message.to).toBe(config.to);
   });
   it('deduplicates concurrent and repeated accepted requests', async () => {
-    const send = vi.fn(async () => {});
+    const sent: EmailMessage[] = [];
+    const send = vi.fn(async (msg: EmailMessage) => { sent.push(msg); });
     const service = createEnquiryService({ config: () => config, provider: () => ({ send }), validatePlan: async () => {} });
     const [a, b] = await Promise.all([service(input), service(input)]);
     expect(a).toEqual(b);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(sent[0].to).toBe(config.to);
+    expect(sent[1].to).toBe(input.email);
     await expect(service({ ...input, name: 'Other Name' })).rejects.toMatchObject({ statusCode: 409 });
   });
   it('rejects invalid plans before sending and permits retry after SMTP failure', async () => {
