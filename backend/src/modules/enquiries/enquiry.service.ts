@@ -135,7 +135,7 @@ export function createEnquiryService<C extends { from: string; to: string }>(dep
       if (input.planCode) await deps.validatePlan(input.planCode);
       // Stable HTTPS content lets the provider deduplicate retries after a lost response.
       const stable = 'provider' in config && config.provider === 'resend';
-      const reference = 'BQ-' + (stable ? input.requestId : randomUUID());
+      const reference = 'BQ-' + (stable ? input.requestId : randomUUID()).replace(/-/g, '').slice(0, 8).toUpperCase();
       try {
         await deps.provider(config).send(makeMessage(input, reference, stable ? '' : new Date().toISOString(), config.from, config.to), input.requestId);
       } catch {

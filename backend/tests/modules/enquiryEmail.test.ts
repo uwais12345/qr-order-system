@@ -33,7 +33,7 @@ describe('HTTPS enquiry delivery', () => {
     vi.stubGlobal('fetch', fetchMock);
     const service = createEnquiryService({ config: enquiryEmailConfig, provider: createEnquiryEmailProvider, validatePlan: async () => {} });
     await expect(service(input)).rejects.toMatchObject({ statusCode: 503 });
-    await expect(service(input)).resolves.toHaveProperty('reference');
+    await expect(service(input)).resolves.toEqual({ reference: 'BQ-123E4567' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const [url, first] = fetchMock.mock.calls[0];
     const [, second] = fetchMock.mock.calls[1];
