@@ -129,24 +129,25 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
     return () => mql.removeEventListener('change', onChange);
   }, []);
   const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string }>({});
-  const [showForgotModal, setShowForgotModal] = useState(false);
+  const [authView, setAuthView] = useState<
+    'login' | 'forgot-email' | 'forgot-otp' | 'forgot-success'
+  >('login');
   const [resetEmail, setResetEmail] = useState('');
   const [resetOtp, setResetOtp] = useState('');
   const [resetNewPassword, setResetNewPassword] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(false);
   const [resetError, setResetError] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
-  const [resetOtpRequested, setResetOtpRequested] = useState(false);
-  const [resetSent, setResetSent] = useState(false);
   const [resetResendCooldown, setResetResendCooldown] = useState(0);
   const [resetNotice, setResetNotice] = useState('');
 
   useEffect(() => {
-    if (!showForgotModal || resetResendCooldown <= 0) return;
+    if (authView !== 'forgot-otp' || resetResendCooldown <= 0) return;
     const timer = window.setTimeout(() => {
       setResetResendCooldown((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [showForgotModal, resetResendCooldown]);
+  }, [authView, resetResendCooldown]);
 
   const onSuccessRef = useRef(onSuccess);
   const onLoginPendingChangeRef = useRef(onLoginPendingChange);
@@ -228,25 +229,55 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
     finishSuccessfulLogin();
   };
 
+  const openInlineForgotPassword = () => {
+    setResetEmail(email);
+    setResetOtp('');
+    setResetNewPassword('');
+    setShowResetPassword(false);
+    setResetError('');
+    setResetNotice('');
+    setResetResendCooldown(0);
+    setErrors({});
+    setAuthView('forgot-email');
+  };
+
+  const returnToLogin = (prefillEmail?: string) => {
+    if (prefillEmail !== undefined) {
+      setEmail(prefillEmail);
+      setPassword('');
+    }
+    setResetOtp('');
+    setResetNewPassword('');
+    setShowResetPassword(false);
+    setResetError('');
+    setResetNotice('');
+    setErrors({});
+    setAuthView('login');
+  };
+
   const handleForgotSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (resetLoading) return;
-    if (!resetEmail.trim() || !resetEmail.includes('@')) return;
+    const trimmedEmail = resetEmail.trim();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setResetError('Enter a valid registered email address.');
+      return;
+    }
     setResetError('');
     setResetNotice('');
 
     if (!backendMode) {
-      setResetSent(true);
+      setAuthView('forgot-success');
       return;
     }
 
     setResetLoading(true);
     try {
-      if (!resetOtpRequested) {
-        await serveqrApi.auth.requestPasswordReset(resetEmail.trim());
-        setResetOtpRequested(true);
+      if (authView === 'forgot-email') {
+        await serveqrApi.auth.requestPasswordReset(trimmedEmail);
         setResetResendCooldown(30);
-      } else {
+        setAuthView('forgot-otp');
+      } else if (authView === 'forgot-otp') {
         if (!/^\d{6}$/.test(resetOtp.trim())) {
           setResetError('Enter the 6-digit OTP sent to your email.');
           return;
@@ -256,11 +287,11 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
           return;
         }
         await serveqrApi.auth.confirmPasswordReset({
-          email: resetEmail.trim(),
+          email: trimmedEmail,
           code: resetOtp.trim(),
           newPassword: resetNewPassword,
         });
-        setResetSent(true);
+        setAuthView('forgot-success');
       }
     } catch (err) {
       setResetError(err instanceof Error ? err.message : 'Unable to process password reset.');
@@ -425,7 +456,9 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
         )}
 
         <main
-          className={`relative z-20 flex min-h-0 w-full flex-none flex-col items-center justify-center overflow-hidden rounded-t-[28px] px-5 pt-6 pb-24 transition-all duration-300 ease-out sm:px-8 md:min-h-0 md:flex-1 md:rounded-none md:rounded-r-[36px] md:p-6 ${
+          className={`relative z-20 flex min-h-0 w-full flex-none flex-col items-center justify-center rounded-t-[28px] px-5 pt-6 pb-24 transition-all duration-300 ease-out sm:px-8 md:min-h-0 md:flex-1 md:rounded-none md:rounded-r-[36px] md:p-6 ${
+            authView === 'login' ? 'overflow-hidden' : 'overflow-y-auto'
+          } ${
             loginSuccess
               ? 'pointer-events-none -translate-y-3 opacity-0 bg-[#F5F6F9] md:translate-y-0 md:opacity-100 md:bg-transparent'
               : 'bg-[#F5F6F9] opacity-100'
@@ -519,168 +552,390 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                 </button>
               </div>
             ) : (
-              <>
-                <div className="mb-1 sm:mb-4">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#087F5B]">
-                    {isSuperAdmin ? 'Platform Governance' : 'Restaurant Workspace'}
-                  </p>
-                  <h1 className={`mt-0.5 font-display text-lg font-bold ${inkColorClass} sm:mt-1 sm:text-2xl`}>
-                    {isSuperAdmin ? 'Super Admin Login' : 'Restaurant Owner Login'}
-                  </h1>
-                  {isSuperAdmin && (
-                    <p className="mt-1 hidden text-[11px] leading-snug text-slate-600 sm:block sm:text-xs">
-                      Sign in to manage registered restaurants, subscriptions, and platform analytics.
-                    </p>
-                  )}
-                </div>
-
-                <form onSubmit={handleSubmit} noValidate className="space-y-1 sm:space-y-3">
-                  <div>
-                    <label
-                      htmlFor="login-email"
-                      className="mb-0.5 block text-[11px] font-semibold text-slate-600 sm:mb-1"
-                    >
-                      Email
-                    </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        id="login-email"
-                        type="email"
-                        value={email}
-                        onChange={(e) => {
-                          setEmail(e.target.value);
-                          if (errors.email || errors.form) setErrors({});
-                        }}
-                        placeholder={errors.email || 'Email address'}
-                        autoComplete="email"
-                        className={`min-h-[48px] w-full rounded-2xl border bg-[#EEF2F6] py-3 pl-10 pr-3.5 text-sm focus:border-black/25 focus:bg-white focus:outline-none focus:ring-1 focus:ring-black/10 sm:min-h-11 sm:py-2.5 ${errors.email ? 'border-amber-400 placeholder:text-amber-700' : 'border-transparent'
-                          }`}
-                      />
+              <AnimatePresence mode="wait" initial={false}>
+                {authView === 'login' ? (
+                  <motion.div
+                    key="auth-view-login"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    <div className="mb-1 sm:mb-4">
+                      <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#087F5B]">
+                        {isSuperAdmin ? 'Platform Governance' : 'Restaurant Workspace'}
+                      </p>
+                      <h1 className={`mt-0.5 font-display text-lg font-bold ${inkColorClass} sm:mt-1 sm:text-2xl`}>
+                        {isSuperAdmin ? 'Super Admin Login' : 'Restaurant Owner Login'}
+                      </h1>
+                      {isSuperAdmin && (
+                        <p className="mt-1 hidden text-[11px] leading-snug text-slate-600 sm:block sm:text-xs">
+                          Sign in to manage registered restaurants, subscriptions, and platform analytics.
+                        </p>
+                      )}
                     </div>
-                  </div>
 
-                  <div>
-                    <label
-                      htmlFor="login-password"
-                      className="mb-0.5 block text-[11px] font-semibold text-slate-600 sm:mb-1"
-                    >
-                      Password
-                    </label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        id="login-password"
-                        type={showPassword ? 'text' : 'password'}
-                        value={password}
-                        onChange={(e) => {
-                          setPassword(e.target.value);
-                          if (errors.password || errors.form) setErrors({});
-                        }}
-                        placeholder={errors.password || 'Password'}
-                        autoComplete="current-password"
-                        className={`min-h-[48px] w-full rounded-2xl border bg-[#EEF2F6] py-3 pl-10 pr-10 text-sm focus:border-black/25 focus:bg-white focus:outline-none focus:ring-1 focus:ring-black/10 sm:min-h-11 sm:py-2.5 ${errors.password ? 'border-amber-400 placeholder:text-amber-700' : 'border-transparent'
-                          }`}
-                      />
+                    <form onSubmit={handleSubmit} noValidate className="space-y-1 sm:space-y-3">
+                      <div>
+                        <label
+                          htmlFor="login-email"
+                          className="mb-0.5 block text-[11px] font-semibold text-slate-600 sm:mb-1"
+                        >
+                          Email
+                        </label>
+                        <div className="relative">
+                          <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            id="login-email"
+                            type="email"
+                            value={email}
+                            onChange={(e) => {
+                              setEmail(e.target.value);
+                              if (errors.email || errors.form) setErrors({});
+                            }}
+                            placeholder={errors.email || 'Email address'}
+                            autoComplete="email"
+                            className={`min-h-[48px] w-full rounded-2xl border bg-[#EEF2F6] py-3 pl-10 pr-3.5 text-sm focus:border-black/25 focus:bg-white focus:outline-none focus:ring-1 focus:ring-black/10 sm:min-h-11 sm:py-2.5 ${errors.email ? 'border-amber-400 placeholder:text-amber-700' : 'border-transparent'
+                              }`}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="login-password"
+                          className="mb-0.5 block text-[11px] font-semibold text-slate-600 sm:mb-1"
+                        >
+                          Password
+                        </label>
+                        <div className="relative">
+                          <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            id="login-password"
+                            type={showPassword ? 'text' : 'password'}
+                            value={password}
+                            onChange={(e) => {
+                              setPassword(e.target.value);
+                              if (errors.password || errors.form) setErrors({});
+                            }}
+                            placeholder={errors.password || 'Password'}
+                            autoComplete="current-password"
+                            className={`min-h-[48px] w-full rounded-2xl border bg-[#EEF2F6] py-3 pl-10 pr-10 text-sm focus:border-black/25 focus:bg-white focus:outline-none focus:ring-1 focus:ring-black/10 sm:min-h-11 sm:py-2.5 ${errors.password ? 'border-amber-400 placeholder:text-amber-700' : 'border-transparent'
+                              }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword((prev) => !prev)}
+                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-2 min-h-[38px] min-w-[38px] flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                          >
+                            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <label className="inline-flex cursor-pointer select-none items-center gap-2 text-xs text-slate-600">
+                          <input
+                            type="checkbox"
+                            checked={rememberMe}
+                            onChange={(e) => setRememberMe(e.target.checked)}
+                            className="w-4 h-4 rounded border-slate-300 text-[#087F5B] focus:ring-[#087F5B]"
+                          />
+                          Remember me
+                        </label>
+                        <button
+                          type="button"
+                          onClick={openInlineForgotPassword}
+                          className="cursor-pointer text-xs font-medium text-[#087F5B] hover:text-[#06674A]"
+                        >
+                          Forgot password?
+                        </button>
+                      </div>
+
                       <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-2 min-h-[38px] min-w-[38px] flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                        type="submit"
+                        disabled={submitting || loginSuccess}
+                        className={`inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 sm:min-h-11 ${brandBackgroundClass
+                          } ${submitting ? 'disabled:control-inverse-muted' : ''} ${loginSuccess ? 'pointer-events-none' : ''
+                          } focus-visible:ring-[#161412]`}
                       >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        {submitting ? (
+                          'Authenticating...'
+                        ) : (
+                          <span className={loginSuccess ? 'button-success-enter' : undefined} aria-live="polite">
+                            {loginSuccess ? 'Success!' : 'Sign In'}
+                          </span>
+                        )}
+                        {!submitting &&
+                          (loginSuccess ? (
+                            <CheckCircle2 className="h-4 w-4 text-amber-400 button-success-enter" />
+                          ) : (
+                            <ArrowRight className="h-4 w-4 text-amber-400" />
+                          ))}
                       </button>
-                    </div>
-                  </div>
+                    </form>
 
-                  <div className="flex items-center justify-between">
-                    <label className="inline-flex cursor-pointer select-none items-center gap-2 text-xs text-slate-600">
-                      <input
-                        type="checkbox"
-                        checked={rememberMe}
-                        onChange={(e) => setRememberMe(e.target.checked)}
-                        className="w-4 h-4 rounded border-slate-300 text-[#087F5B] focus:ring-[#087F5B]"
-                      />
-                      Remember me
-                    </label>
+                    {!isSuperAdmin && !backendMode && (
+                      <div className="mt-3 border-t border-slate-100 pt-2.5">
+                        <p className="mb-1.5 text-[10px] font-medium text-slate-500">
+                          Quick-fill demo restaurant owner workspace:
+                        </p>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {state.restaurants.slice(0, 5).map((r) => (
+                            <button
+                              key={r.id}
+                              type="button"
+                              onClick={() => {
+                                setEmail(r.ownerEmail);
+                                setPassword(r.ownerEmail === 'testing@mydeen.com' ? 'test123' : 'serveqr2026');
+                                setErrors({});
+                              }}
+                              className="flex min-h-9 w-full cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-left text-[10px] transition-colors hover:border-[#087F5B]/50 hover:bg-slate-50"
+                            >
+                              <span className="min-w-0 flex-1">
+                                <span className={`block truncate font-semibold ${inkColorClass}`}>
+                                  {r.name} ({r.ownerName})
+                                  {r.subscriptionStatus !== 'ACTIVE' && (
+                                    <span className="ml-1 font-mono text-amber-700">
+                                      [{r.subscriptionStatus}]
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="block truncate font-mono text-[9px] text-slate-500">
+                                  {r.ownerEmail}
+                                </span>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </motion.div>
+                ) : authView === 'forgot-success' ? (
+                  <motion.div
+                    key="auth-view-forgot-success"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                    className="space-y-4"
+                  >
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#087F5B]">
+                        Account Recovery
+                      </p>
+                      <h1 className={`mt-0.5 font-display text-lg font-bold ${inkColorClass} sm:mt-1 sm:text-2xl`}>
+                        Password Reset Complete
+                      </h1>
+                    </div>
+
+                    <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-[#06674A] sm:text-sm">
+                      <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#087F5B]" />
+                      <p className="leading-relaxed">
+                        {backendMode ? (
+                          <>
+                            Password updated for{' '}
+                            <span className="font-mono font-semibold">{resetEmail.trim()}</span>. You can
+                            now sign in with your new password.
+                          </>
+                        ) : (
+                          <>
+                            A secure password setup link has been queued for{' '}
+                            <span className="font-mono font-semibold">{resetEmail.trim()}</span>.
+                          </>
+                        )}
+                      </p>
+                    </div>
+
                     <button
                       type="button"
-                      onClick={() => {
-                        setResetEmail(email);
-                        setResetOtp('');
-                        setResetNewPassword('');
-                        setResetError('');
-                        setResetOtpRequested(false);
-                        setResetSent(false);
-                        setResetResendCooldown(0);
-                        setResetNotice('');
-                        setShowForgotModal(true);
-                      }}
-                      className="cursor-pointer text-xs font-medium text-[#087F5B] hover:text-[#06674A]"
+                      onClick={() => returnToLogin(resetEmail.trim())}
+                      className={`inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors sm:min-h-11 ${brandBackgroundClass}`}
                     >
-                      Forgot password?
+                      <span>Back to Sign In</span>
+                      <ArrowRight className="h-4 w-4 text-amber-400" />
                     </button>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={submitting || loginSuccess}
-                    className={`inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 sm:min-h-11 ${brandBackgroundClass
-                      } ${submitting ? 'disabled:control-inverse-muted' : ''} ${loginSuccess ? 'pointer-events-none' : ''
-                      } focus-visible:ring-[#161412]`}
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key={`auth-view-${authView}`}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                    className="space-y-3"
                   >
-                    {submitting ? (
-                      'Authenticating...'
-                    ) : (
-                      <span className={loginSuccess ? 'button-success-enter' : undefined} aria-live="polite">
-                        {loginSuccess ? 'Success!' : 'Sign In'}
-                      </span>
-                    )}
-                    {!submitting &&
-                      (loginSuccess ? (
-                        <CheckCircle2 className="h-4 w-4 text-amber-400 button-success-enter" />
-                      ) : (
-                        <ArrowRight className="h-4 w-4 text-amber-400" />
-                      ))}
-                  </button>
-                </form>
-
-                {!isSuperAdmin && !backendMode && (
-                  <div className="mt-3 border-t border-slate-100 pt-2.5">
-                    <p className="mb-1.5 text-[10px] font-medium text-slate-500">
-                      Quick-fill demo restaurant owner workspace:
-                    </p>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {state.restaurants.slice(0, 5).map((r) => (
-                        <button
-                          key={r.id}
-                          type="button"
-                          onClick={() => {
-                            setEmail(r.ownerEmail);
-                            setPassword(r.ownerEmail === 'testing@mydeen.com' ? 'test123' : 'serveqr2026');
-                            setErrors({});
-                          }}
-                          className="flex min-h-9 w-full cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-left text-[10px] transition-colors hover:border-[#087F5B]/50 hover:bg-slate-50"
-                        >
-                          <span className="min-w-0 flex-1">
-                            <span className={`block truncate font-semibold ${inkColorClass}`}>
-                              {r.name} ({r.ownerName})
-                              {r.subscriptionStatus !== 'ACTIVE' && (
-                                <span className="ml-1 font-mono text-amber-700">
-                                  [{r.subscriptionStatus}]
-                                </span>
-                              )}
-                            </span>
-                            <span className="block truncate font-mono text-[9px] text-slate-500">
-                              {r.ownerEmail}
-                            </span>
-                          </span>
-                        </button>
-                      ))}
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => returnToLogin()}
+                        className={`mb-2 inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-600 transition-colors ${hoverInkColorClass}`}
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                        <span>Back to Login</span>
+                      </button>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#087F5B]">
+                        Account Recovery
+                      </p>
+                      <h1 className={`mt-0.5 font-display text-lg font-bold ${inkColorClass} sm:mt-1 sm:text-2xl`}>
+                        {authView === 'forgot-otp' ? 'Verify & Reset Password' : 'Reset Password'}
+                      </h1>
+                      <p className="mt-1 text-[11px] leading-snug text-slate-600 sm:text-xs">
+                        {backendMode
+                          ? authView === 'forgot-otp'
+                            ? 'Enter the 6-digit verification OTP sent to your email along with your new password.'
+                            : 'Enter your registered email address to receive a 6-digit password reset OTP.'
+                          : 'Enter your account email and we will generate a secure password reset invitation.'}
+                      </p>
                     </div>
-                  </div>
+
+                    <form onSubmit={handleForgotSubmit} noValidate className="space-y-2.5 sm:space-y-3">
+                      <div>
+                        <label
+                          htmlFor="reset-email"
+                          className="mb-0.5 block text-[11px] font-semibold text-slate-600 sm:mb-1"
+                        >
+                          Email address
+                        </label>
+                        <div className="relative">
+                          <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                          <input
+                            id="reset-email"
+                            type="email"
+                            required
+                            disabled={backendMode && authView === 'forgot-otp'}
+                            value={resetEmail}
+                            onChange={(e) => {
+                              setResetEmail(e.target.value);
+                              if (resetError) setResetError('');
+                            }}
+                            placeholder="Email address"
+                            autoComplete="email"
+                            className="min-h-[44px] w-full rounded-2xl border border-transparent bg-[#EEF2F6] py-2.5 pl-10 pr-3.5 text-sm focus:border-black/25 focus:bg-white focus:outline-none focus:ring-1 focus:ring-black/10 disabled:opacity-75 sm:min-h-11"
+                          />
+                        </div>
+                      </div>
+
+                      {backendMode && authView === 'forgot-otp' && (
+                        <>
+                          <div className={`rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs ${inkColorClass}`}>
+                            {resetNotice ? (
+                              resetNotice
+                            ) : (
+                              <>
+                                If an active account exists for{' '}
+                                <span className="font-mono font-semibold">{resetEmail.trim()}</span>, a
+                                6-digit OTP has been dispatched.
+                              </>
+                            )}
+                          </div>
+
+                          <div>
+                            <div className="mb-0.5 flex items-center justify-between sm:mb-1">
+                              <label
+                                htmlFor="reset-otp"
+                                className="block text-[11px] font-semibold text-slate-600"
+                              >
+                                6-digit Verification OTP
+                              </label>
+                              <button
+                                type="button"
+                                disabled={resetLoading || resetResendCooldown > 0}
+                                onClick={handleResendResetOtp}
+                                className="cursor-pointer text-xs font-semibold text-[#087F5B] hover:text-[#06674A] disabled:control-muted"
+                              >
+                                {resetResendCooldown > 0
+                                  ? `Resend OTP (${resetResendCooldown}s)`
+                                  : 'Resend OTP'}
+                              </button>
+                            </div>
+                            <input
+                              id="reset-otp"
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={6}
+                              required
+                              value={resetOtp}
+                              onChange={(e) => {
+                                setResetOtp(e.target.value.replace(/\D/g, '').slice(0, 6));
+                                if (resetError) setResetError('');
+                              }}
+                              placeholder="Enter 6-digit OTP"
+                              autoComplete="one-time-code"
+                              className="min-h-[44px] w-full rounded-2xl border border-transparent bg-[#EEF2F6] px-3.5 py-2.5 font-mono text-sm tracking-widest focus:border-black/25 focus:bg-white focus:outline-none focus:ring-1 focus:ring-black/10 sm:min-h-11"
+                            />
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor="reset-new-password"
+                              className="mb-0.5 block text-[11px] font-semibold text-slate-600 sm:mb-1"
+                            >
+                              New Password (min 8 chars)
+                            </label>
+                            <div className="relative">
+                              <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                              <input
+                                id="reset-new-password"
+                                type={showResetPassword ? 'text' : 'password'}
+                                minLength={8}
+                                required
+                                value={resetNewPassword}
+                                onChange={(e) => {
+                                  setResetNewPassword(e.target.value);
+                                  if (resetError) setResetError('');
+                                }}
+                                placeholder="Enter new password"
+                                autoComplete="new-password"
+                                className="min-h-[44px] w-full rounded-2xl border border-transparent bg-[#EEF2F6] py-2.5 pl-10 pr-10 text-sm focus:border-black/25 focus:bg-white focus:outline-none focus:ring-1 focus:ring-black/10 sm:min-h-11"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowResetPassword((prev) => !prev)}
+                                aria-label={showResetPassword ? 'Hide new password' : 'Show new password'}
+                                className="absolute right-2.5 top-1/2 flex min-h-[38px] min-w-[38px] -translate-y-1/2 cursor-pointer items-center justify-center p-2 text-slate-400 hover:text-slate-600"
+                              >
+                                {showResetPassword ? (
+                                  <EyeOff className="h-4 w-4" />
+                                ) : (
+                                  <Eye className="h-4 w-4" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        </>
+                      )}
+
+                      {resetError && (
+                        <div
+                          role="alert"
+                          className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+                        >
+                          {resetError}
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={resetLoading}
+                        className={`inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors disabled:control-inverse-muted sm:min-h-11 ${brandBackgroundClass}`}
+                      >
+                        <span>
+                          {resetLoading
+                            ? 'Please wait...'
+                            : backendMode
+                              ? authView === 'forgot-otp'
+                                ? 'Verify & Reset Password'
+                                : 'Send Reset OTP'
+                              : 'Send Reset Link'}
+                        </span>
+                        {!resetLoading && <ArrowRight className="h-4 w-4 text-amber-400" />}
+                      </button>
+                    </form>
+                  </motion.div>
                 )}
-              </>
+              </AnimatePresence>
             )}
           </div>
         </main>
@@ -696,155 +951,6 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
               !
             </span>
             <span className="min-w-0 flex-1 leading-snug">{errors.form}</span>
-          </div>
-        </div>
-      )}
-
-      {showForgotModal && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="forgot-pw-title"
-        >
-          <div className="w-full max-w-sm bg-white border border-slate-200 rounded-xl p-4 sm:p-6 shadow-2xl max-h-[90dvh] flex flex-col">
-            <h2 id="forgot-pw-title" className={`font-display text-lg font-bold ${inkColorClass}`}>
-              Reset Password
-            </h2>
-            {resetSent ? (
-              <div className="mt-4">
-                <div className="flex items-start gap-2.5 text-sm text-[#087F5B]">
-                  <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
-                  <p>
-                    {backendMode ? (
-                      <>
-                        Password updated for <span className="font-mono font-medium">{resetEmail}</span>.
-                        You can now sign in with your new password.
-                      </>
-                    ) : (
-                      <>
-                        A secure password setup link has been queued for{' '}
-                        <span className="font-mono font-medium">{resetEmail}</span>.
-                      </>
-                    )}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowForgotModal(false)}
-                  className={`mt-5 w-full py-2.5 px-4 min-h-[44px] text-sm font-semibold text-white ${brandBackgroundClass} rounded-lg cursor-pointer`}
-                >
-                  Done
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={handleForgotSubmit} className="mt-3 space-y-4">
-                <p className="text-xs sm:text-sm text-slate-600">
-                  {backendMode
-                    ? resetOtpRequested
-                      ? 'Enter the 6-digit verification OTP sent to your email along with your new password.'
-                      : 'Enter your registered email address to receive a 6-digit password reset OTP.'
-                    : 'Enter your account email and we will generate a secure password reset invitation.'}
-                </p>
-                <div>
-                  <label htmlFor="reset-email" className="block text-xs sm:text-sm font-medium text-[#202938] mb-1">
-                    Email address
-                  </label>
-                  <input
-                    id="reset-email"
-                    type="email"
-                    required
-                    disabled={backendMode && resetOtpRequested}
-                    value={resetEmail}
-                    onChange={(e) => setResetEmail(e.target.value)}
-                    className="w-full px-3.5 py-2 min-h-[42px] text-sm border border-slate-300 rounded-lg disabled:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
-                  />
-                </div>
-                {backendMode && resetOtpRequested && (
-                  <>
-                    <div className={`px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs ${inkColorClass}`}>
-                      {resetNotice ? (
-                        resetNotice
-                      ) : (
-                        <>
-                          If an active account exists for{' '}
-                          <span className="font-mono font-semibold">{resetEmail}</span>, a 6-digit OTP has
-                          been dispatched.
-                        </>
-                      )}
-                    </div>
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label htmlFor="reset-otp" className="block text-xs sm:text-sm font-medium text-[#202938]">
-                          6-digit Verification OTP
-                        </label>
-                        <button
-                          type="button"
-                          disabled={resetLoading || resetResendCooldown > 0}
-                          onClick={handleResendResetOtp}
-                          className="text-xs font-semibold text-[#087F5B] hover:text-[#06674A] disabled:control-muted cursor-pointer"
-                        >
-                          {resetResendCooldown > 0 ? `Resend OTP (${resetResendCooldown}s)` : 'Resend OTP'}
-                        </button>
-                      </div>
-                      <input
-                        id="reset-otp"
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={6}
-                        required
-                        value={resetOtp}
-                        onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                        placeholder="Enter 6-digit OTP"
-                        className="w-full px-3.5 py-2 min-h-[42px] text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="reset-new-password" className="block text-xs sm:text-sm font-medium text-[#202938] mb-1">
-                        New Password (min 8 chars)
-                      </label>
-                      <input
-                        id="reset-new-password"
-                        type="password"
-                        minLength={8}
-                        required
-                        value={resetNewPassword}
-                        onChange={(e) => setResetNewPassword(e.target.value)}
-                        placeholder="Enter new password"
-                        className="w-full px-3.5 py-2 min-h-[42px] text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#087F5B]/25 focus:border-[#087F5B]"
-                      />
-                    </div>
-                  </>
-                )}
-                {resetError && (
-                  <p role="alert" className="text-xs text-red-600">
-                    {resetError}
-                  </p>
-                )}
-                <div className="flex items-center justify-end gap-2.5 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowForgotModal(false)}
-                    className="px-3.5 py-2 min-h-[44px] text-sm font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={resetLoading}
-                    className={`min-h-[44px] cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:control-inverse-muted ${brandBackgroundClass}`}
-                  >
-                    {resetLoading
-                      ? 'Please wait...'
-                      : backendMode
-                        ? resetOtpRequested
-                          ? 'Verify & Reset Password'
-                          : 'Send Reset OTP'
-                        : 'Send Reset Link'}
-                  </button>
-                </div>
-              </form>
-            )}
           </div>
         </div>
       )}
