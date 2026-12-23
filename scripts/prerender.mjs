@@ -23,6 +23,15 @@ try {
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'index.html'), html);
   }
-  await writeFile('dist/sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
-    Object.values(SEO_PAGES).map(p => '<url><loc>' + SITE_URL + (p.path === '/' ? '/' : p.path) + '</loc></url>').join('') + '</urlset>\n');
+  const lastmod = new Date().toISOString().slice(0, 10);
+  const priorityFor = (path) => {
+    if (path === '/') return '1.0';
+    if (path === '/restaurant-software-tamil-nadu' || path === '/qr-ordering-software-india' || path === '/pricing' || path === '/features') return '0.9';
+    if (path === '/privacy') return '0.4';
+    return '0.8';
+  };
+  await writeFile('dist/sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+    Object.values(SEO_PAGES).map(p =>
+      '  <url><loc>' + SITE_URL + (p.path === '/' ? '/' : p.path) + '</loc><lastmod>' + lastmod + '</lastmod><priority>' + priorityFor(p.path) + '</priority></url>'
+    ).join('\n') + '\n</urlset>\n');
 } finally { await server.close(); }

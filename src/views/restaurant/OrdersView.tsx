@@ -12,6 +12,7 @@ import { StatusLabel } from '../../components/StatusText';
 import { CancelOrderModal } from '../../components/orders/CancelOrderModal';
 import { SmartScrollTabs } from '../../components/restaurant/SmartScrollTabs';
 import { AdminPageHeader } from '../../components/restaurant/AdminUi';
+import { useOrderActionGuard } from '../../hooks/useOrderActionGuard';
 
 interface OrdersViewProps {
   restaurant: Restaurant;
@@ -45,7 +46,8 @@ function getPrimaryActionLabel(currentStatus: OrderStatus, nextStatus: OrderStat
 }
 
 export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
-  const { state, updateOrderStatus } = useServeQR();
+  const { state, updateOrderStatus, hasOlderOrders, loadingOlderOrders, loadOlderOrders, activeQueueTruncated } = useServeQR();
+  const { run: transitionOrder, pendingIds } = useOrderActionGuard(updateOrderStatus);
   const orders = useMemo(
     () =>
       scopeOrdersByRestaurant(state.orders, restaurant.id).filter(
@@ -313,6 +315,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                           {canCancelOrReject && (
                             <button
                               type="button"
+                              disabled={pendingIds.has(order.id)}
                               onClick={() =>
                                 setCancelTarget({
                                   order,
@@ -327,7 +330,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                           {nextStatus && order.status !== 'Cancelled' && (
                             <button
                               type="button"
-                              onClick={() => updateOrderStatus(order.id, nextStatus)}
+                              disabled={pendingIds.has(order.id)}
+                              onClick={() => void transitionOrder(order.id, nextStatus)}
                               className="h-8 whitespace-nowrap px-3 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] rounded-lg cursor-pointer transition-colors"
                             >
                               {getPrimaryActionLabel(order.status, nextStatus)}
@@ -493,6 +497,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                     {canCancelOrReject && (
                       <button
                         type="button"
+                        disabled={pendingIds.has(order.id)}
                         onClick={() =>
                           setCancelTarget({
                             order,
@@ -507,7 +512,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
                     {hasNext && nextStatus && (
                       <button
                         type="button"
-                        onClick={() => updateOrderStatus(order.id, nextStatus)}
+                        disabled={pendingIds.has(order.id)}
+                        onClick={() => void transitionOrder(order.id, nextStatus)}
                         className="w-full min-h-[42px] px-3 py-2 text-xs font-semibold text-white bg-[#087F5B] hover:bg-[#06674A] active:bg-[#05513A] rounded-lg cursor-pointer transition-colors text-center"
                       >
                         {getPrimaryActionLabel(order.status, nextStatus)}
@@ -521,12 +527,24 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ restaurant }) => {
         )}
       </div>
 
+      {activeQueueTruncated && (
+        <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+          The kitchen queue is very large. Load older orders to see additional tickets.
+        </p>
+      )}
+      {hasOlderOrders && (
+        <button type="button" disabled={loadingOlderOrders} onClick={() => void loadOlderOrders()}
+          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold disabled:opacity-60">
+          {loadingOlderOrders ? 'Loading orders…' : 'Load older orders'}
+        </button>
+      )}
+
       <CancelOrderModal
         order={cancelTarget?.order ?? null}
         actionType={cancelTarget?.actionType ?? 'reject'}
         onClose={() => setCancelTarget(null)}
         onConfirm={(order, reason) =>
-          updateOrderStatus(order.id, 'Cancelled', reason, {
+          transitionOrder(order.id, 'Cancelled', reason, {
             rejectPending: order.status === 'Pending',
           })
         }

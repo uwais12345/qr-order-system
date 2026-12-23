@@ -23,6 +23,7 @@ import {
   ReceiptText,
   Mic,
   Plus,
+  Minus,
   Layers,
   ChartColumn,
   MonitorSmartphone,
@@ -96,26 +97,6 @@ const logo = (
     <img className="brand-wordmark" src="/images/buffetqr-logo.svg" width="160" height="34" alt="BuffetQR" />
   </a>
 );
-function CallbackForm() {
-  const open = useAssistant();
-  if (marketingOnly) return <p role="status">Online enquiries are temporarily unavailable.</p>;
-  return (
-    <form className="quick" onSubmit={event => {
-      event.preventDefault();
-      const contact = String(new FormData(event.currentTarget).get("contact")).trim();
-      open("Book a demo", contact.includes("@") ? { email: contact } : { phone: contact });
-      event.currentTarget.reset();
-    }}>
-      <label>
-        <input name="contact" aria-label="Work email or WhatsApp" required maxLength={160}
-          placeholder="Enter work email or WhatsApp"
-          pattern="[^\s@]+@[^\s@]+\.[^\s@]+|\+?(?: *[0-9]){8,15}" />
-      </label>
-      <button className="btn">Continue in chat <ArrowRight size={17} /></button>
-    </form>
-  );
-}
-
 const demoFields = [
   ["name", "Name", "name"],
   ["restaurant", "Restaurant name", "organization"],
@@ -1063,10 +1044,6 @@ export function LandingShell({ page, onNavigate, children }: {
               {sales}
               <PrivacyFooterLinks />
             </div>
-            <div>
-              <b>Request a callback</b>
-              <CallbackForm />
-            </div>
           </div>
           <div className="footer-wordmark" aria-hidden="true"><img src="/images/buffetqr-logo.svg" width="2400" height="512" alt="" /></div>
         </div>
@@ -1273,6 +1250,8 @@ export function App({ page = "", onNavigate }: { page?: string; onNavigate?: (pa
           <div>
             {LANDING_FAQ.map(([q, a], i) => {
               const isOpen = openFaq === i;
+              const triggerId = `landing-faq-trigger-${i}`;
+              const panelId = `landing-faq-panel-${i}`;
               return (
                 <div
                   key={q}
@@ -1280,23 +1259,22 @@ export function App({ page = "", onNavigate }: { page?: string; onNavigate?: (pa
                   data-open={isOpen || undefined}
                 >
                   <button
+                    id={triggerId}
                     type="button"
                     className="faq-trigger"
                     aria-expanded={isOpen}
+                    aria-controls={panelId}
                     onClick={() => setOpenFaq(isOpen ? null : i)}
                   >
                     <span>{q}</span>
-                    <Plus />
+                    <span className="faq-indicator" aria-hidden="true">
+                      <Plus className="faq-plus" />
+                      <Minus className="faq-minus" />
+                    </span>
                   </button>
-                    {isOpen && (
-                      <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        transition={{ duration: 0.16 }}
-                      >
-                        <p>{a}</p>
-                      </motion.div>
-                    )}
+                  <div id={panelId} className="faq-panel" role="region" aria-labelledby={triggerId} aria-hidden={!isOpen}>
+                    <div className="faq-panel-content"><p>{a}</p></div>
+                  </div>
                 </div>
               );
             })}

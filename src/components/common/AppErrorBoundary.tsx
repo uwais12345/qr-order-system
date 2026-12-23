@@ -6,6 +6,14 @@ interface AppErrorBoundaryProps {
 
 interface AppErrorBoundaryState {
   hasError: boolean;
+  moduleLoadError: boolean;
+}
+
+// Browsers retain failed dynamic imports for the lifetime of the page.
+// A fresh navigation is needed to load a newly deployed or restored chunk.
+export function isDynamicModuleLoadError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : '';
+  return /failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module|loading chunk [\w-]+ failed/i.test(message);
 }
 
 export class AppErrorBoundary extends React.Component<
@@ -14,11 +22,11 @@ export class AppErrorBoundary extends React.Component<
 > {
   constructor(props: AppErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { hasError: false, moduleLoadError: false };
   }
 
-  static getDerivedStateFromError(): AppErrorBoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error?: unknown): AppErrorBoundaryState {
+    return { hasError: true, moduleLoadError: isDynamicModuleLoadError(error) };
   }
 
   componentDidCatch(error: Error): void {
@@ -35,7 +43,7 @@ export class AppErrorBoundary extends React.Component<
   };
 
   private handleReset = (): void => {
-    this.setState({ hasError: false });
+    this.setState({ hasError: false, moduleLoadError: false });
   };
 
   render(): React.ReactNode {
@@ -53,19 +61,23 @@ export class AppErrorBoundary extends React.Component<
             !
           </div>
           <div className="space-y-1.5">
-            <h1 className="text-lg font-bold text-[#172B4D]">Something went wrong</h1>
+            <h1 className="text-lg font-bold text-[#172B4D]">
+              {this.state.moduleLoadError ? 'Page could not load' : 'Something went wrong'}
+            </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
-              An unexpected display error occurred. Please reload the page to continue.
+              {this.state.moduleLoadError
+                ? 'A page file could not be loaded. Check your connection and reload the page.'
+                : 'An unexpected display error occurred. Please reload the page to continue.'}
             </p>
           </div>
           <div className="pt-1 flex items-center justify-center gap-2.5">
-            <button
+            {!this.state.moduleLoadError && <button
               type="button"
               onClick={this.handleReset}
               className="px-4 py-2 text-xs font-semibold text-[#172B4D] bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer transition-colors"
             >
               Try Again
-            </button>
+            </button>}
             <button
               type="button"
               onClick={this.handleReload}

@@ -38,6 +38,8 @@ let ioInstance: SocketIOServer | null = null;
 
 export function initRealtime(httpServer: http.Server): SocketIOServer {
   const io = new SocketIOServer(httpServer, {
+    // CORS response headers cover polling. Enforce the same origin policy
+    // for the initial Engine.IO handshake, including WebSocket-only clients.
     allowRequest(req, callback) {
       void isAllowedTenantOrigin(req.headers.origin, env.ALLOWED_ORIGINS, env.NODE_ENV)
         .then((allowed) => callback(null, allowed), () => callback(null, false));

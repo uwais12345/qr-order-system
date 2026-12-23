@@ -12,10 +12,10 @@ export interface MarketPageContent {
 export const MARKET_PAGES = {
   india: {
     path: '/qr-ordering-software-india',
-    title: 'QR Ordering Software for Restaurants in India | BuffetQR',
-    description: 'Explore QR menus, table ordering, kitchen displays and counter billing for restaurants, cafes and hotel dining in India. Request a BuffetQR demo.',
+    title: 'QR Food Ordering System for Restaurants in India | BuffetQR',
+    description: 'BuffetQR is a complete QR food ordering system with digital menus, table ordering, kitchen displays (KDS) and GST-ready billing for restaurants, cafes and hotel dining across India.',
     label: 'Restaurants across India',
-    heading: 'QR ordering software for restaurants in India',
+    heading: 'QR food ordering system for restaurants in India',
     intro: 'Bring your digital menu, table orders, kitchen preparation and cashier billing into one restaurant workflow. BuffetQR helps teams evaluate QR ordering around the way their dining room already operates.',
     sections: [
       { heading: 'A digital menu that leads to an order', text: 'A QR menu can do more than display a PDF. Organize dishes into categories, show photos and prices, and offer available modifiers. Guests open the menu in their browser and submit table orders from their phone. When evaluating software, test a complete order with an add-on and an unavailable dish so the team can see what guests actually experience.' },
@@ -30,20 +30,22 @@ export const MARKET_PAGES = {
   },
   tamilNadu: {
     path: '/restaurant-software-tamil-nadu',
-    title: 'Restaurant QR Ordering Software in Tamil Nadu | BuffetQR',
-    description: 'Evaluate QR menus, kitchen displays and restaurant billing in Tamil Nadu. Explore BuffetQR for Chennai, Madurai, Tirunelveli and surrounding regions.',
+    title: 'QR Food Ordering System in Tamil Nadu | BuffetQR',
+    description: 'Complete QR food ordering system for restaurants in Tamil Nadu — Chennai, Coimbatore, Madurai, Trichy, Salem, Tirunelveli, Erode, Vellore & more. Digital menus, KDS & GST billing.',
     label: 'Tamil Nadu',
-    heading: 'Restaurant QR ordering software for Tamil Nadu',
-    intro: 'Evaluate a connected ordering workflow for your restaurant, cafe or hotel dining outlet in Tamil Nadu. Start with the menu and service routine your team uses every day.',
+    heading: 'QR food ordering system for restaurants in Tamil Nadu',
+    intro: 'BuffetQR connects digital menus, signed table QR ordering, real-time kitchen displays and GST-ready counter billing for restaurants, cafes, biryani outlets, bakeries and hotel dining across Tamil Nadu.',
     sections: [
-      { heading: 'Match the menu to the service', text: 'A meals restaurant, a cafe and a biryani outlet need different menu categories and options. Prepare a sample menu with portions, add-ons, prices and availability changes. During a BuffetQR demo, walk through how a guest chooses items and sends an order to the kitchen. Review the screen wording with your staff and confirm any language requirements before rollout.' },
-      { heading: 'Test kitchen handling during a busy service', text: 'Use a pilot to examine incoming orders, preparation status and what the cashier sees when a table asks for its bill. A useful test includes a second order from the same table and an item that becomes unavailable. Check your actual internet connection and screen placement. Any improvement in service time should be measured during your own pilot.' },
-      { heading: 'Plan one outlet before expanding', text: 'For businesses evaluating software in Chennai, Coimbatore, Madurai, Tiruchirappalli, Salem or southern Tamil Nadu, start with a clearly defined outlet. List tables, staff responsibilities and the bills you need to produce. Multi-location businesses should also discuss branch separation and reporting expectations. Confirm onboarding arrangements with the team for your location.' },
-      { heading: 'A focused starting point in southern Tamil Nadu', text: 'Operators in Tirunelveli, Tenkasi, Thoothukudi and Kanniyakumari can use the Tirunelveli guide to prepare a venue-specific demonstration. Include your restaurant format, number of tables and whether ordering is for seated dining or counter collection. These details make it easier to assess product fit without replacing every existing business system at once.' },
+      { heading: 'Built for Tamil Nadu restaurant formats', text: 'Whether you run a veg meals dining hall, biryani restaurant, cafe, bakery, buffet venue, food court or multi-branch chain in Tamil Nadu, configure categories, portion sizes, add-ons and live stock availability in minutes. Guests scan the table QR code and order straight from their browser with no app download.' },
+      { heading: 'Kitchen display with English, Tamil & Tanglish voice commands', text: 'Orders hit the Kitchen Display System (KDS) live with prep timers and one-tap status updates from Pending to Accepted, Preparing, Ready and Served. Kitchen staff can also update orders hands-free using supported voice commands in English, Tamil and Tanglish — built for busy lunch and dinner rushes.' },
+      { heading: 'Serving restaurants across Tamil Nadu', text: 'Evaluate BuffetQR for dining venues in Chennai, Coimbatore, Madurai, Tiruchirappalli (Trichy), Salem, Tirunelveli, Erode, Vellore, Thanjavur, Thoothukudi, Nagercoil and Kanniyakumari. Start with a single pilot outlet, verify your table QR flow, kitchen screen and cashier bills, and expand to additional branches when ready.' },
+      { heading: 'GST-ready counter billing and multi-branch control', text: 'Review itemised bills, configured taxes, combined table bills and daily sales reports from one tenant-isolated workspace. Owners manage staff roles, table layouts and printable QR standees across branches. Current billing workflows use offline settlement at the counter with transparent subscription plans.' },
     ],
     questions: [
-      { question: 'Is Tamil-language support included?', answer: 'Discuss your menu language and staff interface requirements in the demo. This page does not promise a translated interface or language support that has not been confirmed.' },
-      { question: 'Can a hotel restaurant use the same ordering workflow?', answer: 'Hotel dining teams can evaluate the menu, table ordering, kitchen and cashier workflow. Room reservations and hotel property management integration need separate confirmation.' },
+      { question: 'Which cities in Tamil Nadu can use BuffetQR?', answer: 'BuffetQR is a cloud web platform available to restaurants, cafes and hotel dining venues across all of Tamil Nadu, including Chennai, Coimbatore, Madurai, Trichy, Salem, Tirunelveli, Erode, Vellore, Thoothukudi and Nagercoil.' },
+      { question: 'Does the kitchen display support Tamil voice commands?', answer: 'Yes. The BuffetQR Kitchen Display System supports hands-free voice commands in English, Tamil and Tanglish for updating active orders safely during service.' },
+      { question: 'Do guests need to download an app to order?', answer: 'No. Guests scan the signed QR code on their table and browse the live menu and place orders directly in their mobile browser.' },
+      { question: 'Can a hotel restaurant or multi-branch chain use BuffetQR?', answer: 'Yes, hotel dining teams and multi-branch chains can manage separate branches, tables and kitchen displays in one workspace. Hotel room-booking and property management integrations are outside the current scope.' },
     ],
   },
   tirunelveli: {

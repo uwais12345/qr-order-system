@@ -1382,6 +1382,72 @@ describe('F-04 Split Billing, Partial Payments & Concurrency (Real PostgreSQL)',
     }
   });
 
+  it('lists unpaid orders using the ledger, including partial payments', async () => {
+    const ownerToken = generateAccessToken({
+      userId: ownerId, email: `f04-owner-${runSuffix}@p0test.local`,
+      platformRole: PlatformRole.RESTAURANT_USER, tokenVersion: 1,
+    });
+    const app = createApp();
+    const paid = await createOrderForTest('100.00');
+    const partial = await createOrderForTest('100.00');
+    const unpaid = await createOrderForTest('100.00');
+    const cancelled = await createOrderForTest('100.00', OrderStatus.CANCELLED);
+    for (const [order, amount] of [[paid, 100], [partial, 40]] as const) {
+      const response = await request(app)
+        .post(`/api/v1/restaurants/${restaurantId}/payments/settle-combined-offline`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ orderIds: [order.id], channel: 'CASH', amount, idempotencyKey: `unpaid-${order.id}` });
+      expect(response.status).toBe(200);
+    }
+    const response = await request(app)
+      .get(`/api/v1/restaurants/${restaurantId}/orders?unpaidOnly=true&limit=100`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(response.status).toBe(200);
+    expect(response.body.data.filter).toBe('unpaid');
+    const ids = response.body.data.items.map((order: { id: string }) => order.id);
+    expect(ids).toContain(partial.id);
+    expect(ids).toContain(unpaid.id);
+    expect(ids).not.toContain(paid.id);
+    expect(ids).not.toContain(cancelled.id);
+    const readPage = (offset: number) => request(app)
+      .get(`/api/v1/restaurants/${restaurantId}/orders?unpaidOnly=true&limit=1&offset=${offset}`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    const secondPage = await readPage(1);
+    expect(secondPage.status).toBe(200);
+    expect(secondPage.body.data.items.map((order: { id: string }) => order.id)).toEqual([ids[1]]);
+    expect(secondPage.body.data.total).toBe(response.body.data.total);
+    const pastEnd = await readPage(response.body.data.total);
+    expect(pastEnd.status).toBe(200);
+    expect(pastEnd.body.data.items).toEqual([]);
+    expect(pastEnd.body.data.total).toBe(response.body.data.total);
+  });
+
+  it('rejects combined settlement across branches without recording payments', async () => {
+    const otherBranch = await prisma.branch.create({ data: { restaurantId, name: 'Other branch' } });
+    const otherTable = await prisma.diningTable.create({
+      data: { branchId: otherBranch.id, tableCode: 'T01', displayName: 'Other T01' },
+    });
+    const first = await createOrderForTest('100.00');
+    const second = await createOrderForTest('100.00');
+    await prisma.customerOrder.update({
+      where: { id: second.id },
+      data: { branchId: otherBranch.id, diningTableId: otherTable.id },
+    });
+    const ownerToken = generateAccessToken({
+      userId: ownerId, email: `f04-owner-${runSuffix}@p0test.local`,
+      platformRole: PlatformRole.RESTAURANT_USER, tokenVersion: 1,
+    });
+    const response = await request(createApp())
+      .post(`/api/v1/restaurants/${restaurantId}/payments/settle-combined-offline`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ orderIds: [first.id, second.id], channel: 'CASH', amount: 200, idempotencyKey: `branches-${runSuffix}` });
+    expect(response.status).toBe(400);
+    expect(await prisma.payment.count({ where: { orderId: { in: [first.id, second.id] } } })).toBe(0);
+    await prisma.customerOrder.deleteMany({ where: { id: { in: [first.id, second.id] } } });
+    await prisma.diningTable.delete({ where: { id: otherTable.id } });
+    await prisma.branch.delete({ where: { id: otherBranch.id } });
+  });
+
   it('H-03: settles single, combined multi-order, FIFO partial, discounted, idempotent & refunded bills atomically via HTTP endpoint (Real PostgreSQL)', async () => {
     const app = createApp();
     const ownerToken = generateAccessToken({

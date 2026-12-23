@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createInitialSeedState, DEFAULT_CATEGORIES } from '../domain/seedData';
 import {
+  ApiError,
   isBackendApiEnabled,
   isSubscriptionRequiredError,
   refreshStaffSessionTokens,
@@ -8,6 +9,12 @@ import {
   subscribeStaffAuthInvalidated,
   tokenStore,
 } from '../services/apiClient';
+
+export class UncertainSettlementError extends Error {
+  constructor() {
+    super('Payment confirmation was lost. Retry the same settlement to check its result.');
+  }
+}
 import {
   DEFAULT_AUTH_SESSION,
   verifyStaffSessionWithBackend,
@@ -32,6 +39,7 @@ import {
   type BackendTaxRuleRef,
 } from '../services/backendSyncHelpers';
 import { serveqrSocket } from '../services/socketClient';
+import { readRestaurantOrderPages, readUnpaidOrderPages, RESTAURANT_ORDER_PAGE_SIZE } from '../services/restaurantOrderPages';
 import {
   addCategoryInState,
   calculateAuthoritativeBillTotals,
@@ -213,6 +221,16 @@ interface ServeQRContextValue {
     newPassword: string
   ) => Promise<{ ok: boolean; error?: string }>;
   refreshFromBackend: () => Promise<void>;
+  hasOlderOrders: boolean;
+  loadingOlderOrders: boolean;
+  activeQueueTruncated: boolean;
+  loadOlderOrders: () => Promise<void>;
+  unpaidOrdersSupported: boolean;
+  hasMoreUnpaidOrders: boolean;
+  loadingUnpaidOrders: boolean;
+  loadMoreUnpaidOrders: () => Promise<void>;
+  billingOrdersReady: boolean;
+  registerBillingOrders: () => () => void;
   clearBackendError: () => void;
   guestSessionId: string;
   startFreshGuestSession: () => string;
@@ -503,6 +521,17 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
   const [backendSyncing, setBackendSyncing] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
+  const orderPagesRef = useRef<{ restaurantId: string; count: number; unpaidCount: number } | null>(null);
+  const olderOrdersInFlight = useRef(false);
+  const [hasOlderOrders, setHasOlderOrders] = useState(false);
+  const [loadingOlderOrders, setLoadingOlderOrders] = useState(false);
+  const [activeQueueTruncated, setActiveQueueTruncated] = useState(false);
+  const [unpaidOrdersSupported, setUnpaidOrdersSupported] = useState(false);
+  const [hasMoreUnpaidOrders, setHasMoreUnpaidOrders] = useState(false);
+  const [loadingUnpaidOrders, setLoadingUnpaidOrders] = useState(false);
+  const unpaidOrdersInFlight = useRef(false);
+  const billingViewsRef = useRef(0);
+  const [billingOrdersReady, setBillingOrdersReady] = useState(false);
   const [superAdminDashboardStats, setSuperAdminDashboardStats] = useState<{
     totalOrders: number;
     totalRevenue: number;
@@ -948,6 +977,12 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       if (auth.restaurantOwnerLoggedIn && auth.restaurantId) {
         const rstId = auth.restaurantId;
+        if (orderPagesRef.current?.restaurantId !== rstId) {
+          orderPagesRef.current = { restaurantId: rstId, count: 1, unpaidCount: 1 };
+        }
+        const historyPages = orderPagesRef.current.count;
+        const unpaidPages = orderPagesRef.current.unpaidCount;
+        const includeUnpaid = billingViewsRef.current > 0;
         // A lapsed subscription (HTTP 402) blocks operational data but must not break hydration:
         // the profile still loads so the owner can reach the subscription/payment pages.
         const whenLapsed =
@@ -956,12 +991,30 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
             if (isSubscriptionRequiredError(err)) return fallback;
             throw err;
           };
-        const [profileDto, menuDto, tablesDto, ordersDto] = await Promise.all([
+        const [profileDto, menuDto, tablesDto, ordersDto, unpaidDto] = await Promise.all([
           serveqrApi.restaurant.getProfile(rstId),
           serveqrApi.restaurant.getMenu(rstId).catch(whenLapsed<any>({ categories: [], taxRules: [] })),
           serveqrApi.restaurant.listTables(rstId).catch(whenLapsed<any[]>([])),
-          serveqrApi.restaurant.listOrders(rstId, false).catch(whenLapsed<any>({ items: [] })),
+          readRestaurantOrderPages(
+            (activeOnly, offset) => serveqrApi.restaurant.listOrders(rstId, activeOnly, {
+              limit: RESTAURANT_ORDER_PAGE_SIZE, offset,
+            }),
+            historyPages
+          ).catch(whenLapsed({ items: [], hasOlderOrders: false, activeQueueTruncated: false })),
+          includeUnpaid ? readUnpaidOrderPages((offset) => serveqrApi.restaurant.listOrders(rstId, false, {
+            limit: RESTAURANT_ORDER_PAGE_SIZE, offset, unpaidOnly: true,
+          }), unpaidPages).catch(() => ({ items: [], supported: false, hasMore: false })) : Promise.resolve(null),
         ]);
+
+        if (orderPagesRef.current?.restaurantId === rstId && orderPagesRef.current.count === historyPages) {
+          setHasOlderOrders(ordersDto.hasOlderOrders);
+          setActiveQueueTruncated(ordersDto.activeQueueTruncated);
+        }
+        if (unpaidDto && orderPagesRef.current?.restaurantId === rstId && orderPagesRef.current.unpaidCount === unpaidPages) {
+          setUnpaidOrdersSupported(unpaidDto.supported);
+          setHasMoreUnpaidOrders(unpaidDto.hasMore);
+          setBillingOrdersReady(true);
+        }
 
         const mappedMenu = mapBackendMenuToUi(rstId, menuDto);
         categoryIdsByRestaurantRef.current[rstId] = mappedMenu.categoryIdByName;
@@ -982,7 +1035,8 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (Object.keys(nextQrPaths).length > 0) {
           setQrPathsByTableId((prev) => ({ ...prev, ...nextQrPaths }));
         }
-        const mappedOrders = (ordersDto.items ?? []).map(mapBackendOrderToUi);
+        const mappedOrders = [...new Map([...ordersDto.items, ...(unpaidDto?.items ?? [])].map((order) => [order.id, order])).values()]
+          .map(mapBackendOrderToUi);
 
         commitState((prev) => {
           const existing = prev.restaurants.find(
@@ -999,7 +1053,11 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
             categories: mappedMenu.categories,
             menuItems: mappedMenu.menuItems,
             tables: mappedTables,
-            orders: mappedOrders,
+            orders: orderPagesRef.current?.restaurantId === rstId &&
+              (orderPagesRef.current.count !== historyPages || orderPagesRef.current.unpaidCount !== unpaidPages ||
+                (!includeUnpaid && billingViewsRef.current > 0))
+              ? prev.orders.filter((order) => order.restaurantId === rstId)
+              : mappedOrders,
           });
         });
       }
@@ -1009,6 +1067,70 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setBackendSyncing(false);
     }
   }, [auth.restaurantId, auth.restaurantOwnerLoggedIn, auth.superAdminLoggedIn, backendMode, commitState]);
+
+  const registerBillingOrders = useCallback(() => {
+    if (!backendMode) return () => {};
+    billingViewsRef.current += 1;
+    setBillingOrdersReady(false);
+    void refreshFromBackend();
+    return () => {
+      billingViewsRef.current = Math.max(0, billingViewsRef.current - 1);
+      setBillingOrdersReady(false);
+    };
+  }, [backendMode, refreshFromBackend]);
+
+  const loadOlderOrders = useCallback(async () => {
+    const pages = orderPagesRef.current;
+    if (!backendMode || !auth.restaurantId || !pages || pages.restaurantId !== auth.restaurantId || olderOrdersInFlight.current) return;
+    olderOrdersInFlight.current = true;
+    setLoadingOlderOrders(true);
+    try {
+      const page = await serveqrApi.restaurant.listOrders(pages.restaurantId, false, {
+        limit: RESTAURANT_ORDER_PAGE_SIZE, offset: pages.count * RESTAURANT_ORDER_PAGE_SIZE,
+      });
+      if (orderPagesRef.current !== pages) return;
+      pages.count += 1;
+      const mapped = page.items.map(mapBackendOrderToUi);
+      commitState((prev) => {
+        const byId = new Map(prev.orders.map((order) => [order.id, order]));
+        for (const order of mapped) byId.set(order.id, order);
+        return { ...prev, orders: [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)) };
+      });
+      setHasOlderOrders(page.total > pages.count * RESTAURANT_ORDER_PAGE_SIZE);
+      if (page.total <= pages.count * RESTAURANT_ORDER_PAGE_SIZE) setActiveQueueTruncated(false);
+    } catch (err) {
+      setBackendError(getFriendlyStoreError(err, 'Could not load older orders. Please try again.'));
+    } finally {
+      olderOrdersInFlight.current = false;
+      setLoadingOlderOrders(false);
+    }
+  }, [auth.restaurantId, backendMode, commitState]);
+
+  const loadMoreUnpaidOrders = useCallback(async () => {
+    const pages = orderPagesRef.current;
+    if (!backendMode || !auth.restaurantId || !pages || pages.restaurantId !== auth.restaurantId || unpaidOrdersInFlight.current) return;
+    unpaidOrdersInFlight.current = true;
+    setLoadingUnpaidOrders(true);
+    try {
+      const page = await serveqrApi.restaurant.listOrders(pages.restaurantId, false, {
+        limit: RESTAURANT_ORDER_PAGE_SIZE, offset: pages.unpaidCount * RESTAURANT_ORDER_PAGE_SIZE, unpaidOnly: true,
+      });
+      if (page.filter !== 'unpaid') throw new Error('Unpaid order filtering is unavailable. Refresh the workspace.');
+      if (orderPagesRef.current !== pages) return;
+      pages.unpaidCount += 1;
+      commitState((prev) => {
+        const byId = new Map(prev.orders.map((order) => [order.id, order]));
+        for (const order of page.items.map(mapBackendOrderToUi)) byId.set(order.id, order);
+        return { ...prev, orders: [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)) };
+      });
+      setHasMoreUnpaidOrders(page.total > pages.unpaidCount * RESTAURANT_ORDER_PAGE_SIZE);
+    } catch (err) {
+      setBackendError(getFriendlyStoreError(err, 'Could not load unpaid orders. Please try again.'));
+    } finally {
+      unpaidOrdersInFlight.current = false;
+      setLoadingUnpaidOrders(false);
+    }
+  }, [auth.restaurantId, backendMode, commitState]);
 
   const authenticateWithBackend = useCallback(
     async (
@@ -2537,8 +2659,8 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }): Promise<Bill | null> => {
       const targetOrders = state.orders.filter(
         (o) => o.restaurantId === input.restaurantId && input.orderIds.includes(o.id)
-      );
-      if (targetOrders.length === 0) return null;
+      ).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+      if (targetOrders.length === 0 && !backendMode) return null;
 
       const restaurant = state.restaurants.find((r) => r.id === input.restaurantId);
       const taxRate = restaurant?.settings.taxRatePercent ?? 0;
@@ -2575,11 +2697,12 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         try {
           setBackendError(null);
           const res = await serveqrApi.restaurant.settleCombinedOfflinePayment(input.restaurantId, {
-            orderIds: targetOrders.map((o) => o.id),
+            orderIds: input.orderIds,
             channel,
             amount: roundCurrency(input.paidAmount),
-            discountPercent: calc.effectiveDiscountToApply,
-            reference: receiptNumber,
+            discountPercent: input.discountPercent,
+            // Retries must send the same payload even if another cashier generated a receipt.
+            reference: input.idempotencyKey ? `cashier-${input.idempotencyKey}` : receiptNumber,
             idempotencyKey: input.idempotencyKey,
           });
 
@@ -2652,6 +2775,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
                 .filter(
                   (o) =>
                     o.restaurantId === input.restaurantId &&
+                    o.branchId === input.branchId &&
                     o.status !== 'Cancelled' &&
                     o.paymentStatus !== 'Paid'
                 )
@@ -2668,6 +2792,7 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
               bills: [confirmedBill, ...prev.bills],
               tables: prev.tables.map((t) =>
                 t.restaurantId === input.restaurantId &&
+                t.branchId === input.branchId &&
                 settledTableNumbers.has(t.tableNumber) &&
                 !tablesStillWithUnpaid.has(t.tableNumber)
                   ? { ...t, status: 'Available' }
@@ -2691,6 +2816,11 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
         } catch (err) {
           setBackendError(err instanceof Error ? err.message : 'Failed to settle bill payment');
           void refreshFromBackend();
+          if (!(err instanceof ApiError) || err.statusCode === 0 || err.statusCode === 408 ||
+            err.statusCode === 425 || err.statusCode === 429 || err.statusCode >= 500 ||
+            (err.statusCode >= 200 && err.statusCode < 300)) {
+            throw new UncertainSettlementError();
+          }
           return null;
         }
       }
@@ -2842,6 +2972,16 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       authenticateWithBackend,
       completeOwnerInviteLogin,
       refreshFromBackend,
+      hasOlderOrders,
+      loadingOlderOrders,
+      activeQueueTruncated,
+      loadOlderOrders,
+      unpaidOrdersSupported,
+      hasMoreUnpaidOrders,
+      loadingUnpaidOrders,
+      loadMoreUnpaidOrders,
+      billingOrdersReady,
+      registerBillingOrders,
       clearBackendError,
       guestSessionId,
       startFreshGuestSession,
@@ -2898,6 +3038,16 @@ export const ServeQRProvider: React.FC<{ children: React.ReactNode }> = ({ child
       authenticateWithBackend,
       completeOwnerInviteLogin,
       refreshFromBackend,
+      hasOlderOrders,
+      loadingOlderOrders,
+      activeQueueTruncated,
+      loadOlderOrders,
+      unpaidOrdersSupported,
+      hasMoreUnpaidOrders,
+      loadingUnpaidOrders,
+      loadMoreUnpaidOrders,
+      billingOrdersReady,
+      registerBillingOrders,
       clearBackendError,
       guestSessionId,
       startFreshGuestSession,

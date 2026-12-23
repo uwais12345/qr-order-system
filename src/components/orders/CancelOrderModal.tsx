@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import {
   DEFAULT_ORDER_CANCELLATION_REASON,
@@ -12,7 +12,7 @@ interface CancelOrderModalProps {
   order: Order | null;
   actionType?: 'reject' | 'cancel';
   onClose: () => void;
-  onConfirm: (order: Order, reason: string) => void;
+  onConfirm: (order: Order, reason: string) => Promise<{ success: true } | { success: false; error: string }>;
 }
 
 export const CancelOrderModal: React.FC<CancelOrderModalProps> = ({
@@ -24,6 +24,8 @@ export const CancelOrderModal: React.FC<CancelOrderModalProps> = ({
   const [selectedPresetId, setSelectedPresetId] = useState<string>(ORDER_CANCELLATION_PRESETS[0].id);
   const [reasonText, setReasonText] = useState<string>(DEFAULT_ORDER_CANCELLATION_REASON);
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     if (!order) return;
@@ -49,22 +51,35 @@ export const CancelOrderModal: React.FC<CancelOrderModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!order) return;
+    if (!order || submittingRef.current) return;
     const cleaned = reasonText.trim();
     if (cleaned.length < 3) {
       setError('Please provide a clear reason (at least 3 characters) for the customer.');
       return;
     }
-    onConfirm(order, cleaned);
-    onClose();
+    submittingRef.current = true;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const result = await onConfirm(order, cleaned);
+      if (result.success) onClose();
+      else setError(result.error || 'The order could not be updated. Please try again.');
+    } catch {
+      setError('The order could not be updated. Please try again.');
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   };
+
+  const closeUnlessSubmitting = () => { if (!submittingRef.current) onClose(); };
 
   return (
     <DialogShell
       open={Boolean(order)}
-      onClose={onClose}
+      onClose={closeUnlessSubmitting}
       labelledBy="cancel-order-modal-title"
       describedBy="cancel-order-modal-description"
       panelClassName="max-w-lg p-0 overflow-hidden flex flex-col max-h-[90dvh]"
@@ -87,7 +102,8 @@ export const CancelOrderModal: React.FC<CancelOrderModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={closeUnlessSubmitting}
+            disabled={submitting}
             aria-label="Close cancellation dialog"
             className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
           >
@@ -161,13 +177,14 @@ export const CancelOrderModal: React.FC<CancelOrderModalProps> = ({
               Defaults to “Food Not Available / Finished” so the customer clearly understands why
               the order could not be prepared.
             </p>
-            {error && <p className="text-xs text-red-600 font-medium mt-1.5">{error}</p>}
+            {error && <p role="alert" className="text-xs text-red-600 font-medium mt-1.5">{error}</p>}
           </div>
 
           <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
             <button
               type="button"
-              onClick={onClose}
+              onClick={closeUnlessSubmitting}
+              disabled={submitting}
               aria-label="Keep order"
               className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer transition-colors"
             >
@@ -175,9 +192,11 @@ export const CancelOrderModal: React.FC<CancelOrderModalProps> = ({
             </button>
             <button
               type="submit"
+              disabled={submitting}
+              aria-busy={submitting}
               className="px-4 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-xl cursor-pointer transition-colors"
             >
-              {confirmLabel}
+              {submitting ? 'Updating…' : confirmLabel}
             </button>
           </div>
         </form>

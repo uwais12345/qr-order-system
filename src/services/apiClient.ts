@@ -767,9 +767,9 @@ export const serveqrApi = {
         method: 'PATCH',
         body: JSON.stringify(payload),
       }),
-    listOrders: (restaurantId: string, activeOnly = false) =>
-      requestJson<{ items: any[]; total: number }>(
-        `/restaurants/${restaurantId}/orders?activeOnly=${activeOnly}`
+    listOrders: (restaurantId: string, activeOnly = false, page?: { limit: number; offset: number; unpaidOnly?: boolean }) =>
+      requestJson<{ items: any[]; total: number; filter?: string }>(
+        `/restaurants/${restaurantId}/orders?activeOnly=${activeOnly}${page ? `&limit=${page.limit}&offset=${page.offset}${page.unpaidOnly ? '&unpaidOnly=true' : ''}` : ''}`
       ),
     transitionOrderStatus: (
       restaurantId: string,

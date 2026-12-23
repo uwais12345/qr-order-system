@@ -21,6 +21,7 @@ export function usePublicPlans() {
 }
 
 // One in-memory catalogue per marketing site. Never use tenant or demo store prices.
+
 export function PublicPlansProvider({ children }: { children: ReactNode }) {
   // A marketing-only build can read the public catalogue when its API URL is configured.
   const catalogueAvailable = !marketingOnly || resolveBackendOrigin() !== null;
