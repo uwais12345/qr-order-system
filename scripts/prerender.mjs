@@ -1,8 +1,28 @@
 import { createServer } from 'vite';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
+
+// Map Vite dev SSR image paths (e.g. /src/views/marketing/images/foo-480.webp?no-inline)
+// to the real hashed production assets emitted in dist/assets/.
+async function buildAssetUrlMap() {
+  const files = await readdir('dist/assets');
+  const map = new Map();
+  for (const file of files) {
+    const match = /^(.+)-[A-Za-z0-9_-]{8}(\.[a-z0-9]+)$/i.exec(file);
+    if (match) {
+      map.set(`${match[1]}${match[2]}`, `/assets/${file}`);
+    }
+  }
+  return map;
+}
+
+function rewriteDevImagePaths(html, assetMap) {
+  return html.replace(/\/src\/views\/marketing\/images\/([A-Za-z0-9._-]+)(?:\?[^"'\s,]*)?/g, (full, fileName) => {
+    return assetMap.get(fileName) ?? full;
+  });
+}
 
 const server = await createServer({ mode: process.argv[2] || 'production', server: { middlewareMode: true }, appType: 'custom' });
 try {
@@ -10,11 +30,13 @@ try {
   const { SEO_PAGES, renderHead, SITE_URL } = await server.ssrLoadModule('/src/views/marketing/seo.ts');
   const { MotionConfig } = await server.ssrLoadModule('motion/react');
   const template = await readFile('dist/index.html', 'utf8');
+  const assetMap = await buildAssetUrlMap();
   // Tenant pages need the application shell without the marketing prerender.
   await writeFile('dist/tenant-shell.html', template);
   for (const [page, meta] of Object.entries(SEO_PAGES)) {
-    const markup = renderToString(React.createElement(MotionConfig, { reducedMotion: 'always' },
+    const rawMarkup = renderToString(React.createElement(MotionConfig, { reducedMotion: 'always' },
       React.createElement(MarketingSite, { page, pathname: meta.path, onNavigate() {} })));
+    const markup = rewriteDevImagePaths(rawMarkup, assetMap);
     const html = template.replace(/<title>[\s\S]*?<\/title>/, '').replace(
       /<meta\s+(?:name="description"|property="og:[^"]+"|name="twitter:[^"]+")[^>]*>/g, '')
       .replace('</head>', renderHead(meta) + '</head>')

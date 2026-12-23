@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../src/config/prisma.js', () => ({ prisma: { subscriptionPlan: { findFirst: vi.fn() } } }));
-import { createEnquiryEmailProvider, createEnquiryService, enquiryEmailConfig } from '../../src/modules/enquiries/enquiry.service.js';
+import { createEnquiryEmailProvider, createEnquiryService, enquiryEmailConfig, parseSenderAddress } from '../../src/modules/enquiries/enquiry.service.js';
 
 const input = {
   requestId: '123e4567-e89b-42d3-a456-426614174000', type: 'Book a demo' as const,
@@ -48,5 +48,27 @@ describe('HTTPS enquiry delivery', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({})));
     const service = createEnquiryService({ config: enquiryEmailConfig, provider: createEnquiryEmailProvider, validatePlan: async () => {} });
     await expect(service(input)).rejects.toMatchObject({ statusCode: 503 });
+  });
+  it('accepts display-name EMAIL_FROM without double wrapping and rejects header injection', () => {
+    configure();
+    vi.stubEnv('EMAIL_FROM', 'BuffetQR <sender@example.org>');
+    expect(enquiryEmailConfig().from).toBe('sender@example.org');
+    expect(parseSenderAddress('Buffet QR <noreply@buffetqr.in>')).toBe('noreply@buffetqr.in');
+    expect(parseSenderAddress('noreply@buffetqr.in')).toBe('noreply@buffetqr.in');
+    expect(parseSenderAddress('BuffetQR <a@b.com\r\nBcc: x@y.com>')).toBeNull();
+    expect(parseSenderAddress('a@b.com, c@d.com')).toBeNull();
+  });
+  it('handles Resend 403 unverified domain and network timeout with clean 503', async () => {
+    configure();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('Domain not verified', { status: 403 }))
+      .mockRejectedValueOnce(Object.assign(new Error('timeout'), { name: 'TimeoutError' })));
+    const service = createEnquiryService({ config: enquiryEmailConfig, provider: createEnquiryEmailProvider, validatePlan: async () => {} });
+    await expect(service(input)).rejects.toMatchObject({ statusCode: 503 });
+    await expect(service(input)).rejects.toMatchObject({ statusCode: 503 });
+  });
+  it('fails closed when EMAIL_ENABLED is false even with Resend configured', () => {
+    configure();
+    vi.stubEnv('EMAIL_ENABLED', 'false');
+    expect(enquiryEmailConfig).toThrow();
   });
 });

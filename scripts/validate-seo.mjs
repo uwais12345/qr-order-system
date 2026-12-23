@@ -35,6 +35,8 @@ for (const path of paths) {
   assert.ok(description && !descriptions.has(description), 'Unique description for ' + path);
   titles.add(title); descriptions.add(description);
   assert.doesNotMatch(html, /<meta name="robots" content="noindex/);
+  assert.doesNotMatch(html, /\/src\/views\/marketing\/images\//, 'Unbundled dev image path leaked into ' + path);
+  assert.doesNotMatch(html, /\?no-inline\b/, 'Vite ?no-inline query leaked into ' + path);
   if (paths.indexOf(path) >= 7) {
     assert.match(html, /BreadcrumbList/);
     assert.ok(html.includes('href="/pricing"'), 'Useful internal links for ' + path);
