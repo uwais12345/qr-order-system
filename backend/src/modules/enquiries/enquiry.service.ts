@@ -48,18 +48,54 @@ export type EnquiryInput = z.infer<typeof enquirySchema>;
 export interface EmailMessage { from: { name: string; address: string }; to: string; replyTo: string; subject: string; text: string; html: string }
 export interface EmailProvider { send(message: EmailMessage, requestId?: string): Promise<void> }
 const escapeHtml = (v: string) => v.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+const BRAND_LOGO_URL = 'https://buffetqr.in/icons/icon-192.png';
+
 export function makeMessage(input: EnquiryInput, reference: string, date: string, from: string, to: string): EmailMessage {
-  const rows = [
-    ['Enquiry', input.type], ['Name', input.name], ['Restaurant', input.restaurant],
-    ['Email', input.email], ['Phone', input.phone], ...(input.planCode ? [['Plan', input.planCode]] : []),
-    ['Message', input.message || 'Not provided'], ...(date ? [['Submitted (UTC)', date]] : []), ['Reference', reference],
+  const trimmedMessage = input.message.trim();
+  const rows: [string, string][] = [
+    ['Enquiry', input.type],
+    ['Name', input.name],
+    ['Restaurant', input.restaurant],
+    ['Email', input.email],
+    ['Phone', input.phone],
+    ...(input.planCode ? [['Plan', input.planCode] as [string, string]] : []),
+    ...(trimmedMessage ? [['Message', trimmedMessage] as [string, string]] : []),
+    ...(date ? [['Submitted (UTC)', date] as [string, string]] : []),
+    ['Reference', reference],
   ];
+  const rowsHtml = rows
+    .map(
+      ([k, v]) =>
+        `<tr><td style="padding:11px 0;border-bottom:1px solid #eef2f0;vertical-align:top;">` +
+        `<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#64748b;margin-bottom:3px;">${escapeHtml(k)}</div>` +
+        `<div style="font-size:14px;color:#172b4d;line-height:1.45;${k === 'Reference' ? 'font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:700;color:#087f5b;' : ''}">${escapeHtml(v).replace(/\n/g, '<br>')}</div>` +
+        `</td></tr>`
+    )
+    .join('');
+
   return {
-    from: { name: 'BuffetQR', address: from }, to, replyTo: input.email,
+    from: { name: 'BuffetQR', address: from },
+    to,
+    replyTo: input.email,
     subject: '[BuffetQR] ' + input.type + ' — ' + input.restaurant,
-    text: 'BuffetQR enquiry\n\n' + rows.map(([k, v]) => k + ': ' + v).join('\n'),
-    html: '<!doctype html><html><body style="font-family:Arial,sans-serif;color:#182923;background:#f3f6f4;padding:20px"><div style="max-width:600px;margin:auto;background:white;padding:24px;border:1px solid #dce5df"><h1 style="font-size:24px;color:#087f5b">BuffetQR</h1><h2 style="font-size:18px">Customer enquiry</h2>' +
-      rows.map(([k, v]) => '<p style="border-bottom:1px solid #e4e9e6;padding:8px 0"><strong>' + escapeHtml(k) + '</strong><br>' + escapeHtml(v).replace(/\n/g, '<br>') + '</p>').join('') + '</div></body></html>',
+    text: 'BuffetQR enquiry\n\n' + rows.map(([k, v]) => k + ': ' + v).join('\n') + '\n\nReply directly to this email to contact the customer.',
+    html:
+      '<!doctype html><html><body style="margin:0;padding:24px 16px;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif;color:#172b4d;background:#f4f6f5;">' +
+      '<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-top:4px solid #087f5b;border-radius:8px;overflow:hidden;">' +
+      '<tr><td style="padding:22px 24px 16px;border-bottom:1px solid #eef2f0;">' +
+      '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>' +
+      `<td style="padding-right:10px;vertical-align:middle;"><img src="${BRAND_LOGO_URL}" width="32" height="32" alt="BuffetQR" style="display:block;width:32px;height:32px;border-radius:7px;border:0;" /></td>` +
+      '<td style="vertical-align:middle;"><span style="font-size:20px;font-weight:800;color:#172b4d;letter-spacing:-0.02em;">Buffet<span style="color:#087f5b;">QR</span></span></td>' +
+      '</tr></table>' +
+      `<p style="margin:14px 0 0;font-size:15px;font-weight:700;color:#172b4d;">New ${escapeHtml(input.type.toLowerCase())} enquiry</p>` +
+      '</td></tr>' +
+      '<tr><td style="padding:4px 24px 12px;">' +
+      '<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">' +
+      rowsHtml +
+      '</table></td></tr>' +
+      '<tr><td style="padding:14px 24px;background:#f8fafc;border-top:1px solid #eef2f0;">' +
+      '<p style="margin:0;font-size:12px;color:#64748b;line-height:1.5;">Reply directly to this email to respond to the customer.</p>' +
+      '</td></tr></table></body></html>',
   };
 }
 

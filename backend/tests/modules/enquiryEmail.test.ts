@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../src/config/prisma.js', () => ({ prisma: { subscriptionPlan: { findFirst: vi.fn() } } }));
-import { createEnquiryEmailProvider, createEnquiryService, enquiryEmailConfig, parseSenderAddress } from '../../src/modules/enquiries/enquiry.service.js';
+import { createEnquiryEmailProvider, createEnquiryService, enquiryEmailConfig, makeMessage, parseSenderAddress } from '../../src/modules/enquiries/enquiry.service.js';
 
 const input = {
   requestId: '123e4567-e89b-42d3-a456-426614174000', type: 'Book a demo' as const,
@@ -70,5 +70,14 @@ describe('HTTPS enquiry delivery', () => {
     configure();
     vi.stubEnv('EMAIL_ENABLED', 'false');
     expect(enquiryEmailConfig).toThrow();
+  });
+  it('renders BuffetQR PNG logo and omits empty Message row', () => {
+    const emptyMsg = makeMessage({ ...input, message: '' }, 'BQ-123E4567', '', 'noreply@buffetqr.in', 'team@example.org');
+    expect(emptyMsg.html).toContain('https://buffetqr.in/icons/icon-192.png');
+    expect(emptyMsg.html).not.toContain('Not provided');
+    expect(emptyMsg.text).not.toContain('Message:');
+    const withMsg = makeMessage({ ...input, message: 'Need 30 tables' }, 'BQ-123E4567', '', 'noreply@buffetqr.in', 'team@example.org');
+    expect(withMsg.html).toContain('Need 30 tables');
+    expect(withMsg.text).toContain('Message: Need 30 tables');
   });
 });
