@@ -200,3 +200,61 @@ test('PublicPlansController: aborts in-flight fetch on unmount/dispose and ignor
   assert.equal(stateUpdates, updatesBeforeDispose);
   assert.equal(state.status, 'loading');
 });
+
+test('PublicPlansController: honors HTTP 429 Retry-After without firing rapid 2s/5s retry storm', async () => {
+  let clock = 4_000_000;
+  let fetchCount = 0;
+  let shouldRateLimit = true;
+  const scheduled: Array<{ fn: () => void; ms: number }> = [];
+  let state: PublicPlansCatalogueState = { status: 'loading', plans: [] };
+
+  const ctrl = createPublicPlansController({
+    catalogueAvailable: true,
+    now: () => clock,
+    isHidden: () => false,
+    setTimer: (fn, ms) => {
+      scheduled.push({ fn, ms });
+      return scheduled.length;
+    },
+    clearTimer: () => {},
+    fetchPlans: async () => {
+      fetchCount += 1;
+      if (shouldRateLimit) {
+        const err = Object.assign(new Error('Too many requests'), {
+          statusCode: 429,
+          retryAfterMs: 45_000,
+        });
+        throw err;
+      }
+      return sampleCatalogue(1499);
+    },
+    onState: (u) => {
+      state = typeof u === 'function' ? u(state) : u;
+    },
+  });
+
+  await ctrl.refresh({ force: true });
+  assert.equal(fetchCount, 1);
+  assert.equal(state.status, 'error');
+  assert.equal(state.rateLimited, true);
+  assert.equal(scheduled.length, 1);
+  assert.equal(scheduled[0].ms, 45_000);
+
+  // Passive focus/visibility/poll bursts during cooldown must NOT hit the backend.
+  clock += 10_000;
+  await ctrl.refresh();
+  await ctrl.refresh({ force: true });
+  assert.equal(fetchCount, 1);
+
+  // After cooldown elapses, scheduled retry runs once and recovers cleanly.
+  clock += 35_000;
+  shouldRateLimit = false;
+  scheduled[0].fn();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(fetchCount, 2);
+  assert.equal(state.status, 'ready');
+  assert.equal(state.rateLimited, false);
+  assert.equal(state.plans[0].monthlyPriceInr, 1499);
+
+  ctrl.dispose();
+});

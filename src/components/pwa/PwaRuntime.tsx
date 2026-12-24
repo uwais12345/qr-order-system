@@ -19,7 +19,13 @@ import {
 } from '../../services/pwaServiceWorker';
 import { useServeQR } from '../../store/ServeQRStore';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
-import { getBackendHealthUrl, isValidBackendHealthResponse } from '../../services/apiClient';
+import { getBackendHealthUrl, isValidBackendHealthResponse, parseRetryAfterMs } from '../../services/apiClient';
+
+function isHealthProbeRoute(pathname: string): boolean {
+  return /^\/(?:restaurant|super-admin|menu|table|login|activate-account|subscription|subscription-expired|billing|payment-success|payment-failed)(?:\/|$)/i.test(
+    pathname
+  );
+}
 
 type PwaConnectionStatus = 'offline' | 'reconnecting' | 'online';
 
@@ -104,14 +110,19 @@ export const PwaRuntimeProvider: React.FC<PwaRuntimeProviderProps> = ({ children
         retryTimer = undefined;
       }
 
-      if (!backendMode) {
+      if (!backendMode || !isHealthProbeRoute(window.location.pathname)) {
         markConnected();
+        return;
+      }
+
+      if (typeof document !== 'undefined' && document.hidden) {
         return;
       }
 
       setConnectionStatus('reconnecting');
       const controller = new AbortController();
       activeController = controller;
+      let nextDelayMs: number | null = null;
 
       try {
         const response = await fetch(getBackendHealthUrl(), {
@@ -120,6 +131,11 @@ export const PwaRuntimeProvider: React.FC<PwaRuntimeProviderProps> = ({ children
           headers: { Accept: 'application/json' },
           signal: controller.signal,
         });
+        if (response.status === 429) {
+          const retryAfter = parseRetryAfterMs(response.headers.get('Retry-After'));
+          nextDelayMs = Math.min(Math.max(retryAfter ?? 60_000, 30_000), 120_000);
+          throw new Error('Buffet QR health check rate limited.');
+        }
         const payload = await response.json().catch(() => null);
         if (!isValidBackendHealthResponse(response, payload)) {
           throw new Error('Buffet QR health check failed.');
@@ -131,7 +147,7 @@ export const PwaRuntimeProvider: React.FC<PwaRuntimeProviderProps> = ({ children
         if (disposed || controller.signal.aborted) return;
         wasDisconnected = true;
         setConnectionStatus('reconnecting');
-        const delay = Math.min(1000 * 2 ** attempt, 30000);
+        const delay = nextDelayMs ?? Math.min(1000 * 2 ** attempt, 30000);
         attempt += 1;
         retryTimer = window.setTimeout(() => void checkConnection(), delay);
       } finally {

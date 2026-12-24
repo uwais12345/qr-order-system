@@ -79,14 +79,31 @@ const STAFF_ACCESS_KEY = 'serveqr_api_access_token';
 const STAFF_REFRESH_KEY = 'serveqr_api_refresh_token';
 const GUEST_TOKEN_KEY = 'serveqr_api_guest_token';
 
+export function parseRetryAfterMs(headerValue: string | null): number | undefined {
+  if (!headerValue) return undefined;
+  const trimmed = headerValue.trim();
+  if (!trimmed) return undefined;
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.round(seconds * 1000);
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    return Math.max(0, dateMs - Date.now());
+  }
+  return undefined;
+}
+
 export class ApiError extends Error {
   public readonly statusCode: number;
   public readonly details?: unknown;
+  public readonly retryAfterMs?: number;
 
-  constructor(message: string, statusCode: number, details?: unknown) {
+  constructor(message: string, statusCode: number, details?: unknown, retryAfterMs?: number) {
     super(message);
     this.statusCode = statusCode;
     this.details = details;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -378,10 +395,15 @@ async function requestJson<T>(
         notifySubscriptionRequired();
       }
     }
+    const retryAfterMs =
+      response.status === 429 || response.status === 503
+        ? parseRetryAfterMs(response.headers.get('Retry-After'))
+        : undefined;
     throw new ApiError(
       getSafeClientErrorMessage(response.status, envelope),
       response.status,
-      envelope?.error?.details ?? envelope?.error?.issues
+      envelope?.error?.details ?? envelope?.error?.issues,
+      retryAfterMs
     );
   }
 

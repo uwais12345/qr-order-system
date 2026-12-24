@@ -1,4 +1,5 @@
 import { toPublicPlan } from './publicPlan.js';
+import { getPublicPlansPayload } from './publicPlansCache.js';
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
@@ -17,22 +18,22 @@ export async function createDemoRequestHandler(req: Request, res: Response, next
 /** Public marketing catalogue: self-service plans only (internal plans such as FREE_TRIAL are excluded). */
 export async function listPublicPlansHandler(_req: Request, res: Response, next: NextFunction) {
   try {
-    const plans = await prisma.subscriptionPlan.findMany({
-      where: { status: 'ACTIVE' },
-      orderBy: { price: 'asc' },
-      select: { code: true, name: true, price: true, annualPrice: true, billingPeriod: true, featureConfig: true },
-    });
-    // Prices are edited live by the Super Admin; always revalidate so changes show immediately.
-    res.set('Cache-Control', 'no-store');
-    res.json({
-      success: true,
-      data: {
+    const data = await getPublicPlansPayload(async () => {
+      const plans = await prisma.subscriptionPlan.findMany({
+        where: { status: 'ACTIVE' },
+        orderBy: { price: 'asc' },
+        select: { code: true, name: true, price: true, annualPrice: true, billingPeriod: true, featureConfig: true },
+      });
+      return {
         trialDays: env.TRIAL_DURATION_DAYS,
-        currency: 'INR',
+        currency: 'INR' as const,
         restaurantTypes: RESTAURANT_TYPES,
-        plans: plans.map(toPublicPlan).filter(plan => plan !== null),
-      },
+        plans: plans.map(toPublicPlan).filter((plan) => plan !== null),
+      };
     });
+    // Keep HTTP cache disabled so Super Admin edits appear immediately; server RAM cache absorbs read bursts.
+    res.set('Cache-Control', 'no-store');
+    res.json({ success: true, data });
   } catch (error) {
     next(error);
   }

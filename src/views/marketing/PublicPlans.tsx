@@ -86,13 +86,17 @@ export function PublicPlans({ compact = false, onSelect, selected }: {
   onSelect?: (code: string) => void;
   selected?: string;
 }) {
-  const { status, plans, refresh } = usePublicPlans();
+  const { status, plans, rateLimited, refresh } = usePublicPlans();
   const reduced = useReducedMotion();
   if (status === 'unavailable') return <div className="catalogue-state" role="status">Current plans are temporarily unavailable.</div>;
   if (status === 'loading') return <div className="catalogue-state" role="status">Loading plans…</div>;
   if (status === 'error' || !plans.length) return (
     <div className="catalogue-state" role="status">
-      {status === 'error' ? 'We couldn’t load current prices.' : 'No public plans are available right now.'}
+      {status === 'error'
+        ? rateLimited
+          ? 'Pricing is temporarily busy. Please wait a moment and try again.'
+          : 'We couldn’t load current prices.'
+        : 'No public plans are available right now.'}
       <button type="button" onClick={refresh}>Refresh plans</button>
     </div>
   );

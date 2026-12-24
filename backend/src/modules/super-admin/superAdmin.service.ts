@@ -16,6 +16,7 @@ import { hashPassword } from '../../utils/password.js';
 import { ConflictError, NotFoundError } from '../../utils/errors.js';
 import { recordAuditLog } from '../../utils/audit.js';
 import { invalidateGuestMenuCache } from '../guest/guestSession.service.js';
+import { invalidatePublicPlansCache } from '../demo/publicPlansCache.js';
 import { otpService } from '../otp/otp.service.js';
 import { realtimeEmitter } from '../../realtime/realtimeEmitter.js';
 import {
@@ -1003,6 +1004,7 @@ export class SuperAdminService {
 
       return created;
     });
+    invalidatePublicPlansCache();
     return serializeSuperAdminPlan(plan);
   }
 
@@ -1036,6 +1038,7 @@ export class SuperAdminService {
       });
     });
 
+    invalidatePublicPlansCache();
     return { deleted: true, code: existing.code, name: existing.name };
   }
 
@@ -1094,6 +1097,7 @@ export class SuperAdminService {
 
       return nextPlan;
     });
+    invalidatePublicPlansCache();
     return serializeSuperAdminPlan(updated);
   }
 

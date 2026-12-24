@@ -3,11 +3,15 @@ import type { PublicPlanCatalogDto, PublicPlanDto } from '../../services/apiClie
 export const PUBLIC_PLANS_FRESHNESS_MS = 60_000;
 export const PUBLIC_PLANS_POLL_MS = 120_000;
 export const PUBLIC_PLANS_RETRY_DELAYS_MS = [2000, 5000] as const;
+export const PUBLIC_PLANS_RATE_LIMIT_DEFAULT_MS = 60_000;
+export const PUBLIC_PLANS_RATE_LIMIT_MIN_MS = 15_000;
+export const PUBLIC_PLANS_RATE_LIMIT_MAX_MS = 120_000;
 
 export type PublicPlansCatalogueState = {
   status: 'loading' | 'ready' | 'error' | 'unavailable';
   plans: PublicPlanDto[];
   trialDays?: number;
+  rateLimited?: boolean;
 };
 
 export function isValidPublicPlanCatalogue(data: PublicPlanCatalogDto): boolean {
@@ -29,6 +33,26 @@ export function isValidPublicPlanCatalogue(data: PublicPlanCatalogDto): boolean 
       );
     })
   );
+}
+
+function readRateLimitInfo(err: unknown): { isRateLimited: boolean; retryAfterMs: number } {
+  if (!err || typeof err !== 'object') {
+    return { isRateLimited: false, retryAfterMs: 0 };
+  }
+  const statusCode = (err as { statusCode?: unknown }).statusCode;
+  if (statusCode !== 429) {
+    return { isRateLimited: false, retryAfterMs: 0 };
+  }
+  const rawRetry = (err as { retryAfterMs?: unknown }).retryAfterMs;
+  const parsed =
+    typeof rawRetry === 'number' && Number.isFinite(rawRetry) && rawRetry > 0
+      ? rawRetry
+      : PUBLIC_PLANS_RATE_LIMIT_DEFAULT_MS;
+  const retryAfterMs = Math.min(
+    Math.max(parsed, PUBLIC_PLANS_RATE_LIMIT_MIN_MS),
+    PUBLIC_PLANS_RATE_LIMIT_MAX_MS
+  );
+  return { isRateLimited: true, retryAfterMs };
 }
 
 export interface PublicPlansControllerDeps {
@@ -55,6 +79,7 @@ export function createPublicPlansController(deps: PublicPlansControllerDeps) {
   let invalidated = false;
   let hasLoadedPlans = false;
   let lastFetchedAt = 0;
+  let rateLimitedUntil = 0;
   let retryAttempt = 0;
   let retryTimerId: number | undefined;
   let activeController: AbortController | null = null;
@@ -70,7 +95,15 @@ export function createPublicPlansController(deps: PublicPlansControllerDeps) {
   async function refresh(options?: { force?: boolean; manual?: boolean }): Promise<void> {
     if (!deps.catalogueAvailable || disposed) return;
 
+    const currentTime = now();
     const force = Boolean(options?.force || options?.manual);
+
+    // Respect active HTTP 429 cooldown for passive polls/focus events and retries
+    // so the browser never contributes to a rate-limit storm.
+    if (!options?.manual && rateLimitedUntil > currentTime) {
+      return;
+    }
+
     if (options?.manual) {
       retryAttempt = 0;
       clearRetryTimer();
@@ -85,7 +118,7 @@ export function createPublicPlansController(deps: PublicPlansControllerDeps) {
       return;
     }
 
-    if (!force && lastFetchedAt > 0 && now() - lastFetchedAt < PUBLIC_PLANS_FRESHNESS_MS) {
+    if (!force && lastFetchedAt > 0 && currentTime - lastFetchedAt < PUBLIC_PLANS_FRESHNESS_MS) {
       return;
     }
 
@@ -103,33 +136,52 @@ export function createPublicPlansController(deps: PublicPlansControllerDeps) {
 
       hasLoadedPlans = data.plans.length > 0;
       lastFetchedAt = now();
+      rateLimitedUntil = 0;
       retryAttempt = 0;
-      deps.onState({ status: 'ready', plans: data.plans, trialDays: data.trialDays });
-    } catch {
+      deps.onState({ status: 'ready', plans: data.plans, trialDays: data.trialDays, rateLimited: false });
+    } catch (err) {
       if (disposed || controller.signal.aborted) return;
+
+      const { isRateLimited, retryAfterMs } = readRateLimitInfo(err);
+      if (isRateLimited) {
+        rateLimitedUntil = now() + retryAfterMs;
+        invalidated = false;
+      }
 
       if (hasLoadedPlans) {
         deps.onState((prev) =>
-          prev.status === 'ready' && prev.plans.length > 0 ? prev : { status: 'error', plans: [] }
+          prev.status === 'ready' && prev.plans.length > 0
+            ? prev
+            : { status: 'error', plans: [], rateLimited: isRateLimited }
         );
-      } else {
-        deps.onState({ status: 'error', plans: [] });
-        if (retryAttempt < PUBLIC_PLANS_RETRY_DELAYS_MS.length) {
-          const delay = PUBLIC_PLANS_RETRY_DELAYS_MS[retryAttempt++];
-          retryTimerId = setTimer(() => {
-            retryTimerId = undefined;
-            if (!disposed && !isHidden()) {
-              void refresh({ force: true });
-            }
-          }, delay);
-        }
+        return;
+      }
+
+      deps.onState({ status: 'error', plans: [], rateLimited: isRateLimited });
+
+      if (isRateLimited) {
+        // Schedule exactly one backoff retry after the server's Retry-After window.
+        retryTimerId = setTimer(() => {
+          retryTimerId = undefined;
+          if (!disposed && !isHidden()) {
+            void refresh({ force: true });
+          }
+        }, retryAfterMs);
+      } else if (retryAttempt < PUBLIC_PLANS_RETRY_DELAYS_MS.length) {
+        const delay = PUBLIC_PLANS_RETRY_DELAYS_MS[retryAttempt++];
+        retryTimerId = setTimer(() => {
+          retryTimerId = undefined;
+          if (!disposed && !isHidden()) {
+            void refresh({ force: true });
+          }
+        }, delay);
       }
     } finally {
       if (activeController === controller) {
         activeController = null;
       }
       fetching = false;
-      if (!disposed && invalidated) {
+      if (!disposed && invalidated && now() >= rateLimitedUntil) {
         invalidated = false;
         void refresh({ force: true });
       }
@@ -149,6 +201,7 @@ export function createPublicPlansController(deps: PublicPlansControllerDeps) {
     refresh,
     dispose,
     getLastFetchedAt: () => lastFetchedAt,
+    getRateLimitedUntil: () => rateLimitedUntil,
     isFetching: () => fetching,
   };
 }

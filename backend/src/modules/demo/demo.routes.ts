@@ -44,9 +44,16 @@ const demoSubmitLimiter = rateLimit({
 
 const publicReadLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 60,
+  max: 300,
   standardHeaders: true,
   legacyHeaders: false,
+  message: {
+    success: false,
+    error: {
+      message: 'Too many requests right now. Please wait a moment and try again.',
+      statusCode: 429,
+    },
+  },
 });
 
 publicRouter.get('/plans', publicReadLimiter, listPublicPlansHandler);
