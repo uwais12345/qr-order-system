@@ -136,7 +136,8 @@ export class GuestSessionService {
     }
 
     const now = new Date();
-    const lanHosts = getLocalLanIpv4Hosts();
+    // A publicly accessible production response does not need server LAN addresses.
+    const lanHosts = env.NODE_ENV === 'production' ? [] : getLocalLanIpv4Hosts();
 
     const rows = await prisma.restaurant.findMany({
       where: {
